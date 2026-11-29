@@ -20,7 +20,7 @@ export interface FanOutRule {
   tagId: string | null;
   channel: NotificationChannel;
   onlyMajorReleases: boolean;
-  /** What the rule fires for (Slice 08). Release fan-out needs `RELEASES`. */
+  /** What the rule fires for. Release fan-out needs `RELEASES`. */
   events: readonly NotificationEvent[];
 }
 
@@ -32,11 +32,11 @@ export interface FanOutSubscriber {
   /** The user's enabled notification rules. */
   rules: FanOutRule[];
   /**
-   * Per-repository override checked before the rules (Slice 07). Missing = `ALL` (the rules decide).
+   * Per-repository override checked before the rules. Missing = `ALL` (the rules decide).
    * Only external notifications are affected: unread states and SSE deliveries are planned regardless.
    */
   notificationLevel?: NotificationLevel;
-  /** External notifications are skipped while this lies in the future (Slice 07). Not retroactive. */
+  /** External notifications are skipped while this lies in the future. Not retroactive. */
   snoozedUntil?: Date | null;
 }
 
@@ -65,7 +65,7 @@ export function selectFreshReleases(created: StoredRelease[], newestKnownAt: Dat
  * Whether a notification rule fires for a release on a subscription with `tagIds`.
  * In-app delivery is the unread state + SSE event itself, so `IN_APP` rules never queue a job;
  * neither do `EMAIL_DIGEST` rules, which have no sender yet. A rule that only covers dependency
- * events (Slice 08) never fires for releases.
+ * events never fires for releases.
  */
 export function ruleMatches(rule: FanOutRule, tagIds: readonly string[], release: StoredRelease): boolean {
   if (rule.channel === "IN_APP" || rule.channel === "EMAIL_DIGEST") return false;
@@ -137,7 +137,7 @@ export function planFanOut(
 export const EMPTY_FAN_OUT_PLAN: FanOutPlan = { states: [], deliveries: [], notifications: [] };
 
 /**
- * Combines the plans of the release and tag steps of one poll. A user's deliveries are merged
+ * Combines multiple fan-out plans (e.g. the release, tag, and path steps of one poll). A user's deliveries are merged
  * (newest first), so `SYNC_COMPLETED` and the SSE events see one list per user.
  */
 export function mergeFanOutPlans(...plans: FanOutPlan[]): FanOutPlan {

@@ -1,7 +1,7 @@
 import { verifyWebhookSignature } from "@repopulse/github";
 
 /**
- * GitHub App webhooks (Slice 08 Part E): the logic behind `POST /api/github-app/webhook`, kept free
+ * GitHub App webhooks: the logic behind `POST /api/github-app/webhook`, kept free
  * of Next.js and of concrete database / Redis clients so it can be unit-tested with fakes.
  *
  * Webhooks only speed things up: polling (the `deps-scheduler`) stays the fallback, so every failure
@@ -133,7 +133,7 @@ export interface WebhookDeps {
   findProjectsOnBranch(githubRepoId: number, branch: string): Promise<WebhookProject[]>;
   /** The project that owns update PRs on this repository (`DependencyPrOwner`), if any. */
   findPrOwnerProjectId(githubRepoId: number): Promise<string | null>;
-  /** Enqueues a `deps-scan` with `trigger: "webhook"` (deduplicated by jobId). */
+  /** Enqueues a `deps-scan` with `trigger: "webhook"` (deduplicated via `deduplication.id`). */
   enqueueScan(projectId: string): Promise<void>;
   /** Verifies `X-Hub-Signature-256` against the raw body; defaults to `@repopulse/github`'s verifier. */
   verifySignature?: typeof verifyWebhookSignature;

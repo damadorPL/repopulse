@@ -5,7 +5,7 @@ import type { GitHubApi, Octokit } from "../github-api.js";
 import { notifyPullRequestEvent, type NotifyQueue } from "./notify-jobs.js";
 
 /**
- * The owner's access to a repository (Slice 08 §3.8.4), shared by the scan (read, private repositories) and the
+ * The owner's access to a repository, shared by the scan (read, private repositories) and the
  * update job (write): RepoPulse never takes the installation's word for who may use it.
  */
 

@@ -79,7 +79,7 @@ export function AppSidebar({
   tags: SidebarTag[];
   totalUnread: number;
   repositoryCount: number;
-  /** Slice 08: hidden while the module is off; the badge counts projects with outdated dependencies. */
+  /** Hidden while the dependencies module is off; the badge counts projects with outdated dependencies. */
   dependencies?: DepsSidebarInfo;
   /** The super admin also sees the admin panel (instance settings: access, email, release history). */
   isSuperAdmin?: boolean;

@@ -1,5 +1,5 @@
 /**
- * Search, sort and quick filters of `/repositories` (Slice 07), kept in the URL
+ * Search, sort and quick filters of `/repositories`, kept in the URL
  * (`/repositories?q=next&sort=-added&tag=frontend&status=unread`) so views survive reloads and are
  * rendered on the server. The list is small (hundreds at most), so filters run in memory on the
  * `getTrackedRepositories` result. Shared by server and client code: no server-only imports.

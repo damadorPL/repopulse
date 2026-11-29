@@ -14,8 +14,8 @@ import { createLogger, type ServiceLogger } from "./logger.js";
 const log = createLogger("github-access");
 
 /**
- * GitHub credentials of the deps-worker (Slice 08 §3.8.3, §3.6 step 1):
- * - the GitHub App (settings read from `InstanceSettings` on every call, so Admin changes apply without a restart);
+ * GitHub credentials of the deps-worker:
+ * - the GitHub App (settings loaded via `loadApp`, cached for 15 s in the worker process so Admin changes apply without a restart);
  * - installation tokens narrowed to one repository, cached **in memory only** until 5 minutes before they expire,
  *   never stored or logged;
  * - the read-token fallback chain for scans: App installation → the owner's OAuth token → anonymous.

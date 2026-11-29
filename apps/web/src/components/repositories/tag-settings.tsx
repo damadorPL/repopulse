@@ -14,7 +14,7 @@ import type { SidebarTag, TagPill as TagPillData } from "@/server/queries/feed";
 import { AssignTagsPopover } from "./assign-tags-popover";
 
 /**
- * The Tags section of the repository settings page (Slice 07): the assigned tags with remove
+ * The Tags section of the repository settings page: the assigned tags with remove
  * buttons, the existing tag picker, and the tag manager.
  */
 export function TagSettings({

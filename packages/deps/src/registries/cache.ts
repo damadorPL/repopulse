@@ -33,7 +33,7 @@ const DEFAULT_MEMORY_CACHE_MAX_ENTRIES = 1000;
 
 export type RegistryCacheNamespace = "npm" | "npm-time" | "pypi" | "pypi-meta";
 
-/** `deps:reg:<eco>:<name>`. */
+/** `deps:reg:<namespace>:<name>`. */
 export function registryCacheKey(namespace: RegistryCacheNamespace, name: string): string {
   return `deps:reg:${namespace}:${name}`;
 }

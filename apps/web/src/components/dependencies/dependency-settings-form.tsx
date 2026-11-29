@@ -132,7 +132,7 @@ function samePaths(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Project settings (§3.7.3): mode, policy, grouping, PR limits, schedule, notifications, manifest
+ * Project settings: mode, policy, grouping, PR limits, schedule, notifications, manifest
  * paths and commit prefix. Only changed fields are sent. PR modes are disabled with `prModeReason`.
  */
 export function DependencySettingsForm({
@@ -426,7 +426,7 @@ export function DependencySettingsForm({
 }
 
 /**
- * Ignore rules (§3.5 step 2): name patterns with `*` at the start and/or end, optionally limited to a
+ * Ignore rules: name patterns with `*` at the start and/or end, optionally limited to a
  * version range. Adding applies at once; removing re-checks the project ("Re-checking…").
  */
 export function IgnoreRulesEditor({ projectId, rules }: { projectId: string; rules: IgnoreRuleValue[] }) {

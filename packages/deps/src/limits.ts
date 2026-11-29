@@ -1,7 +1,4 @@
-/**
- * Caps and defaults of the Dependencies module (Slice 08 §3.13), shared by `apps/web` (forms, actions) and
- * `apps/deps-worker` (scans, updates). Browser-safe: no Node imports.
- */
+/** Caps and shared constants of the Dependencies module, used by `apps/web`, `apps/deps-worker`, and `apps/deps-sandbox`. Browser-safe: no Node imports. */
 
 export const MAX_DEPENDENCY_PROJECTS_PER_USER = 50;
 export const MAX_PROJECTS_PER_ADD = 20;
@@ -17,7 +14,7 @@ export const SCAN_INTERVAL_HOURS = [6, 12, 24, 168] as const;
 export const MIN_RELEASE_AGE_DAYS_MAX = 30;
 export const MAX_OPEN_PRS_MAX = 20;
 
-/** Sandbox contract caps (§3.10). */
+/** Sandbox contract caps. */
 export const MAX_SANDBOX_BODY_BYTES = 30 * 1024 * 1024;
 export const MAX_SANDBOX_FILES = 2000;
 export const MAX_SANDBOX_STDERR_TAIL_BYTES = 2048;

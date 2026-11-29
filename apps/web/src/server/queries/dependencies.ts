@@ -38,7 +38,7 @@ import type { ActionErrorCode } from "@/server/action-result";
 import { parseRepoSegment } from "./repository-settings";
 
 /**
- * Read queries of the Dependencies pages (Slice 08) and the server-only GitHub App checks shared by
+ * Read queries of the Dependencies pages and the server-only GitHub App checks shared by
  * the pages and `server/actions/dependencies.ts`. Every project query is scoped to `userId`: another
  * user's project resolves to `null` (→ `notFound()`). Not a `"use server"` module.
  */
@@ -628,8 +628,8 @@ export type AppRepoStatus =
   | { state: "unknown"; message: string };
 
 /**
- * Whether the App is installed on `owner/name`, for the project page banner (one request per page
- * render, memoized). For "not installed", the install link pre-selects the repository when the owner's
+ * Whether the App is installed on `owner/name`, for the project page banner (up to 2 GitHub requests
+ * per page render, memoized). For "not installed", the install link pre-selects the repository when the owner's
  * numeric account id can be resolved with the viewer's token.
  */
 export const getAppRepoStatus = cache(
@@ -673,7 +673,7 @@ export type RepoAccessCheck =
   | { ok: false; code: ActionErrorCode; message: string };
 
 /**
- * RepoPulse never takes the installation's word for who may use it (§3.8.4): the App must be
+ * RepoPulse never takes the installation's word for who may use it: the App must be
  * installed on the repository, and the user (by `githubLogin`, re-resolved from `githubId` on a 404)
  * must have at least `min` permission, checked with an installation token narrowed to the repository.
  */

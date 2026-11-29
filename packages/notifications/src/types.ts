@@ -34,7 +34,7 @@ export interface NotificationReleaseInput {
   semverType: SemverType;
   isPrerelease: boolean;
   publishedAt: Date;
-  /** `TAG` = a Git tag without a GitHub Release (Slice 04c); `COMMIT` = a commit touching a watched path (Slice 06). */
+  /** `TAG` = a Git tag without a GitHub Release; `COMMIT` = a commit touching a watched path. */
   source?: "RELEASE" | "TAG" | "COMMIT";
 }
 

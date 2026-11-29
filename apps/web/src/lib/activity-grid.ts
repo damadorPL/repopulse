@@ -1,5 +1,5 @@
 /**
- * The repository activity grid (Slice 07): a GitHub-style heatmap of the updates a user can see
+ * The repository activity grid: a GitHub-style heatmap of the updates a user can see
  * for one repository over the last 53 weeks. Pure, browser-safe helpers; the server sends
  * timestamps and the browser buckets them by the viewer's local day, so a release at 23:30 local
  * time lands on the right square whatever the server's clock says.

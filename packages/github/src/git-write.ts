@@ -8,7 +8,7 @@ import { GitHubRateLimitError, toRateLimitError } from "./poller.js";
 export { toRateLimitError };
 
 /**
- * Git Data API helpers for dependency update pull requests (Slice 08, §3.9). Used by `deps-worker`
+ * Git Data API helpers for dependency update pull requests. Used by `deps-worker`
  * with an installation-token Octokit narrowed to one repository. Commits carry no author / committer
  * fields, so GitHub attributes them to `<app-slug>[bot]` and signs them.
  */

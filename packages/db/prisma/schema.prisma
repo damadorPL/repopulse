@@ -25,23 +25,23 @@ enum SemverType {
   OTHER
 }
 
-/// What a subscription follows of a repository's releases: GitHub Releases only, Releases plus Git tags without one
-/// (Slice 04c), or nothing (`NONE`: only commits to watched paths, see `UserSubscription.trackPaths`).
+/// What a subscription follows of a repository's releases: GitHub Releases only, Releases plus Git tags without one,
+/// or nothing (`NONE`: only commits to watched paths, see `UserSubscription.trackPaths`).
 enum TrackMode {
   RELEASES
   TAGS_AND_COMMITS
   NONE
 }
 
-/// Where a `Release` row comes from: a GitHub Release, a Git tag without one (Slice 04c), or a
-/// commit touching a watched path (Slice 06).
+/// Where a `Release` row comes from: a GitHub Release, a Git tag without one, or a
+/// commit touching a watched path.
 enum ReleaseSource {
   RELEASE
   TAG
   COMMIT
 }
 
-/// Progress of the background import of older releases (Slice 04b).
+/// Progress of the background import of older releases.
 enum BackfillStatus {
   NONE
   QUEUED
@@ -51,7 +51,7 @@ enum BackfillStatus {
   ERROR
 }
 
-/// Per-repository override of external notifications (Slice 07), checked in the worker fan-out before the user's
+/// Per-repository override of external notifications, checked in the worker fan-out before the user's
 /// notification rules. `ALL` = the rules decide; `MINOR_AND_UP` skips patch, pre-release and other updates (commits
 /// count as `OTHER`); `MAJOR_ONLY` keeps major releases only; `NONE` = feed only. Unread state and SSE are unaffected.
 enum NotificationLevel {
@@ -61,7 +61,7 @@ enum NotificationLevel {
   NONE
 }
 
-/// Slice 08: what a notification rule sends.
+/// What a notification rule sends.
 enum NotificationEvent {
   RELEASES
   DEPENDENCY_UPDATES
@@ -87,7 +87,7 @@ model User {
   avatarUrl                  String?
   githubId                   String              @unique
   githubAccessTokenEncrypted String?
-  /// GitHub login, refreshed on every sign-in (Slice 08). A cache for the GitHub App collaborator permission check:
+  /// GitHub login, refreshed on every sign-in. A cache for the GitHub App collaborator permission check:
   /// logins can change, so a 404 re-resolves it from `githubId`.
   githubLogin                String?
   /// The super admin manages instance settings (registration, invite links, SMTP). The first user to sign up is the super admin.
@@ -178,9 +178,9 @@ model InstanceSettings {
   backfillDeepStep                Int?
   /// Minimum minutes between two "Load older releases" requests for the same repository.
   backfillDeepCooldownMinutes     Int?
-  /// Slice 08: the Dependencies module (Admin → Dependencies). Off until the super admin enables it.
+  /// The Dependencies module (Admin → Dependencies). Off until the super admin enables it.
   depsEnabled                     Boolean  @default(false)
-  /// Slice 08 Part B: the RepoPulse GitHub App (Admin → GitHub App). Configured when id, slug and key are all set.
+  /// The RepoPulse GitHub App (Admin → GitHub App). Configured when id, slug and key are all set.
   githubAppId                     Int?
   githubAppSlug                   String?
   githubAppClientId               String?
@@ -228,18 +228,18 @@ model Repository {
   lastEtag            String?
   pollStatus          PollStatus          @default(IDLE)
   errorCount          Int                 @default(0)
-  /// Release history backfill (Slice 04b).
+  /// Release history backfill.
   backfillStatus      BackfillStatus      @default(NONE)
   /// Next GitHub releases page (100 per page) to fetch; `null` before the first run and once the history is complete.
   backfillNextPage    Int?
   /// How many releases the repository should hold in total.
   backfillTarget      Int                 @default(100)
   backfilledAt        DateTime?           @db.Timestamptz(3)
-  /// Last "Load older releases" request; drives its 5-minute cooldown claim.
+  /// Last "Load older releases" request; drives its cooldown claim (default 5 minutes, configurable via `InstanceSettings.backfillDeepCooldownMinutes`).
   backfillRequestedAt DateTime?           @db.Timestamptz(3)
-  /// Last time the tags were read (Slice 04c); `null` = never, so the first "Releases + tags" subscriber queues a poll.
+  /// Last time the tags were read; `null` = never, so the first "Releases + tags" subscriber queues a poll.
   lastTagsPolledAt    DateTime?           @db.Timestamptz(3)
-  /// Last time watched paths were polled (Slice 06); `null` = never.
+  /// Last time watched paths were polled; `null` = never.
   lastPathsPolledAt   DateTime?           @db.Timestamptz(3)
   /// Normalized paths whose initial import is done. A watched path missing here is "newly added":
   /// its first poll imports existing history quietly (no notifications).
@@ -294,20 +294,20 @@ model UserSubscription {
   repositoryId       String
   includePrereleases Boolean           @default(false)
   trackMode          TrackMode         @default(RELEASES)
-  /// "Files / folders" (Slice 06): also track commits on the default branch touching `watchedPaths`. Independent of
+  /// "Files / folders": also track commits on the default branch touching `watchedPaths`. Independent of
   /// `trackMode`, so releases and paths can be tracked together. At least one of the two is on.
   trackPaths         Boolean           @default(false)
   /// Normalized repo-relative file or folder paths watched when `trackPaths` is on (at most 10). Kept when it is off.
   watchedPaths       String[]          @default([])
-  /// Slice 07: pinned repositories sort first on /repositories.
+  /// Pinned repositories sort first on /repositories.
   isPinned           Boolean           @default(false)
-  /// Slice 07: personal plain-text note (at most 2 000 characters), shown on the settings page and the card.
+  /// Personal plain-text note (at most 2 000 characters), shown on the settings page and the card.
   note               String?           @db.Text
-  /// Slice 07: per-repository notification override, applied before the user's rules in the worker fan-out.
+  /// Per-repository notification override, applied before the user's rules in the worker fan-out.
   notificationLevel  NotificationLevel @default(ALL)
-  /// Slice 07: no external notifications while `snoozedUntil > now` (the feed still updates; not retroactive).
+  /// No external notifications while `snoozedUntil > now` (the feed still updates; not retroactive).
   snoozedUntil       DateTime?         @db.Timestamptz(3)
-  /// Slice 07: the version the user runs (at most 100 characters), compared with stored release and tag rows.
+  /// The version the user runs (at most 100 characters), compared with stored release and tag rows.
   currentVersion     String?
   createdAt          DateTime          @default(now()) @db.Timestamptz(3)
   user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -362,7 +362,7 @@ model NotificationRule {
   destinationUrl    String?
   onlyMajorReleases Boolean             @default(false)
   enabled           Boolean             @default(true)
-  /// Slice 08: which events the rule sends. Existing rules default to `[RELEASES]`. A tag-scoped rule supports only
+  /// Which events the rule sends. Existing rules default to `[RELEASES]`. A tag-scoped rule supports only
   /// `RELEASES` (dependency projects have no tags).
   events            NotificationEvent[] @default([RELEASES])
   createdAt         DateTime            @default(now()) @db.Timestamptz(3)
@@ -374,7 +374,7 @@ model NotificationRule {
 }
 
 // ---------------------------------------------------------------------------
-// Slice 08: Dependencies module (projects, outdated dependencies, update PRs)
+// Dependencies module (projects, outdated dependencies, update PRs)
 // ---------------------------------------------------------------------------
 
 enum DependencyEcosystem {
@@ -459,7 +459,7 @@ enum DepsPrState {
   EDITED
 }
 
-/// A repository whose dependencies one user checks (Slice 08). Independent of `UserSubscription`.
+/// A repository whose dependencies one user checks. Independent of `UserSubscription`.
 /// Raw-SQL managed: partial indexes `DependencyProject_due_nextScanAt_id_idx` (`scanStatus <> 'SCANNING'`)
 /// and `DependencyProject_scanning_updatedAt_idx` (`scanStatus = 'SCANNING'`), `fillfactor = 80`, and CHECK constraints
 /// (`minReleaseAgeDays`, `maxOpenPrs`, `scanIntervalHours`, `errorCount`, `ignoreRules`).
@@ -568,7 +568,7 @@ model DependencyUpdate {
   currentVersion   String?
   /// Newest that satisfies `declared`.
   wantedVersion    String?
-  /// What a PR would set; null unless OUTDATED.
+  /// What a PR would set; set for OUTDATED and DISMISSED only.
   targetVersion    String?
   /// Newest stable on the registry.
   latestVersion    String?

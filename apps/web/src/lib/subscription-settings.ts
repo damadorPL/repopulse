@@ -1,5 +1,5 @@
 /**
- * Per-subscription settings edited on the repository settings page (Slice 07): include
+ * Per-subscription settings edited on the repository settings page: include
  * pre-releases, pin, note, notification level, snooze and "my version". Shared by the Server
  * Action and the client forms (labels, limits, types), so this module stays browser-safe (no Zod).
  * Server Action validation schema lives in `./subscription-settings-schema`.

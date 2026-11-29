@@ -1,5 +1,5 @@
 /**
- * HTTP surface of `deps-sandbox` (Slice 08 §3.10). Plain `node:http`, no framework.
+ * HTTP surface of `deps-sandbox`. Plain `node:http`, no framework.
  *
  *   GET  /health   (no auth) 200 { status: "ok", tools: { npm, pnpm, bun, uv, poetry } }
  *   POST /v1/lock  Authorization: Bearer <DEPS_SANDBOX_TOKEN>, body = LockRequest, response = LockResponse

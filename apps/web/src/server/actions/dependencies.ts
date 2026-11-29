@@ -69,8 +69,8 @@ import { checkRepoAccess, loadAppCredentials, userDisplayName } from "@/server/q
 import { getRedis, isRealtimeConfigured, RealtimeUnavailableError, withRedisTimeout } from "@/server/realtime";
 
 /**
- * Server Actions of the Dependencies module (Slice 08 §3.7). Every action is scoped to the signed-in
- * user's own projects (`{ id, userId }`), validates with `.strict()` zod schemas and returns
+ * Server Actions of the Dependencies module. Every action is scoped to the signed-in
+ * user's own projects (`{ id, userId }`), validates with `z.strictObject()` Zod schemas and returns
  * `ActionResult<T>`. Scans and update pull requests run in `deps-worker`; these only enqueue.
  */
 

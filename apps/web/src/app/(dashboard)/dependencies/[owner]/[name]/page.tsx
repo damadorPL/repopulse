@@ -293,7 +293,7 @@ function ManifestsTable({
 }
 
 /**
- * A dependency project (Slice 08 §3.7.3): header with the App status, outdated table, planned and
+ * A dependency project: header with the App status, outdated table, planned and
  * past pull requests, settings, detected manifests and the danger zone. Only the signed-in user's
  * own project; anything else is `notFound()`.
  */

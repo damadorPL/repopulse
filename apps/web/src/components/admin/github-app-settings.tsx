@@ -476,7 +476,7 @@ function WebhookSetupInstructions({
 }
 
 /**
- * Part E: "Enable webhooks". The action sets the App's webhook URL and secret on GitHub; activating
+ * "Enable webhooks". The action sets the App's webhook URL and secret on GitHub; activating
  * the hook and subscribing to events can't be done through GitHub's API, so the steps are listed.
  */
 export function GitHubAppWebhooksCard({ app, target }: { app: GitHubAppView; target: GitHubAppWebhookTarget }) {

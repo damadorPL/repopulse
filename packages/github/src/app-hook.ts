@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createAppOctokit, rethrowAppError, type GitHubAppAuth, type GitHubAppRequestOptions } from "./app.js";
 
 /**
- * GitHub App webhook helpers (Slice 08, Part E).
+ * GitHub App webhook helpers.
  *
  * `PATCH /app/hook/config` sets the delivery URL, content type and secret only. GitHub's API can
  * neither activate the hook nor change the subscribed events: the super admin ticks "Active" and the

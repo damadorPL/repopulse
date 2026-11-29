@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { updateSubscriptionSettingsAction } from "@/server/actions/repositories";
 
-/** Pins a repository to the top of `/repositories` (Slice 07). */
+/** Pins a repository to the top of `/repositories`. */
 export function PinButton({
   subscriptionId,
   fullName,

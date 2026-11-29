@@ -100,7 +100,7 @@ export const RELEASE_BACKFILL_JOB_OPTIONS = {
 } satisfies JobsOptions;
 
 /**
- * Slice 05: 3 attempts, exponential backoff from 5 s (5 s, 10 s), so a webhook timeout or a 5xx is
+ * 3 attempts, exponential backoff from 5 s (5 s, 10 s), so a webhook timeout or a 5xx is
  * retried quickly. Permanent failures (4xx, blocked URL, SMTP not configured) skip the retries.
  */
 export const NOTIFICATION_JOB_OPTIONS = {

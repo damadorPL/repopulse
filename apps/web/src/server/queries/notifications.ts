@@ -15,7 +15,7 @@ export interface NotificationRuleView {
   usesAccountEmail: boolean;
   tag: TagPill | null;
   onlyMajorReleases: boolean;
-  /** What the rule fires for (Slice 08), in `NOTIFICATION_EVENTS` order. */
+  /** What the rule fires for, in `NOTIFICATION_EVENTS` order. */
   events: NotificationEvent[];
   enabled: boolean;
   createdAt: Date;

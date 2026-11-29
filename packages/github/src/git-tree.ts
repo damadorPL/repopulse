@@ -6,8 +6,8 @@ import { GitHubRepositoryNotFoundError } from "./poller.js";
 import { REPO_TREE_MAX_ENTRIES } from "./tree.js";
 
 /**
- * Default-branch snapshot with blob SHAs (Slice 08, dependency scans): repository metadata, the head commit and
- * the recursive Git tree. Unlike {@link fetchRepoTree} (paths only, for the path picker) every entry keeps its
+ * Default-branch snapshot with blob SHAs for dependency scans: repository metadata, the head commit and
+ * the recursive Git tree. Unlike `fetchRepoTree` (paths only, for the path picker) every entry keeps its
  * object SHA and size, so callers can skip unchanged blobs and read the rest with `readBlobs`.
  */
 

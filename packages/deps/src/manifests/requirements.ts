@@ -6,7 +6,7 @@ import type { ParsedDependency, TextSpan } from "../types.js";
 import { dirname, normalizePypiName, resolveRelativePath, trimTrailingChar } from "../util.js";
 import { isValidPep440Constraint, normalizePep440, parsePep440Constraint } from "../versions/pep440.js";
 
-/** Maximum include depth for `-r` / `-c` (Slice 08 §3.2). */
+/** Maximum include depth for `-r` / `-c`. */
 const REQUIREMENTS_MAX_INCLUDE_DEPTH = 5;
 
 export interface RequirementHash {

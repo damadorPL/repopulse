@@ -62,9 +62,9 @@ export interface FeedItem {
   tags: TagPill[];
   /** No `UserReleaseState` row means the release predates the subscription → treated as read. */
   isRead: boolean;
-  /** Slice 07: a release / tag newer than the version the user set as theirs ("Newer than yours"). */
+  /** A release / tag newer than the version the user set as theirs ("Newer than yours"). */
   newerThanMine: boolean;
-  /** Slice 07: this release / tag is the version the user set as theirs. */
+  /** This release / tag is the version the user set as theirs. */
   isMyVersion: boolean;
 }
 
@@ -147,7 +147,7 @@ export function visibleReleasesWhere(
   };
 }
 
-/** Full feed filter → Prisma where (also used by `markAllReadAction`). */
+/** Full feed filter → Prisma where. */
 export function buildFeedWhere(userId: string, filters: Partial<FeedFilters>): Prisma.ReleaseWhereInput {
   const and: Prisma.ReleaseWhereInput[] = [
     visibleReleasesWhere(userId, filters.tagSlug ? { tags: { some: { tag: { slug: filters.tagSlug } } } } : {}),
@@ -1257,15 +1257,15 @@ export interface TrackedRepository {
   watchedPaths: string[];
   subscribedAt: Date;
   tags: TagPill[];
-  /** Slice 07: pinned repositories sort first on `/repositories`. */
+  /** Pinned repositories sort first on `/repositories`. */
   isPinned: boolean;
-  /** Slice 07: the user's plain-text note. */
+  /** The user's plain-text note. */
   note: string | null;
-  /** Slice 07: per-repository notification override (enforced by the worker fan-out). */
+  /** Per-repository notification override (enforced by the worker fan-out). */
   notificationLevel: NotificationLevel;
-  /** Slice 07: external notifications are skipped until then. */
+  /** External notifications are skipped until then. */
   snoozedUntil: Date | null;
-  /** Slice 07: the version the user runs. */
+  /** The version the user runs. */
   currentVersion: string | null;
   /** How far `currentVersion` is behind the visible releases / tags; `null` when unset or not comparable. */
   versionStatus: VersionStatus | null;
@@ -1288,7 +1288,7 @@ export interface TrackedRepository {
   latestActivityAt: Date | null;
 }
 
-/** Release-history backfill state of a repository (Slice 04b). */
+/** Release-history backfill state of a repository. */
 export interface RepositoryHistory {
   status: BackfillStatus;
   /** GitHub has older releases that "Load older releases" could import. */

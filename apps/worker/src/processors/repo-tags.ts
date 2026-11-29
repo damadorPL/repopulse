@@ -38,7 +38,7 @@ export const STORED_RELEASE_SELECT = {
 
 export type SubscriberWithMode = FanOutSubscriber & {
   trackMode: TrackMode;
-  /** "Files / folders" is on (Slice 06), independently of `trackMode`. */
+  /** "Files / folders" is on, independently of `trackMode`. */
   trackPaths: boolean;
   /** Watched paths; only meaningful while `trackPaths` is on. */
   watchedPaths: string[];
@@ -153,9 +153,9 @@ async function fetchTagsWithFallback(
 }
 
 /**
- * The tag step of a poll ("Releases + tags", Slice 04c). Reads the newest tags, stores those with
+ * The tag step of a poll ("Releases + tags"). Reads the newest tags, stores those with
  * no row yet (neither a tag nor a GitHub Release of the same name) with "commits since the previous
- * tag" as changelog, and fans out the fresh ones (newer than every row stored before this poll)
+ * tag" as changelog, and fans out the fresh ones (newer than every `RELEASE` or `TAG` row stored before this poll)
  * to `TAGS_AND_COMMITS` subscribers only.
  *
  * Best effort: any failure is logged and the step is skipped (the next poll retries), so tags can

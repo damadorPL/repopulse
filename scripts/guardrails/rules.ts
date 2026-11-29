@@ -391,9 +391,6 @@ export function evaluateRepoMigrationsDir(repoRoot: string): GuardrailViolation[
   return violations;
 }
 
-/**
- * Parse `git diff --cached --name-status` output into normalized staged status entries.
- */
 function toGitChangeStatus(char: string): GitChangeStatus {
   switch (char) {
     case "A":
@@ -409,6 +406,9 @@ function toGitChangeStatus(char: string): GitChangeStatus {
   }
 }
 
+/**
+ * Parse `git diff --name-status` output into normalized status entries.
+ */
 export function parseGitNameStatus(output: string): StagedStatusEntry[] {
   const entries: StagedStatusEntry[] = [];
   for (const rawLine of output.split(/\r?\n/)) {

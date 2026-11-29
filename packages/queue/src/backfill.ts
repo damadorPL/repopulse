@@ -1,5 +1,5 @@
 /**
- * Release history backfill settings (Slice 04b). The base values come from the environment
+ * Release history backfill settings. The base values come from the environment
  * (`readBackfillConfig`) and the super admin can override each one in Admin → Release history
  * (`InstanceSettings.backfill*`, merged by `applyBackfillOverrides`). The worker re-reads them on
  * every backfill job, and apps/web for "Load older releases".

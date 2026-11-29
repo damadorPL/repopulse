@@ -9,15 +9,12 @@ import {
 } from "./ntfy-gotify.js";
 
 /**
- * Dependency notifications (Slice 08, §3.11): a digest of outdated dependencies after a scan, and
+ * Dependency notifications: a digest of outdated dependencies after a scan, and
  * update pull request events. Structural inputs only: this package must not depend on
  * `@repopulse/db` or `@repopulse/deps`.
  */
 
-/**
- * Most updates listed in one message; the rest become "and N more". Mirrors `DIGEST_MAX_ITEMS` of
- * `@repopulse/deps` (§3.11.3), defined here because notifications must not depend on that package.
- */
+/** Most updates listed in one message; the rest become "and N more". */
 export const DIGEST_MAX_ITEMS = 25;
 
 type DependencyUpdateLevel = SemverType;

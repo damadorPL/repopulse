@@ -1,5 +1,5 @@
 /**
- * Update pull request texts (Slice 08 §3.9 steps 6–7): branch name, commit message / title, Markdown body and the
+ * Update pull request texts: branch name, commit message / title, Markdown body and the
  * `targets` strings stored on `DependencyPullRequest`. Commit messages and PR titles keep dependency names verbatim
  * (GitHub does not notify for `@scope/name` there); the PR body, which does render mentions, puts every name in a
  * code span and defuses `@` in free text.

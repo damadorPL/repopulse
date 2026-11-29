@@ -66,7 +66,7 @@ const FAILED_RESCAN_MAX_MS = 6 * 3600_000;
 /** Interactive transactions of a large project (1,000 rows) need more than Prisma's 5 s default. */
 const TRANSACTION_OPTIONS = { timeout: 60_000, maxWait: 10_000 };
 
-/** A private repository read with the App token whose owner no longer has read permission (§3.8.4). */
+/** A private repository read with the App token whose owner no longer has read permission. */
 export const NO_ACCESS_MESSAGE = "You no longer have access to this private repository";
 
 const SCAN_FAILED_MESSAGE = "The dependency check failed. It will be retried on the next scheduled check.";
@@ -238,7 +238,7 @@ function rowChanged(existing: RowData & { firstSeenAt: Date; notifiedAt: Date | 
 }
 
 /**
- * `deps-scan` job (Slice 08 §3.6): read the default-branch tree with the best read credentials, detect and parse
+ * `deps-scan` job: read the default-branch tree with the best read credentials, detect and parse
  * the manifests, look up the registries, plan, persist in one transaction, refresh the open PRs, then SSE, digest
  * notifications and (AUTO_PR) update jobs.
  */
@@ -736,7 +736,7 @@ async function updateInFlight(deps: DepsScanDeps, projectId: string, groupKey: s
 }
 
 /**
- * §3.6 step 5: merged → `MERGED`; closed → `CLOSED` and its targets' rows `DISMISSED`; open with a head the bot
+ * Refreshes open PRs: merged → `MERGED`; closed → `CLOSED` and its targets' rows `DISMISSED`; open with a head the bot
  * did not push → `EDITED` (notified once, never touched again). Best effort per PR.
  */
 async function refreshPullRequests(
@@ -857,7 +857,7 @@ type OutdatedScanRow = Pick<
 >;
 
 /**
- * §3.11.1 digest: OUTDATED rows not yet notified, at or above the project's `notificationLevel`. `notifiedAt` is
+ * Digest notifications: OUTDATED rows not yet notified, at or above the project's `notificationLevel`. `notifiedAt` is
  * set in the transaction that stores durable outbox intents. Enqueue failures leave those intents for the
  * periodic dispatcher. The first scan records a silent baseline unless `notifyOnFirstScan`.
  */
@@ -903,7 +903,7 @@ async function queueDigest(
 }
 
 /**
- * §3.6 step 6, AUTO_PR: a `deps-update` job for each group (within `maxOpenPrs`) whose planned targets differ from
+ * AUTO_PR: a `deps-update` job for each group (within `maxOpenPrs`) whose planned targets differ from
  * its open PR's, or that has no PR yet; and for open PRs whose group vanished (the job closes them). Requires the
  * project to own PRs for the repository; `EDITED` PRs are left alone.
  */

@@ -1,5 +1,5 @@
 /**
- * "My version" (Slice 07): how far the version a user runs is behind the releases they can see.
+ * "My version": how far the version a user runs is behind the releases they can see.
  * Pure and shared by server and client code (no `@repopulse/db`, no `semver` dependency).
  *
  * The primary comparison is by stored row: the release or tag whose `tagName` is the user's version

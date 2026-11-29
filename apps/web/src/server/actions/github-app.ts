@@ -166,7 +166,7 @@ export interface EnableGitHubAppWebhooksResult {
 }
 
 /**
- * Part E: points the App's webhook at `<APP_BASE_URL>/api/github-app/webhook` (`PATCH /app/hook/config`,
+ * Points the App's webhook at `<APP_BASE_URL>/api/github-app/webhook` (`PATCH /app/hook/config`,
  * App JWT) with a secret RepoPulse knows: the saved one, or a new random one (32 bytes, hex) stored
  * encrypted once GitHub accepted it. Only offered for a public `https://` APP_BASE_URL.
  *

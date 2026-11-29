@@ -1,7 +1,7 @@
 /**
  * npm registry client. Fixed host; the abbreviated packument gives versions, `dist-tags` and `deprecated`. Publish
  * times and `repository` come from the full document, fetched only when the abbreviated `modified` is newer than
- * the cached times (Slice 08 §3.4).
+ * the cached times.
  */
 import semver from "semver";
 
@@ -74,10 +74,6 @@ export interface NpmFetchOptions extends RegistryFetchOptions {
   includeTimes?: boolean;
 }
 
-/**
- * Looks up an npm package. Throws `RegistryUnavailableError` on 429 / 5xx / network errors; returns
- * `{ found: false }` for 404 and invalid names.
- */
 function parseCompactAbbreviated(body: string): CompactAbbreviated {
   const data: unknown = JSON.parse(body);
   if (!isRecord(data)) throw new Error("cached abbreviated packument is invalid");
@@ -106,6 +102,10 @@ function parseCompactTimes(body: string): CompactTimes {
   return { time, repository: typeof data.repository === "string" ? data.repository : null };
 }
 
+/**
+ * Looks up an npm package. Throws `RegistryUnavailableError` on 429 / 5xx / network errors; returns
+ * `{ found: false }` for 404 and invalid names.
+ */
 export async function fetchNpmPackage(name: string, options: NpmFetchOptions): Promise<RegistryLookup> {
   if (!isValidNpmPackageName(name)) return { found: false, reason: "Invalid npm package name" };
   const abbreviated = await cachedGet({

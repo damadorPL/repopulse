@@ -15,7 +15,7 @@ import { rethrowRateLimit, toRateLimitError } from "./git-write.js";
 import { trimTrailingChar } from "./text.js";
 
 /**
- * GitHub App helpers (Slice 08, Part B). The App gives RepoPulse scoped write access (contents + pull
+ * GitHub App helpers. The App gives RepoPulse scoped write access (contents + pull
  * requests), short-lived installation tokens and bot-authored commits.
  *
  * Secrets: no error thrown from this module ever contains the private key, a JWT or an installation
@@ -516,7 +516,7 @@ export function defaultAppName(appBaseUrl: string): string {
   return `RepoPulse (${host.length <= room ? host : host.slice(0, room)})`;
 }
 
-/** The manifest of §3.8.1 (`POST https://github.com/settings/apps/new`, form field `manifest`). */
+/** Builds the GitHub App creation manifest (`POST https://github.com/settings/apps/new`, form field `manifest`). */
 export function buildAppManifest(opts: { appBaseUrl: string; name?: string }): Record<string, unknown> {
   const base = trimTrailingChar(opts.appBaseUrl.trim(), "/");
   const parsed = new URL(base);

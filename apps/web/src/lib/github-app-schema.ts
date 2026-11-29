@@ -44,7 +44,7 @@ export const githubAppManualInput = z.strictObject({
       (v) => /-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(v) && /-----END (?:RSA )?PRIVATE KEY-----/.test(v),
       "Paste the whole .pem file, including the BEGIN and END lines",
     ),
-  /** Optional (webhooks are off until Part E). Empty keeps the saved secret when the App id is unchanged. */
+  /** Optional. Empty keeps the saved secret when the App id is unchanged. */
   webhookSecret: z
     .string()
     .trim()

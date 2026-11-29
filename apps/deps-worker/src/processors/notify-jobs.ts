@@ -20,7 +20,7 @@ const log = createLogger("deps-notify");
 type SemverLevel = "MAJOR" | "MINOR" | "PATCH" | "PRERELEASE" | "OTHER";
 
 /**
- * Same semantics as Slice 07 `passesNotificationLevel` (`apps/worker/src/processors/fan-out.ts`), applied to an
+ * Same semantics as `passesNotificationLevel` (`apps/worker/src/processors/fan-out.ts`), applied to an
  * update's `level`: `MINOR_AND_UP` skips patch / pre-release / other, `MAJOR_ONLY` keeps majors, `NONE` nothing.
  * Copied rather than imported: the deps module must not depend on the release worker.
  */

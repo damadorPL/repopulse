@@ -50,7 +50,7 @@ export interface UpdateTrackingResult {
   importingPaths: boolean;
 }
 
-/** Per-subscription settings after `updateSubscriptionSettingsAction` (Slice 07). */
+/** Per-subscription settings after `updateSubscriptionSettingsAction`. */
 export interface SubscriptionSettings {
   subscriptionId: string;
   includePrereleases: boolean;
@@ -68,9 +68,9 @@ const watchedPathsSchema = z.array(z.string().max(1000)).max(50);
 const addRepositoryInput = z.object({
   repoUrlOrSlug: z.string().trim().min(1, "Enter a repository").max(500),
   includePrereleases: z.boolean().default(false),
-  /** `TAGS_AND_COMMITS`: also Git tags without a GitHub Release (Slice 04c). `NONE`: no releases at all. */
+  /** `TAGS_AND_COMMITS`: also Git tags without a GitHub Release. `NONE`: no releases at all. */
   trackMode: trackModeSchema.default("RELEASES"),
-  /** "Files / folders" (Slice 06): also commits touching `watchedPaths`. */
+  /** "Files / folders": also commits touching `watchedPaths`. */
   trackPaths: z.boolean().default(false),
   watchedPaths: watchedPathsSchema.default([]),
   tagIds: z.array(z.string().min(1).max(64)).max(50).default([]),
@@ -409,8 +409,8 @@ const listRepositoryPathsInput = z.object({
 
 /**
  * Files and folders on the default branch of a repository, for the "Files / folders" path picker
- * (autocomplete and browser). Uses the user's GitHub token, so private repositories they can read
- * work too. Read only, nothing is stored. Very large trees are capped (`REPO_TREE_MAX_ENTRIES`,
+ * (autocomplete and browser). Uses the user's GitHub token for the authenticated API rate limit.
+ * Read only, nothing is stored. Very large trees are capped (`REPO_TREE_MAX_ENTRIES`,
  * folders first) and flagged `truncated`; any path can still be typed by hand.
  */
 export async function listRepositoryPathsAction(input: { repoUrlOrSlug: string }): Promise<ActionResult<RepoTree>> {
@@ -433,7 +433,7 @@ export async function listRepositoryPathsAction(input: { repoUrlOrSlug: string }
 }
 
 /**
- * Updates the per-subscription settings of the repository settings page (Slice 07): include
+ * Updates the per-subscription settings of the repository settings page: include
  * pre-releases, pin, note, notification level, snooze and "my version". Every field is optional;
  * only the ones sent change.
  *

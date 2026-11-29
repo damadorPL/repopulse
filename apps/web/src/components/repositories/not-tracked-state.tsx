@@ -17,7 +17,7 @@ function segment(value: string | string[] | undefined): string {
   }
 }
 
-/** "You don't track owner/name" with an Add button prefilled with the slug (Slice 07). */
+/** "You don't track owner/name" with an Add button prefilled with the slug. */
 export function NotTrackedState({ tags }: { tags: TagPill[] }) {
   const params = useParams<{ owner: string; name: string }>();
   const owner = segment(params.owner);

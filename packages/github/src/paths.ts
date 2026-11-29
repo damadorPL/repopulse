@@ -5,7 +5,7 @@ import { hasNextLink, rethrowGitHubError } from "./poller.js";
 import { subjectOf } from "./tags.js";
 import { commitMatchesPath } from "./watched-paths.js";
 
-/** Newest commits read per watched path per poll ("Files / folders", Slice 06). */
+/** Newest commits read per watched path per poll ("Files / folders"). */
 const PATH_COMMITS_PAGE_SIZE = 10;
 /** Changed files listed in a commit changelog before "…and N more files". */
 export const COMMIT_CHANGELOG_MAX_FILES = 50;

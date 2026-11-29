@@ -14,9 +14,9 @@ import {
 } from "@repopulse/deps";
 
 /**
- * HTTP client of `deps-sandbox` (Slice 08 §3.10.1): `POST /v1/lock` with the bearer token, a timeout above the
- * sandbox's own (300 s), zod validation of the response, plus the worker-side checks of the returned lockfile
- * (§3.9 step 5). The token is never logged and never part of an error message.
+ * HTTP client of `deps-sandbox`: `POST /v1/lock` with the bearer token, a timeout above the
+ * sandbox's own (300 s), zod validation of the response, plus the worker-side checks of the returned lockfile.
+ * The token is never logged and never part of an error message.
  */
 
 /** Above `DEPS_SANDBOX_TIMEOUT_MS` (300 s), so the sandbox reports its own timeout first. */
@@ -181,8 +181,8 @@ function failLockfileValidation(detail: string): never {
 }
 
 /**
- * Worker-side validation of a sandbox lockfile (§3.9 step 5): only the expected path, ≤ 20 MiB, parses with the
- * §3.2 readers, the same format version as the input, and every planned dependency resolves to its target.
+ * Worker-side validation of a sandbox lockfile: only the expected path, ≤ 20 MiB, parses with
+ * `readLockfile`, the same format version as the input, and every planned dependency resolves to its target.
  * Throws {@link SandboxLockError} (`INVALID_LOCKFILE`) otherwise.
  */
 export function validateLockfile(result: { path: string; text: string }, expectation: LockfileExpectation): void {

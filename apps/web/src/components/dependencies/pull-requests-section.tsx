@@ -56,7 +56,7 @@ const STATE_TONE: Record<DependencyPullRequestView["state"], string> = {
   EDITED: "border-amber-300/60 text-amber-700 dark:text-amber-300",
 };
 
-/** Planned update pull requests with "Create PR" / "Update PR", then the PR history (§3.7.3). */
+/** Planned update pull requests with "Create PR" / "Update PR", then the PR history. */
 export function PullRequestsSection({
   projectId,
   plans,

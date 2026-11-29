@@ -217,7 +217,7 @@ function RowActions({
 }
 
 /**
- * The outdated table of a project (§3.7.3), grouped by manifest, with level / kind / ecosystem /
+ * The outdated table of a project, grouped by manifest, with level / kind / ecosystem /
  * status filters (client state) and row actions.
  */
 export function OutdatedTable({

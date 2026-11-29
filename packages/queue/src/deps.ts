@@ -3,9 +3,9 @@ import type { ConnectionOptions, JobsOptions, Queue } from "bullmq";
 import { createQueue } from "./queues.js";
 
 /**
- * Slice 08: queues of the Dependencies module, consumed by `apps/deps-worker` only. Produced by `apps/web`
+ * Queues of the Dependencies module, consumed by `apps/deps-worker` only. Produced by `apps/web`
  * (add project, "Check now", "Create PR"), by `deps-worker` itself (scheduler, auto PRs, notifications) and by the
- * GitHub App webhook route (Part E). The release `worker` never touches these queues.
+ * GitHub App webhook route. The release `worker` never touches these queues.
  */
 export const DEPS_QUEUE_NAMES = {
   scheduler: "deps-scheduler",
@@ -34,7 +34,7 @@ export type DepsScanTrigger = "add" | "schedule" | "manual" | "webhook";
 export interface DepsScanJobData {
   projectId: string;
   trigger: DepsScanTrigger;
-  /** Set for manual scans: this user gets `DEPS_SCAN_FAILED` on failure. */
+  /** Set for user-initiated scans (`manual` and `add`): this user gets `DEPS_SCAN_FAILED` on failure. */
   requestedByUserId?: string;
 }
 

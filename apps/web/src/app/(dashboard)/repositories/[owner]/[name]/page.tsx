@@ -254,7 +254,7 @@ function RepositoryHeader({
 }
 
 /**
- * Settings of one tracked repository (Slice 07): header, activity grid, tracking, tags,
+ * Settings of one tracked repository: header, activity grid, tracking, tags,
  * notifications & feed, history and the danger zone. Addresses the signed-in user's own
  * subscription; anything else is the "Not tracked" page.
  */

@@ -68,8 +68,8 @@ function useIsClient(): boolean {
 }
 
 /**
- * "3 days ago" with the exact timestamp on hover. The localized tooltip is formatted lazily on
- * hover/focus so rendering large lists triggers zero `Intl.DateTimeFormat` calls during hydration.
+ * "3 days ago" with the exact timestamp on hover. Uses a UTC fallback on the server and switches
+ * to the viewer's localized timestamp on the client to avoid hydration mismatches.
  */
 export function RelativeTime({ date, className }: { date: Date | string; className?: string }) {
   const isClient = useIsClient();

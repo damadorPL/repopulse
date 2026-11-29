@@ -1,6 +1,6 @@
 import { DEFAULT_DEPS_SCAN_CRON } from "@repopulse/queue";
 
-/** `deps-worker` settings from the environment (Slice 08 §3.12). Read once at startup; invalid values fail fast. */
+/** `deps-worker` settings from the environment. Read once at startup; invalid values fail fast. */
 export interface DepsWorkerConfig {
   scanCron: string;
   scanConcurrency: number;

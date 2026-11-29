@@ -1,5 +1,5 @@
 /**
- * One lockfile job (Slice 08 §3.10.2): a fresh temp dir, the uploaded files minus risky config, the package manager
+ * One lockfile job: a fresh temp dir, the uploaded files minus risky config, the package manager
  * with a minimal environment, a hard timeout that kills the whole process group, and the expected lockfile back.
  * The temp dir is always removed.
  *
@@ -294,7 +294,7 @@ export function prepareFiles(files: readonly { path: string; contentBase64: stri
 // ---------------------------------------------------------------------------------------------------------------
 
 export interface SandboxEnvOptions {
-  /** Egress proxy URL, or `null` for none (tests). */
+  /** Egress proxy URL, or `null` for none (local development / tests). */
   proxy: string | null;
   /** `PATH` for the child (the server's own PATH). */
   path?: string;
@@ -586,14 +586,14 @@ export interface RunLockOptions {
   /** Parent of the per-job temp dirs (a tmpfs in the container). */
   tmpRoot: string;
   timeoutMs?: number;
-  /** Egress proxy URL; `null` disables it (tests only). */
+  /** Egress proxy URL; `null` disables it (local development / tests). */
   proxy: string | null;
   tools: ToolVersions;
   /** `PATH` for the child; defaults to the server's PATH. */
   pathEnv?: string;
   spawn?: SpawnFn;
   killTree?: (child: SpawnedProcess) => void;
-  /** Aborts the running command (server shutdown). */
+  /** Aborts the running command (server shutdown or client disconnect). */
   signal?: AbortSignal;
   /** Test hook: called after the files are written, before the first command. */
   onPrepared?: (info: { jobDir: string; treeRoot: string; cwd: string }) => void | Promise<void>;

@@ -178,7 +178,7 @@ type GroupItem = PlannedDependency & {
 };
 
 /**
- * `deps-update` job (Slice 08 §3.9): server-side checks (mode, PR ownership, App installation, the owner's write
+ * `deps-update` job: server-side checks (mode, PR ownership, App installation, the owner's write
  * permission on every job), recompute the group from stored rows + fresh registry data, span-edit the manifests,
  * regenerate lockfiles in the sandbox (validated here), commit to `repopulse/deps/<groupKey>` unless someone else
  * pushed there, and open or refresh the PR.

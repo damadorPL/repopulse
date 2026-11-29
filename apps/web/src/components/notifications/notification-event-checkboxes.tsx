@@ -12,7 +12,7 @@ import {
 } from "@/lib/notification-events";
 
 /**
- * "Notify about" checkboxes of a notification rule (Slice 08). A tag-scoped rule supports only
+ * "Notify about" checkboxes of a notification rule. A tag-scoped rule supports only
  * releases (dependency projects have no tags), so the other two are disabled and shown unchecked.
  */
 export function NotificationEventCheckboxes({

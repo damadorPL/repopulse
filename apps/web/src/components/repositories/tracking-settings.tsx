@@ -123,10 +123,9 @@ function PrereleaseToggleRow({
 }
 
 /**
- * The Tracking section of the repository settings page (Slice 07): release mode, "Files / folders"
- * with the watched paths editor inline, and "Include pre-releases". Saves through the same actions
- * as the old card controls (`updateTrackModeAction`; pre-releases through
- * `updateSubscriptionSettingsAction`). Something must stay tracked: choosing "No releases" without
+ * The Tracking section of the repository settings page: release mode, "Files / folders"
+ * with the watched paths editor inline, and "Include pre-releases". Saves via
+ * `updateTrackModeAction` (and pre-releases via `updateSubscriptionSettingsAction`). Something must stay tracked: choosing "No releases" without
  * watched paths, or turning "Files / folders" on, saves together with the paths.
  */
 export function TrackingSettings({

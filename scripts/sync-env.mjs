@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Adds settings introduced by later slices to existing env files, without touching values
-// that are already there, and reports settings that are no longer read. Safe to run repeatedly.
+// Adds missing settings to existing env files without touching values that are already
+// present, and reports settings that are no longer read. Safe to run repeatedly.
 //   pnpm env:sync                      # updates .env.example and .env (if present)
 //   pnpm env:sync --check              # only reports what is missing; exit code 1 if anything is
 //   pnpm env:sync path/to/file.env     # specific files instead of the defaults
@@ -95,7 +95,7 @@ const ADDITIONS = [
     after: "RELEASE_BACKFILL_HARD_CAP",
     lines: ["# RELEASE_BACKFILL_MIN_QUOTA=500"],
   },
-  // Slice 05: notifications.
+  // Notifications.
   {
     key: "ALLOW_INTERNAL_WEBHOOK_HOSTS",
     after: "RELEASE_BACKFILL_MIN_QUOTA",
@@ -116,7 +116,7 @@ const ADDITIONS = [
       "# APP_BASE_URL=https://repopulse.example.com",
     ],
   },
-  // Slice 08: Dependencies (deps-worker + deps-sandbox).
+  // Dependencies (deps-worker + deps-sandbox).
   {
     key: "DEPS_SANDBOX_TOKEN",
     after: "APP_BASE_URL",
@@ -184,7 +184,7 @@ const files = explicitFiles.length
 
 const definesKey = (line, key) => new RegExp(`^\\s*(#\\s*)?${key}=`).test(line);
 
-/** Returns the updated text and the keys that were added. */
+/** Returns the updated text, the keys that were added, and any obsolete settings found. */
 function sync(text, { example = false } = {}) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const lines = text.split(/\r?\n/);

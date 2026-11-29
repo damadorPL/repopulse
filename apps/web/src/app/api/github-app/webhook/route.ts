@@ -8,7 +8,7 @@ import { handleGitHubAppWebhook, type WebhookDeps } from "@/server/github-app-we
 import { RealtimeUnavailableError } from "@/server/realtime";
 
 /**
- * POST /api/github-app/webhook: deliveries of the RepoPulse GitHub App (Slice 08 Part E). Public: no
+ * POST /api/github-app/webhook: deliveries of the RepoPulse GitHub App. Public: no
  * session, authenticated by `X-Hub-Signature-256` (HMAC-SHA256 with the App's webhook secret). Body
  * capped at 5 MiB. Pushes to a project's default branch that touch a manifest or lockfile, and closed
  * `repopulse/deps/*` pull requests, enqueue a `deps-scan`; everything else answers 204. No database

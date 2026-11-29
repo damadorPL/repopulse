@@ -30,7 +30,7 @@ const PR_LABEL = {
 
 /**
  * Subscribes to `/api/events/stream` and keeps the dashboard live: toasts for new releases and
- * manual-sync outcomes, dependency checks and update pull requests (Slice 08), a quiet refresh after a history backfill, plus `router.refresh()` so the server-rendered feed, sidebar and unread
+ * manual-sync outcomes, dependency checks and update pull requests, a quiet refresh after a history backfill, plus `router.refresh()` so the server-rendered feed, sidebar and unread
  * counters update without a page reload. EventSource reconnects on its own; after a reconnect
  * the page refreshes once, since events sent while disconnected are lost.
  */

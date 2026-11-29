@@ -36,7 +36,7 @@ import {
 import { createSandboxClient } from "./sandbox-client.js";
 
 /**
- * RepoPulse deps-worker (Slice 08): dependency scans, update pull requests and dependency notifications, plus the
+ * RepoPulse deps-worker: dependency scans, update pull requests and dependency notifications, plus the
  * HTTP health server on :3002 and a Redis heartbeat every 30 s. SIGTERM / SIGINT drain in-flight jobs before
  * exiting with code 0. Nothing is processed while Admin → Dependencies is off.
  */

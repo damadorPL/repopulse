@@ -1,7 +1,7 @@
 import { trimChar } from "./text.js";
 
 /**
- * Watched path helpers ("Files / folders" tracking, Slice 06). Pure and browser-safe (no Octokit),
+ * Watched path helpers ("Files / folders" tracking). Pure and browser-safe (no Octokit),
  * so client forms import them through `@repopulse/github/watched-paths`.
  */
 

@@ -14,7 +14,7 @@ import { depsScanToastId } from "@/lib/toast-ids";
 import { addDependencyProjectsAction } from "@/server/actions/dependencies";
 
 /**
- * "Dependencies" card of the repository settings page (Slice 08 §3.7.4): adds the tracked repository
+ * "Dependencies" card of the repository settings page: adds the tracked repository
  * as a dependency project, or summarizes the existing project with a link to it.
  */
 export function RepositoryDependenciesCard({

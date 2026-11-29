@@ -13,7 +13,7 @@ import {
 } from "./feed";
 
 /**
- * Read queries of the repository settings page, `/repositories/[owner]/[name]` (Slice 07). The URL
+ * Read queries of the repository settings page, `/repositories/[owner]/[name]`. The URL
  * addresses the signed-in user's own subscription: the repository is resolved by `fullName`
  * (case-insensitive), then the subscription by `{ userId, repositoryId }`. Anything the user does
  * not subscribe to resolves to `null`, which the page turns into `notFound()`.

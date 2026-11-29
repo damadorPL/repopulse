@@ -1,5 +1,5 @@
 /**
- * `deps-sandbox` entry point (Slice 08 §3.10): runs package managers on untrusted manifests with no secrets.
+ * `deps-sandbox` entry point: runs package managers on untrusted manifests with no secrets.
  * Refuses to start without `DEPS_SANDBOX_TOKEN`. Handles SIGTERM / SIGINT gracefully: stops accepting requests,
  * aborts the running job (the caller gets BUSY and retries) and removes its temp dir.
  */

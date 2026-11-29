@@ -19,7 +19,7 @@ import {
 import { createLogger } from "../logger.js";
 
 export interface Queues {
-  /** `repo-scheduler`: one repeatable job that finds due repositories. */
+  /** `repo-scheduler`: repeatable jobs for finding due repositories and running daily DB maintenance. */
   schedulerQueue: SchedulerQueue;
   /** `repo-poll`: one job per repository check (deduplication id `poll-{repositoryId}`). */
   repoPollQueue: RepoPollQueue;

@@ -94,7 +94,7 @@ function toOutboxJsonPayload(data: DepsNotifyJobData): Prisma.InputJsonObject {
 
 let inFlightFlush: Promise<number> | null = null;
 
-/** Call inside the transaction that records the event, before marking its updates notified. */
+/** Call inside the same transaction that marks the updates notified so intents are persisted atomically. */
 export async function storeNotificationIntents(prisma: OutboxClient, jobs: DepsNotifyJobData[]): Promise<void> {
   if (jobs.length === 0) return;
   await prisma.dependencyNotificationOutbox.createMany({

@@ -1,5 +1,5 @@
 /**
- * Real-time event contract between `apps/worker` (publisher) and `apps/web` (SSE endpoint and
+ * Real-time event contract between publishers (`apps/worker`, `apps/deps-worker`, and `apps/web`) and `apps/web` (SSE endpoint and
  * browser listener). Browser-safe: no Node or Redis imports, so client components can import
  * it via `@repopulse/queue/events`.
  */
@@ -43,11 +43,11 @@ export type RealtimeEvent =
    * read, so clients refresh quietly: no "new release" toast.
    */
   | { type: "HISTORY_BACKFILLED"; repositoryId: string; repositoryName: string; added: number }
-  /** Slice 08: a dependency scan finished (sent to the project owner). */
+  /** A dependency scan finished (sent to the project owner). */
   | { type: "DEPS_SCAN_COMPLETED"; projectId: string; fullName: string; outdated: number; majors: number }
-  /** Slice 08: a manual dependency scan failed. `message` is user-safe. */
+  /** A user-initiated dependency scan (`manual` or `add`) failed. `message` is user-safe. */
   | { type: "DEPS_SCAN_FAILED"; projectId: string; fullName: string; message: string }
-  /** Slice 08: an update pull request was opened, updated, merged, closed or edited by someone else. */
+  /** An update pull request was opened, updated, merged, closed or edited by someone else. */
   | {
       type: "DEPS_PULL_REQUEST_UPDATED";
       projectId: string;
@@ -133,7 +133,7 @@ export function parseRealtimeEvent(raw: string): RealtimeEvent | null {
   }
 }
 
-/** Slice 08: the `DEPS_*` events carry a project instead of a repository. */
+/** The `DEPS_*` events carry a project instead of a repository. */
 function parseDepsEvent(value: Record<string, unknown>): RealtimeEvent | null {
   if (typeof value.projectId !== "string" || typeof value.fullName !== "string") return null;
   const { projectId, fullName } = value;

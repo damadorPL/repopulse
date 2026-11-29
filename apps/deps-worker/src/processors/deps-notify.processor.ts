@@ -51,7 +51,7 @@ export interface DepsNotifyDeps {
 }
 
 /**
- * `deps-notify` job (Slice 08 §3.11.4): re-checks that the rule still exists, is enabled, covers the event and has
+ * `deps-notify` job: re-checks that the rule still exists, is enabled, covers the event and has
  * no tag, that the project still exists and its level / mode still allow it, then dispatches over the rule's
  * channel. Error classification like `notification-dispatch`: permanent → `UnrecoverableError`, else retried.
  */

@@ -29,7 +29,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Search, sort and quick filters of `/repositories` (Slice 07). The state lives in the URL
+ * Search, sort and quick filters of `/repositories`. The state lives in the URL
  * (`lib/repo-list-filters.ts`); the server filters and sorts, this only rewrites the URL. Search
  * is debounced; `/` focuses it.
  */

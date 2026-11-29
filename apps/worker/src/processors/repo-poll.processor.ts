@@ -46,8 +46,8 @@ export const MAX_ERROR_COUNT = 5;
 const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 
 /**
- * Outcomes of the tag step ("Releases + tags" subscribers, Slice 04c) and the path step ("Files /
- * folders" subscribers, Slice 06), each present only when it ran.
+ * Outcomes of the tag step ("Releases + tags" subscribers) and the path step ("Files /
+ * folders" subscribers), each present only when it ran.
  */
 type TagOutcome = {
   tags?: { received: number; stored: number; fresh: number };
@@ -120,7 +120,7 @@ async function pollWithFallback(
  * Inserts the releases not yet in PostgreSQL and fans the genuinely new ones out as unread
  * `UserReleaseState`s in one transaction.
  *
- * A release whose tag is already stored as a tag row ("Releases + tags", Slice 04c) **promotes**
+ * A release whose tag is already stored as a tag row ("Releases + tags") **promotes**
  * that row in place instead of adding a second entry: `TAGS_AND_COMMITS` subscribers keep their
  * read state and get no second notification; only `RELEASES` subscribers receive it as new.
  */
@@ -385,7 +385,7 @@ export async function processRepoPoll(
     const signal = jobSignal ? AbortSignal.any([jobSignal, timeout]) : timeout;
     const candidates = await tokenCandidates(prisma, repositoryId, requestedByUserId);
     // Tags are new when newer than every release or tag row stored before this poll. Commit rows
-    // (Slice 06) are far more frequent and would push genuinely new tags into read history.
+    // are far more frequent and would push genuinely new tags into read history.
     // Two separate 1-row seeks hit Release_repositoryId_source_publishedAt_idx directly.
     const newestBefore = withTags
       ? await Promise.all([

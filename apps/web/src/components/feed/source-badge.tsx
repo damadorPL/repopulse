@@ -2,7 +2,7 @@ import { GitCommitHorizontalIcon, TagIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-/** Marks a Git tag without a GitHub Release ("Releases + tags" subscriptions, Slice 04c). */
+/** Marks a Git tag without a GitHub Release ("Releases + tags" subscriptions). */
 export function TagSourceBadge({ className }: { className?: string }) {
   return (
     <span
@@ -19,7 +19,7 @@ export function TagSourceBadge({ className }: { className?: string }) {
   );
 }
 
-/** Marks a commit touching a watched path ("Files / folders" subscriptions, Slice 06). */
+/** Marks a commit touching a watched path ("Files / folders" subscriptions). */
 export function CommitSourceBadge({ className }: { className?: string }) {
   return (
     <span

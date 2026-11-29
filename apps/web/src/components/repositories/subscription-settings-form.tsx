@@ -274,7 +274,7 @@ function MyVersionRow({
 }
 
 /**
- * The "Notifications & feed" section of the repository settings page (Slice 07): notification
+ * The "Notifications & feed" section of the repository settings page: notification
  * level, snooze, personal note and "my version". Each field saves on its own through
  * `updateSubscriptionSettingsAction`.
  */

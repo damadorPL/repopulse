@@ -1,5 +1,5 @@
 /**
- * Manifest detection (Slice 08 §3.2 step 1), in two steps so the worker can batch its GitHub reads:
+ * Manifest detection, in two steps so the worker can batch its GitHub reads:
  *
  * 1. {@link detectManifests}`(tree, opts)` looks at paths only: it picks the candidate manifests (skips, cap,
  *    `manifestPaths` override) and lists in `filesToRead` every file whose text step 2 needs (the candidates, their
@@ -94,7 +94,7 @@ export const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
   "examples",
 ]);
 
-/** npm lockfiles by preference (§3.2: `pnpm-lock.yaml` > `bun.lock` > `bun.lockb` > `yarn.lock` > `package-lock.json`). */
+/** npm lockfiles by preference (`pnpm-lock.yaml` > `bun.lock` > `bun.lockb` > `yarn.lock` > `npm-shrinkwrap.json` > `package-lock.json`). */
 const NPM_LOCKFILES: ReadonlyArray<{ file: string; manager: PackageManager }> = [
   { file: "pnpm-lock.yaml", manager: "PNPM" },
   { file: "bun.lock", manager: "BUN" },

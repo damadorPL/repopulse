@@ -1,6 +1,6 @@
 /**
  * PEP 440 versions and specifiers, plus Poetry constraints (`^`, `~`, bare versions, `*`, `||`), written here rather
- * than added as a dependency (Slice 08 §3.3). Pure and browser-safe.
+ * than added as a dependency. Pure and browser-safe.
  */
 import type { BumpResult } from "./bump.js";
 

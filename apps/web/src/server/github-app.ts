@@ -8,7 +8,7 @@ import { GitHubRateLimitError, type ConvertedAppManifest } from "@repopulse/gith
 import type { GitHubAppCallbackError } from "@/lib/github-app";
 
 /**
- * Server-only helpers of Admin → GitHub App (Slice 08 Part B). Not a `"use server"` module: nothing
+ * Server-only helpers of Admin → GitHub App. Not a `"use server"` module: nothing
  * here is callable from the browser, so it can be unit-tested and hold the secret-handling code.
  */
 

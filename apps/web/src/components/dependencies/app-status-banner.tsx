@@ -29,7 +29,7 @@ function Banner({
 }
 
 /**
- * GitHub App status of a project's repository (§3.7.3 header): not set up, not installed (with an
+ * GitHub App status of a project's repository: not set up, not installed (with an
  * install link that pre-selects the repository when possible), installed, or PRs managed by another
  * RepoPulse user.
  */

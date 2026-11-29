@@ -48,8 +48,8 @@ export function dueRepositoriesWhere(now: Date): Prisma.RepositoryWhereInput {
 }
 
 /**
- * Repositories whose history still needs importing: never backfilled (`NONE`, e.g. added before
- * Slice 04b or while Redis was down), plus `QUEUED`/`RUNNING` ones, whose job may have been lost
+ * Repositories whose history still needs importing: never backfilled (`NONE`, e.g. added while
+ * Redis was down), plus `QUEUED`/`RUNNING` ones, whose job may have been lost
  * (Redis flushed). Re-adding those is a no-op while their `backfill-{id}` job still exists.
  */
 export function backfillSweepWhere(): Prisma.RepositoryWhereInput {

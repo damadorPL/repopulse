@@ -10,7 +10,7 @@ import {
 import type { NotificationLevelValue } from "./subscription-settings";
 
 /**
- * Dependencies module (Slice 08): option labels, pure types, and small display helpers shared by
+ * Dependencies module: option labels, pure types, and small display helpers shared by
  * the forms and the pages. Browser-safe: only `@repopulse/deps/limits` (no parsers, no Prisma,
  * no Zod). Server Action input schemas live in `./dependency-settings-schema`.
  */

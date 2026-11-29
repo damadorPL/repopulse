@@ -22,15 +22,15 @@ const log = createLogger("notification-dispatch");
 type NotificationSkipReason =
   | "RULE_GONE"
   | "RULE_DISABLED"
-  /** The rule no longer covers releases (Slice 08 `events`). */
+  /** The rule no longer covers releases (`events`). */
   | "EVENT_DISABLED"
   | "RELEASE_GONE"
   | "NOT_MAJOR"
   | "UNSUBSCRIBED"
   | "TAG_REMOVED"
-  /** The subscription was snoozed after the fan-out queued the job (Slice 07). */
+  /** The subscription was snoozed after the fan-out queued the job. */
   | "SNOOZED"
-  /** The subscription's notification level was lowered after the fan-out queued the job (Slice 07). */
+  /** The subscription's notification level was lowered after the fan-out queued the job. */
   | "NOTIFICATION_LEVEL"
   | "UNSUPPORTED_CHANNEL";
 
@@ -57,8 +57,8 @@ export interface NotificationDeps {
  * failures only. A permanent one (4xx, blocked URL, SMTP missing) throws `UnrecoverableError`,
  * which fails the job at once.
  *
- * Email rules read the SMTP settings (Admin → Email) on every job, so changes saved in the UI
- * apply without restarting the worker.
+ * Email rules read the SMTP settings (Admin → Email) via `deps.loadSmtp` (cached for 15 s in the
+ * worker process), so changes saved in the UI apply without restarting the worker.
  */
 export async function processNotification(
   job: Job<NotificationJobData>,

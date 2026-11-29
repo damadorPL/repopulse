@@ -1,5 +1,5 @@
 /**
- * Planning (Slice 08 §3.5, pure): target selection under the project policy, update classification, ignore
+ * Pure update planning: target selection under the project policy, update classification, ignore
  * rules, grouping into pull requests and whether a group can get one.
  */
 import { z } from "zod";
@@ -221,7 +221,7 @@ function baseSelection(partial: Partial<TargetSelection> & { status: SelectionSt
 }
 
 /**
- * Picks the update target of one dependency (§3.5 steps 1–7):
+ * Picks the update target of one dependency (evaluated in order):
  * 1. drop deprecated, yanked, pre-release (unless `includePrereleases` and the current version is a pre-release of
  *    the same `major.minor`) and `requires-python`-incompatible versions;
  * 2. ignore rules (no `versions` → `IGNORED`; with `versions` those versions are dropped);
@@ -448,7 +448,7 @@ function compareUpdates(a: GroupableUpdate, b: GroupableUpdate): number {
 }
 
 /**
- * Groups outdated updates into pull requests (§3.5), deterministic order (non-major groups first, `all` first,
+ * Groups outdated updates into pull requests in deterministic order (non-major groups first, `all` first,
  * then by key; majors last). Only the first `maxOpenPrs` groups get `hasPrSlot`.
  * - `SINGLE`: one `all` group;
  * - `SEPARATE_MAJORS`: `all` for patch + minor (+ others), `major-<slug(name)>` per major dependency;
@@ -508,7 +508,7 @@ function manifestCheckOnlyReason(manifest: ManifestUpdateTarget): string | null 
   return null;
 }
 
-/** `true` when an update must regenerate a lockfile (any manager except `NONE` / `PIP` with a lockfile present). */
+/** `true` when an update must regenerate a lockfile (a sandbox-supported manager with a lockfile present). */
 export function manifestNeedsLockfile(manifest: ManifestUpdateTarget): boolean {
   return manifest.lockfilePath !== null && REGENERATED.has(manifest.packageManager);
 }
@@ -524,7 +524,7 @@ export interface GroupCapability {
 
 /**
  * Whether a group's manifests can get an update PR. Check-only manifests (Yarn, `bun.lockb`, pip-tools) block it;
- * a lockfile regeneration blocks it until the sandbox is available (`lockfileRegeneration`, Part D).
+ * lockfile regeneration blocks it when `options.lockfileRegeneration` is `false`.
  */
 export function groupCapability(
   manifests: readonly ManifestUpdateTarget[],

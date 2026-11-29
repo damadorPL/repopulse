@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ResolveAll } from "@repopulse/notifications";
 
-// action-result pulls in Auth.js (via UnauthorizedError), which needs the Next runtime.
+// action-result pulls in Better Auth (via UnauthorizedError), which needs the Next runtime.
 vi.mock("@/lib/auth", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},
   ForbiddenError: class ForbiddenError extends Error {},

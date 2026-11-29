@@ -1,6 +1,6 @@
 /**
  * A small TOML tokenizer that records the location of every string value by key path. `smol-toml` gives the
- * values, but TOML parsers do not expose positions, so span edits need this (Slice 08 §3.2 step 4).
+ * values, but TOML parsers do not expose positions, so span edits need this.
  *
  * It understands table headers, array-of-table headers, dotted / quoted keys, all four string forms, arrays and
  * inline tables (nested), comments and other scalars (skipped). Values are not validated: run `smol-toml` first.

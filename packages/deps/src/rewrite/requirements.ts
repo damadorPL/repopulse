@@ -1,6 +1,6 @@
 /**
  * requirements file rewrite: span edits of specifiers and, for hashed lines, the `--hash` set replaced with the
- * sha256 of every file of the target version, keeping the continuation layout (Slice 08 §3.9 step 4).
+ * sha256 of every file of the target version, keeping the continuation layout.
  */
 import { parseRequirements, type RequirementDependency } from "../manifests/requirements.js";
 import { normalizePypiName } from "../util.js";

@@ -1,5 +1,5 @@
 /**
- * What a notification rule fires for (Slice 08). Mirrors the Prisma `NotificationEvent` enum; `lib/`
+ * What a notification rule fires for. Mirrors the Prisma `NotificationEvent` enum; `lib/`
  * can't import `@repopulse/db`, so the values are repeated here. `toNotificationRuleView` passes Prisma values
  * through `normalizeEvents` and back, so the build fails when the two lists diverge.
  */

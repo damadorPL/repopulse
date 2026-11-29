@@ -1,5 +1,5 @@
 /**
- * Contract between `apps/deps-worker` (client) and `apps/deps-sandbox` (server), Slice 08 §3.10.
+ * Contract between `apps/deps-worker` (client) and `apps/deps-sandbox` (server).
  * Validated with zod on both sides. The sandbox never sees tokens: only manifests, lockfiles and workspace files.
  *
  * `POST /v1/lock` with `Authorization: Bearer <DEPS_SANDBOX_TOKEN>`.

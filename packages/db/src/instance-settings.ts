@@ -121,7 +121,7 @@ export async function loadBackfillOverrides(
   return mapBackfillOverrides(row);
 }
 
-/** The GitHub App columns of `InstanceSettings` (Admin → GitHub App, Slice 08 Part B). */
+/** The GitHub App columns of `InstanceSettings` (Admin → GitHub App). */
 export const GITHUB_APP_SETTINGS_SELECT = {
   githubAppId: true,
   githubAppSlug: true,

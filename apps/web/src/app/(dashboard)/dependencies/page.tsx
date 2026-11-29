@@ -36,7 +36,7 @@ import { requireUser } from "@/server/session";
 export const metadata: Metadata = { title: "Dependencies · RepoPulse" };
 
 /**
- * `/dependencies` (Slice 08 §3.7.1): the user's dependency projects with outdated counts, open
+ * `/dependencies`: the user's dependency projects with outdated counts, open
  * pull requests, mode and last check. Search and sort live in the URL.
  */
 export default async function DependenciesPage({ searchParams }: PageProps<"/dependencies">) {

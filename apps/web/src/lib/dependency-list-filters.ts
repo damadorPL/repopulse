@@ -1,5 +1,5 @@
 /**
- * Search and sort of `/dependencies` (Slice 08), kept in the URL like `lib/repo-list-filters.ts`
+ * Search and sort of `/dependencies`, kept in the URL like `lib/repo-list-filters.ts`
  * (`/dependencies?q=web&sort=outdated`), plus the client-side filters of a project's outdated table.
  * The lists are small (≤ 50 projects, ≤ 1000 rows), so filtering runs in memory. Browser-safe.
  */
@@ -130,7 +130,7 @@ export interface UpdateTableFilters {
   level?: UpdateLevelFilter | undefined;
   kind?: DependencyKindValue | undefined;
   ecosystem?: DependencyEcosystemValue | undefined;
-  /** `undefined` = everything; "ACTIONABLE" (default view) = only `OUTDATED`. */
+  /** `undefined` = all statuses; otherwise matches rows with that status. */
   status?: DependencyUpdateStatusValue | undefined;
   q?: string | undefined;
 }

@@ -38,7 +38,7 @@ export interface DispatchResult {
 }
 
 /**
- * Public URL of the web app: `APP_BASE_URL`, else Auth.js' `AUTH_URL`/`NEXTAUTH_URL`. A bare
+ * Public URL of the web app: `APP_BASE_URL`, falling back to legacy `AUTH_URL`/`NEXTAUTH_URL`. A bare
  * domain (Coolify's `SERVICE_FQDN_*` may come without a scheme) gets `https://`.
  */
 export function resolveAppBaseUrl(env: Record<string, string | undefined> = process.env): string {

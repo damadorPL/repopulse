@@ -1,5 +1,5 @@
 /**
- * GitHub App settings (Admin → GitHub App, Slice 08 Part B): limits, URLs and messages shared by
+ * GitHub App settings (Admin → GitHub App): limits, URLs and messages shared by
  * the forms and the Server Actions. Browser-safe: no secrets, no `@repopulse/*` server packages,
  * no Zod. Server Action input schemas live in `./github-app-schema`.
  */
@@ -45,7 +45,7 @@ export function githubAppSettingsUrl(slug: string, owner: string | null, ownedBy
 }
 
 // ---------------------------------------------------------------------------
-// Webhooks (Part E)
+// Webhooks
 // ---------------------------------------------------------------------------
 
 /** Path of the webhook route, relative to `APP_BASE_URL`. */

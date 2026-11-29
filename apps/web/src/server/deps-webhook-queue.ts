@@ -10,7 +10,7 @@ import {
 import { getRedis, isRealtimeConfigured, RealtimeUnavailableError, withRedisTimeout } from "@/server/realtime";
 
 /**
- * `deps-scan` producer of the GitHub App webhook route (Slice 08 Part E). Not a `"use server"` module.
+ * `deps-scan` producer of the GitHub App webhook route. Not a `"use server"` module.
  *
  * Shares the cached `Queue` instance with the Dependencies actions (same `globalThis` key, same
  * options), so the web process holds one producer for the queue.

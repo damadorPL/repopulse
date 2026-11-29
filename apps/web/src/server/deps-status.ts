@@ -7,7 +7,7 @@ import { readDepsEnabledCached } from "@/server/deps-enabled-cache";
 import { getRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/realtime";
 
 /**
- * Server-only status of the Dependencies module (Slice 08): the admin switch, the sidebar count and
+ * Server-only status of the Dependencies module: the admin switch, the sidebar count and
  * the `deps-worker` heartbeat. Not a `"use server"` module.
  */
 

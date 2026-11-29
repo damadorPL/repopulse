@@ -2,8 +2,8 @@
 # Build from the monorepo root:
 #   docker build -f apps/deps-sandbox/Dockerfile -t repopulse-deps-sandbox .
 #
-# deps-sandbox runs package managers (npm, pnpm, Bun, uv, Poetry) on untrusted manifests to regenerate lockfiles
-# (Slice 08 §3.10). It holds no secrets except its own bearer token. Compose runs it with a read-only rootfs, a
+# deps-sandbox runs package managers (npm, pnpm, Bun, uv, Poetry) on untrusted manifests to regenerate lockfiles.
+# It holds no secrets except its own bearer token. Compose runs it with a read-only rootfs, a
 # tmpfs on /tmp (job dirs, caches), cap_drop ALL, no-new-privileges, pids / memory / CPU limits, on the internal
 # `deps_sandbox` network whose only way out is the `deps-egress` allowlist proxy.
 #

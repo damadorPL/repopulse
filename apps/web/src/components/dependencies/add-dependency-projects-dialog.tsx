@@ -285,7 +285,7 @@ function AddProjectsFailures({ failures }: { failures: AddDependencyProjectsResu
 }
 
 /**
- * "Add projects" (Slice 08 §3.7.2). Two tabs: the user's tracked repositories that are not projects
+ * "Add projects". Two tabs: the user's tracked repositories that are not projects
  * yet (searchable checklist, select all, ≤ 20), and any repository by URL. Pull request modes need the
  * GitHub App and are offered for a single repository; the server checks the installation and the
  * user's write permission.

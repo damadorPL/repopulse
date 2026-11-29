@@ -11,7 +11,7 @@ export function isValidSender(value: string): boolean {
   return match ? emailSchema.safeParse(match[2]).success : emailSchema.safeParse(value).success;
 }
 
-/** Input of `saveSmtpSettingsAction`, shared with the form for its limits. */
+/** Server-only input schema for `saveSmtpSettingsAction`. */
 export const smtpSettingsInput = z.object({
   host: z
     .string()

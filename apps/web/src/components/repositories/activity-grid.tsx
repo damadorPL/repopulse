@@ -181,7 +181,7 @@ function ClientActivityHistoryNote({
 }
 
 /**
- * GitHub-style heatmap of a repository's updates over the last 53 weeks (Slice 07). Bucketed in the
+ * GitHub-style heatmap of a repository's updates over the last 53 weeks. Bucketed in the
  * browser by local day. A day with a major release gets a ring; clicking a day opens its newest
  * item in the reader.
  */

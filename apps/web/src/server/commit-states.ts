@@ -4,7 +4,7 @@ import { INITIAL_RELEASES_LIMIT } from "@repopulse/github";
 import { commitMatchesAnyPath } from "@/lib/watched-paths";
 
 /**
- * Read state of "Files / folders" subscriptions (Slice 06). Commit rows are shared by everyone
+ * Read state of "Files / folders" subscriptions. Commit rows are shared by everyone
  * watching paths of a repository; a user sees a commit only through their `UserReleaseState` row
  * (see `visibleReleasesWhere`). So whenever a user's watched paths change, their state rows must
  * follow: rows of commits that no longer match go, matching stored commits get one.

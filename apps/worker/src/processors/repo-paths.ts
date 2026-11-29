@@ -182,10 +182,10 @@ async function withTokenFallback<T>(
 }
 
 /**
- * The path step of a poll ("Files / folders", Slice 06). Collects the watched paths of every
+ * The path step of a poll ("Files / folders"). Collects the watched paths of every
  * subscriber with "Files / folders" on (deduplicated), reads the newest commits touching each one, stores the
  * unknown commits once each (with their changed files), then plans the per-subscriber fan-out
- * ({@link planPathFanOut}). Finally records the polled paths on the repository.
+ * ({@link planPathFanOut}). Returns the polled paths for the caller to persist on the repository.
  *
  * Best effort: any failure (rate limit included) is logged and the step is skipped, so the next
  * poll retries. It never fails release polling or pauses the queue. Returns `null` when skipped.

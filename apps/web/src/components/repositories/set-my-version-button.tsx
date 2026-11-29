@@ -12,7 +12,7 @@ import { repositorySettingsHref } from "@/lib/repo-list-filters";
 import { updateSubscriptionSettingsAction } from "@/server/actions/repositories";
 
 /**
- * "Set as my version" in the reader (Slice 07): stores the release's tag as the version the user
+ * "Set as my version" in the reader: stores the release's tag as the version the user
  * runs, so newer releases get a "Newer than yours" marker and the repository shows how far behind it is.
  * When active, opens a popover explaining the feature with direct links to edit or remove it.
  */
