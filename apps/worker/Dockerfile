@@ -29,6 +29,7 @@ COPY --from=pruner /app/out/full/ .
 RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
     turbo run build --filter=@repopulse/worker \
  && pnpm --filter @repopulse/db deploy --prod --legacy /prod/migrator \
+ && cp packages/db/prisma.config.ts /prod/migrator/prisma.config.ts \
  && pnpm --filter @repopulse/worker deploy --prod --legacy /prod/worker \
  && cp -r apps/worker/dist /prod/worker/dist
 
