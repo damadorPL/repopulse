@@ -662,6 +662,11 @@ describe("processDepsScan", () => {
       errorCount: MAX_ERROR_COUNT,
     });
     expect(queryRaw).toHaveBeenCalledTimes(1);
+    const [strings] = queryRaw.mock.calls[0]! as unknown[];
+    const sqlTemplate = (strings as TemplateStringsArray).join("?");
+    expect(sqlTemplate).toContain("THEN ?::timestamptz");
+    expect(sqlTemplate).toContain("ELSE ?::timestamptz");
+    expect(sqlTemplate).toContain('"updatedAt" = ?::timestamptz');
     delete (prisma as unknown as { $queryRaw?: unknown }).$queryRaw;
 
     // Terminal PR transition (MERGED) cleans up leftover DependencyBranchWriteIntent.

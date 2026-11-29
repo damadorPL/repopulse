@@ -22,11 +22,11 @@ export interface RegistryCache {
 /** How long the cache keeps an entry: stale entries past the TTL are still revalidated with their ETag. */
 const REGISTRY_CACHE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Default per-request HTTP timeout for registry fetches (15 seconds). */
-const DEFAULT_REGISTRY_TIMEOUT_MS = 15_000;
+/** Default per-request HTTP timeout for registry fetches (45 seconds). */
+const DEFAULT_REGISTRY_TIMEOUT_MS = 45_000;
 
-/** Default maximum registry response body size in bytes (25 MiB). */
-const DEFAULT_REGISTRY_MAX_BYTES = 25 * 1024 * 1024;
+/** Default maximum registry response body size in bytes (150 MiB). */
+const DEFAULT_REGISTRY_MAX_BYTES = 150 * 1024 * 1024;
 
 /** Default maximum entries in {@link createMemoryRegistryCache}. */
 const DEFAULT_MEMORY_CACHE_MAX_ENTRIES = 1000;
@@ -224,7 +224,7 @@ export async function cachedGet(params: {
       throw new RegistryUnavailableError(
         registry,
         null,
-        `${registry} registry unreachable: ${error instanceof Error ? error.message : String(error)}`,
+        `${registry} registry unreachable for ${url}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
 
@@ -238,7 +238,7 @@ export async function cachedGet(params: {
       throw new RegistryUnavailableError(
         registry,
         response.status,
-        `${registry} registry responded ${response.status}`,
+        `${registry} registry responded ${response.status} for ${url}`,
         retryAfterMs(response.headers.get("retry-after"), now()),
       );
     }
@@ -255,7 +255,7 @@ export async function cachedGet(params: {
       throw new RegistryUnavailableError(
         registry,
         response.status,
-        `${registry} registry sent an unreadable response (${error instanceof Error ? error.message : String(error)})`,
+        `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
       );
     }
 
@@ -266,7 +266,7 @@ export async function cachedGet(params: {
       throw new RegistryUnavailableError(
         registry,
         response.status,
-        `${registry} registry sent an unreadable response (${error instanceof Error ? error.message : String(error)})`,
+        `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
       );
     }
     const etag = response.headers.get("etag");

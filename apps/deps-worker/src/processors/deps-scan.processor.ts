@@ -294,11 +294,11 @@ export async function processDepsScan(
           "scanError" = ${opts.message},
           "errorCount" = "errorCount" + ${increment},
           "nextScanAt" = CASE
-            WHEN ${opts.countIt} AND "errorCount" + ${increment} >= ${MAX_ERROR_COUNT} THEN ${pausedNextScanAt}
-            ELSE ${normalNextScanAt}
+            WHEN ${opts.countIt} AND "errorCount" + ${increment} >= ${MAX_ERROR_COUNT} THEN ${pausedNextScanAt}::timestamptz
+            ELSE ${normalNextScanAt}::timestamptz
           END,
           "isPrivate" = CASE WHEN ${markPrivate} THEN true ELSE "isPrivate" END,
-          "updatedAt" = ${at}
+          "updatedAt" = ${at}::timestamptz
         WHERE "id" = ${projectId}
         RETURNING "errorCount"
       `;

@@ -386,7 +386,10 @@ describe("helpers", () => {
         },
         derive: (body) => JSON.stringify(JSON.parse(body)),
       }),
-    ).rejects.toBeInstanceOf(RegistryUnavailableError);
+    ).rejects.toMatchObject({
+      name: "RegistryUnavailableError",
+      message: expect.stringContaining("https://registry.npmjs.org/pkg"),
+    });
 
     let clock = 1_000;
     const mem = createMemoryRegistryCache(() => clock);
@@ -438,7 +441,10 @@ describe("helpers", () => {
         accept: "application/json",
         options: { fetch: slowFetch, timeoutMs: 15 },
       }),
-    ).rejects.toBeInstanceOf(RegistryUnavailableError);
+    ).rejects.toMatchObject({
+      name: "RegistryUnavailableError",
+      message: expect.stringContaining("https://registry.npmjs.org/slow"),
+    });
 
     // 2. Cancels response bodies on 304, 404, 429, 503.
     const cache = createMemoryRegistryCache(() => 1_000);
@@ -482,7 +488,10 @@ describe("helpers", () => {
         accept: "application/json",
         options: { maxBytes: 100, fetch: vi.fn(async () => declaredBigResp) },
       }),
-    ).rejects.toBeInstanceOf(RegistryUnavailableError);
+    ).rejects.toMatchObject({
+      name: "RegistryUnavailableError",
+      message: expect.stringContaining("https://registry.npmjs.org/big"),
+    });
     expect(declaredBigCancel).toHaveBeenCalledTimes(1);
 
     let streamCancelled = false;

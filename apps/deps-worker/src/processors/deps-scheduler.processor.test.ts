@@ -44,14 +44,24 @@ describe("processDepsSchedulerTick", () => {
       scanStatus: "SCANNING",
       updatedAt: new Date(NOW.getTime() - 60_000),
     });
+    project("scanning-future", {
+      nextScanAt: new Date(NOW.getTime() + 60_000),
+      scanStatus: "SCANNING",
+      updatedAt: new Date(NOW.getTime() - 60_000),
+    });
     project("stale", {
       nextScanAt: new Date(NOW.getTime() - 1),
       scanStatus: "SCANNING",
       updatedAt: new Date(NOW.getTime() - STALE_SCANNING_MS - 1),
     });
+    project("stale-future", {
+      nextScanAt: new Date(NOW.getTime() + 60_000),
+      scanStatus: "SCANNING",
+      updatedAt: new Date(NOW.getTime() - STALE_SCANNING_MS - 1),
+    });
 
-    await expect(processDepsSchedulerTick(deps)).resolves.toEqual({ status: "OK", due: 4 });
-    expect(queued(scanQueue)).toEqual(["due", "errored", "never", "stale"]);
+    await expect(processDepsSchedulerTick(deps)).resolves.toEqual({ status: "OK", due: 5 });
+    expect(queued(scanQueue)).toEqual(["due", "errored", "never", "stale", "stale-future"]);
     const [first] = scanQueue.addBulk.mock.calls[0]![0];
     expect(first!.opts).toEqual({
       deduplication: { id: expect.stringMatching(/^deps-scan-/), keepLastIfActive: true },

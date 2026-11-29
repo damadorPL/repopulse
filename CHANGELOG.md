@@ -3,6 +3,15 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.8.12] — 2026-11-29 — Dependency scan recovery & registry limits
+
+### Fixed
+
+- **Dependency check failures stuck in `SCANNING` (`apps/deps-worker`, `apps/worker`, `packages/deps`)**:
+  - Added explicit `::timestamptz` casts to `recordScanFailure` (`apps/deps-worker/src/processors/deps-scan.processor.ts`) and `recordFailure` (`apps/worker/src/processors/repo-poll.processor.ts`) so PostgreSQL does not reject `CASE` / parameter `Date` assignments with `42804` (`column "nextScanAt" is of type timestamp with time zone but expression is of type text`), which previously prevented `deps-worker` from clearing `SCANNING` status on final attempt failures.
+  - Raised `@repopulse/deps` default registry fetch limits (`DEFAULT_REGISTRY_MAX_BYTES` from 25 MiB to 150 MiB, `DEFAULT_REGISTRY_TIMEOUT_MS` from 15 s to 45 s) and included the failing URL in `RegistryUnavailableError` server log messages so large npm packuments (such as `@prisma/client`, `prisma`, `next`, and `vite`) scan reliably.
+  - Removed the `nextScanAt` filter from `dueStaleScanningProjectsWhere` in `apps/deps-worker/src/processors/deps-scheduler.processor.ts` so projects stuck in `SCANNING` past `STALE_SCANNING_MS` (15 minutes) are recovered even when `nextScanAt` is in the future (e.g., interrupted manual checks).
+
 ## [0.9.8.11] — 2026-11-28 — PostgreSQL 19 baseline, static analysis & Docker builds
 
 ### Changed

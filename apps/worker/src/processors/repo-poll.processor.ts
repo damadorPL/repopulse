@@ -232,7 +232,7 @@ async function recordFailure(
   if (typeof prisma.$queryRaw === "function") {
     const rows = await prisma.$queryRaw<Array<{ errorCount: number }>>`
       UPDATE "Repository"
-      SET "lastPolledAt" = ${polledAt},
+      SET "lastPolledAt" = ${polledAt}::timestamptz,
           "errorCount" = "errorCount" + ${increment},
           "pollStatus" = CASE
             WHEN "errorCount" + ${increment} >= ${MAX_ERROR_COUNT} THEN 'ERROR'::"PollStatus"

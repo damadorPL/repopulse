@@ -34,7 +34,6 @@ function dueStaleScanningProjectsWhere(now: Date): Prisma.DependencyProjectWhere
   return {
     scanStatus: "SCANNING",
     updatedAt: { lt: new Date(now.getTime() - STALE_SCANNING_MS) },
-    OR: [{ nextScanAt: null }, { nextScanAt: { lte: now } }],
   };
 }
 
