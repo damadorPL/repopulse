@@ -27,25 +27,19 @@ COPY --from=pruner /app/out/full/ .
 # writes the Prisma 7 client (Rust-free, wasm query compiler) into packages/db/src/generated.
 # Sharing `id=turbo-alpine` across web/worker/deps-worker reuses compiled @repopulse/* packages.
 RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
-    turbo run build --filter=@repopulse/worker
-
-# ---- Stage 3: drop devDependencies (typescript, tsx, vitest, ...) and unused TypeScript sources in place.
-# The `prisma` CLI is a runtime dependency of @repopulse/db, so migrations still
-# work, and the generated client (compiled into packages/db/dist) is untouched.
-FROM installer AS prod-deps
-RUN CI=true pnpm prune --prod --ignore-scripts --filter @repopulse/worker... \
- && rm -rf node_modules/.cache .turbo apps/*/.turbo packages/*/.turbo apps/*/src packages/*/src \
- && find apps packages -not -path '*/node_modules/*' -name '*.test.ts' -delete
+    turbo run build --filter=@repopulse/worker \
+ && pnpm --filter @repopulse/db deploy --prod --legacy /prod/migrator \
+ && pnpm --filter @repopulse/worker deploy --prod --legacy /prod/worker \
+ && cp -r apps/worker/dist /prod/worker/dist
 
 # ---- Target: one-off database migrator (exits 0 once migrations are applied)
 FROM node:26-alpine AS migrator
 RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=prod-deps /app/node_modules ./node_modules
-COPY --from=prod-deps /app/packages/db ./packages/db
+COPY --from=installer /prod/migrator ./
 USER node
-CMD ["sh", "-c", "node packages/db/node_modules/prisma/build/index.js migrate deploy --config packages/db/prisma.config.ts && node packages/db/dist/bootstrap-app-role.js"]
+CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy --config prisma.config.ts && node dist/bootstrap-app-role.js"]
 
 # ---- Target: production worker runtime (default: last stage)
 FROM node:26-alpine AS runner
@@ -53,11 +47,9 @@ RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 ENV NODE_ENV=production \
     HEALTH_PORT=3001
-# Copy the whole pruned workspace so pnpm's relative node_modules symlinks
-# (node_modules/.pnpm/...) and the generated Prisma client stay valid.
-COPY --from=prod-deps /app /app
+COPY --from=installer /prod/worker ./
 USER node
 EXPOSE 3001
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://localhost:${HEALTH_PORT:-3001}/health >/dev/null || exit 1
-CMD ["node", "apps/worker/dist/index.js"]
+CMD ["node", "dist/index.js"]

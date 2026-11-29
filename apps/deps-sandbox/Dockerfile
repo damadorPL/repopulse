@@ -28,13 +28,9 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @repopulse/deps-sandbox...
 COPY --from=pruner /app/out/full/ .
 RUN --mount=type=cache,id=turbo-debian,target=/app/.turbo/cache \
-    turbo run build --filter=@repopulse/deps-sandbox
-
-# Stage 3: drop devDependencies (typescript, tsx, vitest, ...) and unused TypeScript sources in place
-FROM installer AS prod-deps
-RUN CI=true pnpm prune --prod --ignore-scripts --filter @repopulse/deps-sandbox... \
- && rm -rf node_modules/.cache .turbo apps/*/.turbo packages/*/.turbo apps/*/src packages/*/src \
- && find apps packages -not -path '*/node_modules/*' -name '*.test.ts' -delete
+    turbo run build --filter=@repopulse/deps-sandbox \
+ && pnpm --filter @repopulse/deps-sandbox deploy --prod --legacy /prod/deps-sandbox \
+ && cp -r apps/deps-sandbox/dist /prod/deps-sandbox/dist
 
 # ---- Runtime --------------------------------------------------------------------------------------------------------
 FROM node:26-trixie-slim AS runner
@@ -107,8 +103,8 @@ ENV NODE_ENV=production \
     DEPS_SANDBOX_TMP_DIR=/tmp \
     COREPACK_ENABLE_STRICT=0 \
     PYTHONDONTWRITEBYTECODE=1
-# Root-owned and read-only for the sandbox user. pnpm's relative node_modules symlinks stay valid.
-COPY --from=prod-deps --chown=root:root /app /app
+# Root-owned and read-only for the sandbox user.
+COPY --from=installer --chown=root:root /prod/deps-sandbox /app
 # Allowlisted environment for every process (Coolify injects the app's whole .env into each service).
 # `sed` strips CR in case the script was checked out with CRLF line endings.
 COPY --chown=root:root apps/deps-sandbox/docker-entrypoint.sh /usr/local/bin/deps-sandbox-entrypoint
@@ -119,4 +115,4 @@ EXPOSE 3003
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "node", "-e", "fetch('http://127.0.0.1:3003/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 ENTRYPOINT ["/usr/local/bin/deps-sandbox-entrypoint", "/usr/bin/tini", "--"]
-CMD ["node", "apps/deps-sandbox/dist/server.js"]
+CMD ["node", "dist/server.js"]

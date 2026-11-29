@@ -28,13 +28,9 @@ COPY --from=pruner /app/out/full/ .
 # `build` depends on `^db:generate`, so `prisma generate` runs here on Alpine.
 # Sharing `id=turbo-alpine` across web/worker/deps-worker reuses compiled @repopulse/* packages.
 RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
-    turbo run build --filter=@repopulse/deps-worker
-
-# ---- Stage 3: drop devDependencies (typescript, tsx, vitest, ...) and unused TypeScript sources in place.
-FROM installer AS prod-deps
-RUN CI=true pnpm prune --prod --ignore-scripts --filter @repopulse/deps-worker... \
- && rm -rf node_modules/.cache .turbo apps/*/.turbo packages/*/.turbo apps/*/src packages/*/src \
- && find apps packages -not -path '*/node_modules/*' -name '*.test.ts' -delete
+    turbo run build --filter=@repopulse/deps-worker \
+ && pnpm --filter @repopulse/deps-worker deploy --prod --legacy /prod/deps-worker \
+ && cp -r apps/deps-worker/dist /prod/deps-worker/dist
 
 # ---- Target: production deps-worker runtime (default: last stage)
 FROM node:26-alpine AS runner
@@ -42,11 +38,9 @@ RUN apk add --no-cache libc6-compat openssl
 WORKDIR /app
 ENV NODE_ENV=production \
     DEPS_HEALTH_PORT=3002
-# Copy the whole pruned workspace so pnpm's relative node_modules symlinks
-# (node_modules/.pnpm/...) and the generated Prisma client stay valid.
-COPY --from=prod-deps /app /app
+COPY --from=installer /prod/deps-worker ./
 USER node
 EXPOSE 3002
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://localhost:${DEPS_HEALTH_PORT:-3002}/health >/dev/null || exit 1
-CMD ["node", "apps/deps-worker/dist/index.js"]
+CMD ["node", "dist/index.js"]
