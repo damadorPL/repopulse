@@ -13,9 +13,11 @@ const TOASTER_STYLE: ToasterStyle = {
   "--normal-border": "var(--border)",
 };
 
-function Toaster(props: ToasterProps) {
+const DEFAULT_TOAST_DURATION_MS = 15_000;
+
+function Toaster({ duration = DEFAULT_TOAST_DURATION_MS, ...props }: ToasterProps) {
   const { theme } = useTheme();
-  return <Sonner theme={theme} className="group" style={TOASTER_STYLE} {...props} />;
+  return <Sonner theme={theme} className="group" style={TOASTER_STYLE} duration={duration} {...props} />;
 }
 
 export { Toaster };
