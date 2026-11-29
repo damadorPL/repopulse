@@ -25,7 +25,7 @@ export interface PathCommitSummary {
   authorLogin: string | null;
 }
 
-export interface CommitFileChange {
+interface CommitFileChange {
   filename: string;
   /** GitHub's status: `added`, `removed`, `modified`, `renamed`, `copied`, `changed` or `unchanged`. */
   status: string;

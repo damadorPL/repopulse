@@ -4,7 +4,7 @@
  */
 import type { TextSpan } from "../types.js";
 
-export interface LocatedString {
+interface LocatedString {
   /** Span of the raw string content (between the quotes). */
   span: TextSpan;
   /** `true` when the raw content has no escape sequences (raw text = decoded value). */

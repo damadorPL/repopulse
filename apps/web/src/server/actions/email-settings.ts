@@ -13,6 +13,7 @@ import {
 
 import { smtpSettingsInput, type SmtpSettingsInput } from "@/lib/smtp-schema";
 import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { createCooldown } from "@/server/cooldown";
 import { getSuperAdminOrThrow } from "@/server/session";
 import { fromSmtpSecurity, getSmtpConfig, getSmtpSettingsView, type SmtpSettingsView } from "@/server/smtp-settings";
 
@@ -30,7 +31,7 @@ const testInput = z.object({
     .default(""),
 });
 
-let lastTestAt = 0;
+const smtpTestCooldown = createCooldown(TEST_COOLDOWN_MS);
 
 function revalidateEmailSettings(): void {
   revalidatePath(EMAIL_SETTINGS_PATH);
@@ -112,9 +113,9 @@ export async function sendSmtpTestEmailAction(input: { to?: string }): Promise<A
     if (!parsed.success) return invalidInput(parsed.error);
 
     const now = Date.now();
-    if (now - lastTestAt < TEST_COOLDOWN_MS) {
-      const seconds = Math.ceil((TEST_COOLDOWN_MS - (now - lastTestAt)) / 1000);
-      return fail("RATE_LIMITED", `Wait ${seconds} s before sending another test email.`);
+    const waitSeconds = smtpTestCooldown.remainingSeconds(admin.id, now);
+    if (waitSeconds !== null) {
+      return fail("RATE_LIMITED", `Wait ${waitSeconds} s before sending another test email.`);
     }
 
     let smtp;
@@ -125,7 +126,7 @@ export async function sendSmtpTestEmailAction(input: { to?: string }): Promise<A
       throw error;
     }
     if (!smtp) return fail("UNAVAILABLE", "Save the SMTP settings first.");
-    lastTestAt = now;
+    smtpTestCooldown.mark(admin.id, now);
 
     const { release, repository } = buildTestRelease(new Date(now));
     try {

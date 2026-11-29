@@ -383,7 +383,7 @@ export interface DependencyPullRequestView {
   closedAt: Date | null;
 }
 
-export interface DependencyProjectSettings {
+interface DependencyProjectSettings {
   updateMode: DepsUpdateMode;
   maxUpdateLevel: DepsUpdateLevel;
   includePrereleases: boolean;
@@ -595,7 +595,7 @@ export async function getDependencyProjectForRepository(
 // GitHub App (server-only, shared by pages and actions)
 // ---------------------------------------------------------------------------
 
-export interface AppCredentials {
+interface AppCredentials {
   auth: GitHubAppAuth;
   slug: string;
 }

@@ -9,7 +9,7 @@ export const DEFAULT_TIMEOUT_MS = 10_000;
 /** Enough of an error response to show the service's message (Discord/Slack reply with short JSON or text). */
 const MAX_RESPONSE_BYTES = 16 * 1024;
 
-export interface WebhookRequest {
+interface WebhookRequest {
   url: URL;
   headers: Record<string, string>;
   body: string;
@@ -19,12 +19,12 @@ export interface WebhookRequest {
   destination: string;
 }
 
-export interface WebhookResponse {
+interface WebhookResponse {
   status: number;
   body: string;
 }
 
-export interface HttpOptions {
+interface HttpOptions {
   policy: InternalHostsPolicy;
   timeoutMs?: number;
   signal?: AbortSignal;

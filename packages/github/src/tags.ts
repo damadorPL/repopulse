@@ -24,7 +24,7 @@ export interface GitTag {
   taggerDate: Date | null;
 }
 
-export interface CompareCommit {
+interface CompareCommit {
   sha: string;
   subject: string;
   htmlUrl: string;

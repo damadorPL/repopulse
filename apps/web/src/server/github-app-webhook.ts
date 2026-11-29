@@ -135,6 +135,8 @@ export interface WebhookDeps {
   findPrOwnerProjectId(githubRepoId: number): Promise<string | null>;
   /** Enqueues a `deps-scan` with `trigger: "webhook"` (deduplicated by jobId). */
   enqueueScan(projectId: string): Promise<void>;
+  /** Verifies `X-Hub-Signature-256` against the raw body; defaults to `@repopulse/github`'s verifier. */
+  verifySignature?: typeof verifyWebhookSignature;
 }
 
 export interface WebhookRequest {
@@ -214,7 +216,8 @@ export async function handleGitHubAppWebhook(request: WebhookRequest, deps: Webh
   if (!settings.app) return { status: 404, body: { error: "no GitHub App is configured" } };
   const secret = settings.app.webhookSecret;
   if (!secret) return { status: 503, body: { error: "no webhook secret is configured" } };
-  if (!verifyWebhookSignature(rawBody, request.headers.get("x-hub-signature-256"), secret)) {
+  const verifySignature = deps.verifySignature ?? verifyWebhookSignature;
+  if (!verifySignature(rawBody, request.headers.get("x-hub-signature-256"), secret)) {
     return { status: 401, body: { error: "invalid signature" } };
   }
 

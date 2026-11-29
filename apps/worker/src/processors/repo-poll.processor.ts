@@ -49,7 +49,7 @@ const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
  * Outcomes of the tag step ("Releases + tags" subscribers, Slice 04c) and the path step ("Files /
  * folders" subscribers, Slice 06), each present only when it ran.
  */
-export type TagOutcome = {
+type TagOutcome = {
   tags?: { received: number; stored: number; fresh: number };
   paths?: PathStepCounts;
 };

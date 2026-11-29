@@ -7,7 +7,7 @@
 
 import { format } from "date-fns";
 
-export const ACTIVITY_SOURCES = ["RELEASE", "TAG", "COMMIT"] as const;
+const ACTIVITY_SOURCES = ["RELEASE", "TAG", "COMMIT"] as const;
 export type ActivitySource = (typeof ACTIVITY_SOURCES)[number];
 
 const ACTIVITY_WEEKS = 53;

@@ -73,7 +73,7 @@ export function toSmtpConfig(settings: StoredSmtpSettings | null | undefined): S
   return { host, port, secure, user, pass, from };
 }
 
-export interface EmailMessage {
+interface EmailMessage {
   from: string;
   to: string;
   subject: string;

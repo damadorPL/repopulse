@@ -236,7 +236,7 @@ export function findPnpmWorkspaceRegistries(text: string): string[] {
   return found;
 }
 
-export interface DecodedFile {
+interface DecodedFile {
   path: string;
   content: Buffer;
 }

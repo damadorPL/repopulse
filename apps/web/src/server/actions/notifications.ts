@@ -17,6 +17,7 @@ import { getCurrentUserOrThrow } from "@/lib/auth";
 import { normalizeEvents, validateEventsForScope, type NotificationEventValue } from "@/lib/notification-events";
 import { notificationEventsSchema } from "@/lib/notification-events-schema";
 import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { createCooldown } from "@/server/cooldown";
 import { normalizeDestination } from "@/server/notification-destination";
 import {
   MAX_NOTIFICATION_RULES,
@@ -53,7 +54,7 @@ const updateInput = z
   );
 const ruleInput = z.object({ ruleId: id });
 
-const lastTestAt = new Map<string, number>();
+const ruleTestCooldown = createCooldown(TEST_COOLDOWN_MS);
 
 export async function createNotificationRuleAction(input: {
   tagId: string | null;
@@ -207,7 +208,7 @@ export async function deleteNotificationRuleAction(input: {
 
     const { count } = await prisma.notificationRule.deleteMany({ where: { id: parsed.data.ruleId, userId: user.id } });
     if (count === 0) return fail("NOT_FOUND", "Notification rule not found.");
-    lastTestAt.delete(parsed.data.ruleId);
+    ruleTestCooldown.clear(parsed.data.ruleId);
     revalidatePath(SETTINGS_PATH);
     return ok({ ruleId: parsed.data.ruleId });
   } catch (error) {
@@ -243,12 +244,11 @@ export async function sendTestNotificationAction(input: {
     if (!isDeliverableChannel(rule.channel)) return fail("INVALID_INPUT", "This rule's channel cannot be tested.");
 
     const now = Date.now();
-    const last = lastTestAt.get(ruleId);
-    if (last !== undefined && now - last < TEST_COOLDOWN_MS) {
-      const seconds = Math.ceil((TEST_COOLDOWN_MS - (now - last)) / 1000);
-      return fail("RATE_LIMITED", `Wait ${seconds} s before sending another test.`);
+    const waitSeconds = ruleTestCooldown.remainingSeconds(ruleId, now);
+    if (waitSeconds !== null) {
+      return fail("RATE_LIMITED", `Wait ${waitSeconds} s before sending another test.`);
     }
-    lastTestAt.set(ruleId, now);
+    ruleTestCooldown.mark(ruleId, now);
 
     const { release, repository } = buildTestRelease(new Date(now));
     try {

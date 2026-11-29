@@ -17,7 +17,7 @@ interface Commit {
   message: string;
 }
 
-export interface FakePr {
+interface FakePr {
   number: number;
   head: string;
   base: string;

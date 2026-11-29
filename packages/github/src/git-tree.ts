@@ -20,7 +20,7 @@ export interface GitTreeEntry {
   size: number | null;
 }
 
-export interface GitTreeRepository {
+interface GitTreeRepository {
   id: number;
   owner: string;
   name: string;

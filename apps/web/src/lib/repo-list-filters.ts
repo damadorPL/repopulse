@@ -10,7 +10,7 @@ import type { Route } from "next";
 import { MAX_SEARCH_LENGTH } from "./feed-filters";
 import { toRoute } from "./route";
 
-export const REPO_LIST_SORTS = ["name", "-name", "added", "-added", "updated", "synced", "unread", "stars"] as const;
+const REPO_LIST_SORTS = ["name", "-name", "added", "-added", "updated", "synced", "unread", "stars"] as const;
 export type RepoListSort = (typeof REPO_LIST_SORTS)[number];
 
 export const REPO_LIST_SORT_OPTIONS: ReadonlyArray<{ value: RepoListSort; label: string }> = [
@@ -24,7 +24,7 @@ export const REPO_LIST_SORT_OPTIONS: ReadonlyArray<{ value: RepoListSort; label:
   { value: "stars", label: "Most stars" },
 ];
 
-export const REPO_LIST_STATUSES = ["unread", "error", "paths", "pinned", "version"] as const;
+const REPO_LIST_STATUSES = ["unread", "error", "paths", "pinned", "version"] as const;
 export type RepoListStatus = (typeof REPO_LIST_STATUSES)[number];
 
 export const REPO_LIST_STATUS_OPTIONS: ReadonlyArray<{ value: RepoListStatus; label: string }> = [

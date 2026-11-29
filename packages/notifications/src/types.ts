@@ -15,7 +15,7 @@ export type NotificationChannel =
 
 export type SemverType = "MAJOR" | "MINOR" | "PATCH" | "PRERELEASE" | "OTHER";
 
-export interface NotificationRuleInput {
+interface NotificationRuleInput {
   id: string;
   channel: NotificationChannel;
   /** Webhook URL, or for email an optional recipient address (default: the user's email). */
@@ -38,13 +38,13 @@ export interface NotificationReleaseInput {
   source?: "RELEASE" | "TAG" | "COMMIT";
 }
 
-export interface NotificationRepositoryInput {
+interface NotificationRepositoryInput {
   fullName: string;
   htmlUrl: string;
   avatarUrl?: string | null;
 }
 
-export interface NotificationUserInput {
+interface NotificationUserInput {
   id: string;
   email: string;
   name?: string | null;

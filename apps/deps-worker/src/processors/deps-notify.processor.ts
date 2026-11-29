@@ -23,7 +23,7 @@ import { passesDependencyNotificationLevel } from "./notify-jobs.js";
 
 const log = createLogger("deps-notify");
 
-export type DepsNotifySkipReason =
+type DepsNotifySkipReason =
   | "DISABLED"
   | "RULE_GONE"
   | "RULE_DISABLED"

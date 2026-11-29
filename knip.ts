@@ -15,11 +15,7 @@ export default defineConfig((options) => {
         entry: ["scripts/install-hooks.ts!", "scripts/pre-commit-lint.ts!", "scripts/commit-msg-lint.ts!"],
         project: ["scripts/**/*.{mjs,ts}"],
       },
-      "apps/web": {
-        ignoreDependencies: isStrict
-          ? ["bullmq", "ioredis", "tailwindcss", "tw-animate-css", "@tailwindcss/typography"]
-          : ["bullmq", "ioredis"],
-      },
+      "apps/web": isStrict ? { ignoreDependencies: ["tailwindcss", "tw-animate-css", "@tailwindcss/typography"] } : {},
       "apps/worker": {},
       "apps/deps-worker": {
         project: ["src/**/*.ts!", "!src/testing/**/*.ts!", "src/testing/**/*.ts"],

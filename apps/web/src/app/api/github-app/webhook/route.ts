@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 
 import { GitHubAppKeyUnreadableError, loadGitHubAppWebhookSettings, prisma } from "@repopulse/db";
+import { verifyWebhookSignature } from "@repopulse/github";
 
 import { enqueueWebhookScan } from "@/server/deps-webhook-queue";
 import { handleGitHubAppWebhook, type WebhookDeps } from "@/server/github-app-webhook";
@@ -28,6 +29,7 @@ const deps: WebhookDeps = {
     return owner?.projectId ?? null;
   },
   enqueueScan: enqueueWebhookScan,
+  verifySignature: verifyWebhookSignature,
 };
 
 function respond(status: number, body?: Record<string, unknown>): Response {

@@ -7,7 +7,7 @@ import type { MappedRelease } from "@repopulse/github";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type BackfillStopReason = "COMPLETE" | "TARGET" | "MAX_AGE";
+type BackfillStopReason = "COMPLETE" | "TARGET" | "MAX_AGE";
 
 export interface BackfillStop {
   status: Extract<BackfillStatus, "DONE" | "PARTIAL">;

@@ -56,16 +56,18 @@ export async function syncCommitStates(
   repositoryId: string,
   watchedPaths: readonly string[],
 ): Promise<CommitStatePlan> {
-  const commits = await tx.release.findMany({
-    where: { repositoryId, source: "COMMIT" },
-    orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-    take: COMMIT_STATES_SCAN_LIMIT,
-    select: { id: true, changedPaths: true },
-  });
-  const states = await tx.userReleaseState.findMany({
-    where: { userId, release: { repositoryId, source: "COMMIT" } },
-    select: { releaseId: true },
-  });
+  const [commits, states] = await Promise.all([
+    tx.release.findMany({
+      where: { repositoryId, source: "COMMIT" },
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      take: COMMIT_STATES_SCAN_LIMIT,
+      select: { id: true, changedPaths: true },
+    }),
+    tx.userReleaseState.findMany({
+      where: { userId, release: { repositoryId, source: "COMMIT" } },
+      select: { releaseId: true },
+    }),
+  ]);
   const plan = planCommitStates(commits, watchedPaths, new Set(states.map((s) => s.releaseId)));
 
   if (plan.prune.length > 0) {

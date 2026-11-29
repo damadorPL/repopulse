@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as GithubModule from "@repopulse/github";
+import type * as QueueModule from "@repopulse/queue";
 
 class UnauthorizedError extends Error {}
 class ForbiddenError extends Error {}
@@ -48,19 +49,25 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ after: vi.fn((fn: () => void) => fn()) }));
 vi.mock("@repopulse/db", () => ({ prisma, decryptToken: vi.fn() }));
-vi.mock("bullmq", () => ({
-  Queue: class {
-    name: string;
-    constructor(name: string) {
-      this.name = name;
-      queues.push(name);
-    }
-    on = vi.fn(() => this);
-    add = (...args: unknown[]) => queueAdd(this.name, ...args);
-    getDeduplicationJobId = (id: string) => queueGetDeduplicationJobId(this.name, id);
-    getJob = (id: string) => queueGetJob(this.name, id);
-  },
-}));
+function fakeQueue(name: string) {
+  queues.push(name);
+  return {
+    name,
+    on: vi.fn().mockReturnThis(),
+    add: (...args: unknown[]) => queueAdd(name, ...args),
+    getDeduplicationJobId: (id: string) => queueGetDeduplicationJobId(name, id),
+    getJob: (id: string) => queueGetJob(name, id),
+  };
+}
+
+vi.mock("@repopulse/queue", async (importOriginal) => {
+  const actual = await importOriginal<typeof QueueModule>();
+  return {
+    ...actual,
+    createDepsScanQueue: vi.fn(() => fakeQueue(actual.DEPS_QUEUE_NAMES.scan)),
+    createDepsUpdateQueue: vi.fn(() => fakeQueue(actual.DEPS_QUEUE_NAMES.update)),
+  };
+});
 vi.mock("@repopulse/github", async (importOriginal) => ({
   ...(await importOriginal<typeof GithubModule>()),
   createOctokit: vi.fn(() => ({ rest: { repos: { get: repoGet } } })),

@@ -20,7 +20,7 @@ import {
  */
 export const DIGEST_MAX_ITEMS = 25;
 
-export type DependencyUpdateLevel = SemverType;
+type DependencyUpdateLevel = SemverType;
 
 export interface DependencyUpdateInput {
   name: string;
@@ -38,9 +38,9 @@ export interface DependencyUpdateInput {
  * - `edited`: someone else pushed to the PR branch, so the bot stopped updating it.
  * - `access_lost`: the owner lost write access (or the App installation), the project fell back to notify-only.
  */
-export type DependencyPullRequestEvent = "opened" | "updated" | "edited" | "access_lost";
+type DependencyPullRequestEvent = "opened" | "updated" | "edited" | "access_lost";
 
-export interface DependencyPullRequestInput {
+interface DependencyPullRequestInput {
   event: DependencyPullRequestEvent;
   /** May be missing for `access_lost` (no PR involved). */
   number?: number | null;

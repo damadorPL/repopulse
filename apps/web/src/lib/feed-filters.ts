@@ -10,7 +10,7 @@ import type { Route } from "next";
 export const SEMVER_TYPES = ["MAJOR", "MINOR", "PATCH", "PRERELEASE", "OTHER"] as const;
 export type SemverTypeValue = (typeof SEMVER_TYPES)[number];
 
-export const FEED_SORTS = ["newest", "oldest"] as const;
+const FEED_SORTS = ["newest", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 
 export const MAX_SEARCH_LENGTH = 200;

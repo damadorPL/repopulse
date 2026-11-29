@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect } from "react";
 
 import "./globals.css";
@@ -33,13 +34,12 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
             >
               Try again
             </button>
-            {/* oxlint-disable-next-line nextjs/no-html-link-for-pages -- root layout failed; full navigation resets app state. */}
-            <a
+            <Link
               href="/"
               className="inline-flex h-9 items-center justify-center rounded-md border bg-background px-4 text-sm font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground"
             >
               Go home
-            </a>
+            </Link>
           </div>
         </section>
       </body>

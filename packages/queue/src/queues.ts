@@ -41,7 +41,7 @@ export function deduplicatedJobOptions(deduplicationId: string, priority?: numbe
   };
 }
 
-export interface DeduplicatedQueueLike<Data, Name extends string> {
+interface DeduplicatedQueueLike<Data, Name extends string> {
   add(name: Name, data: Data, opts?: JobsOptions): Promise<unknown>;
   getDeduplicationJobId(id: string): Promise<string | null>;
   getJob(

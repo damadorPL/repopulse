@@ -12,7 +12,7 @@ export interface ServiceLogger {
   child(bindings: Record<string, unknown>): ServiceLogger;
 }
 
-export interface CreateLoggerOptions {
+interface CreateLoggerOptions {
   level?: string;
   destination?: DestinationStream;
 }

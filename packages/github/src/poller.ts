@@ -45,7 +45,7 @@ export interface MappedRelease {
 }
 
 /** Matches the GitHub-sourced columns of the `Repository` Prisma model. */
-export interface FetchedRepository {
+interface FetchedRepository {
   githubRepoId: number;
   owner: string;
   name: string;

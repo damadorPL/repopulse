@@ -19,7 +19,7 @@ import { isSnoozed, passesNotificationLevel } from "./fan-out.js";
 
 const log = createLogger("notification-dispatch");
 
-export type NotificationSkipReason =
+type NotificationSkipReason =
   | "RULE_GONE"
   | "RULE_DISABLED"
   /** The rule no longer covers releases (Slice 08 `events`). */

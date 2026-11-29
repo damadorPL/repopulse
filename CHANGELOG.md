@@ -3,6 +3,14 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.8.13] — 2026-11-29 — Docker builds, web UX & static-analysis cleanup
+
+### Changed
+
+- **Docker & migrator builds (`apps/*/Dockerfile`)**: Switched worker and sandbox production images to `pnpm deploy --prod` and copied `prisma.config.ts` into the migrator stage.
+- **Web UX & server cleanup (`apps/web`)**: Added `/robots.txt` and `204 /favicon.ico` routes, set default toast auto-dismiss duration to 15 seconds, extracted the shared `createCooldown` helper (`apps/web/src/server/cooldown.ts`) for test-send rate limiting, parallelized `syncCommitStates` queries, and removed unused `bullmq` and `ioredis` direct dependencies from `@repopulse/web`.
+- **Static analysis & type hygiene (`apps/*`, `packages/*`, `scripts/*`)**: Updated `lucide-react` to `1.84.0`, removed `doctor.config.json` after resolving the remaining React Doctor override sites, and pruned unused exports and redundant type annotations across workspaces.
+
 ## [0.9.8.12] — 2026-11-29 — Dependency scan recovery & registry limits
 
 ### Fixed

@@ -20,7 +20,7 @@ const FORMAT_EXTENSIONS = new Set([
 const LINT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
 const BATCH_SIZE = 100;
 
-export type DoctorMode = "none" | "staged" | "full";
+type DoctorMode = "none" | "staged" | "full";
 
 export interface StagedLintBuckets {
   formatFiles: string[];

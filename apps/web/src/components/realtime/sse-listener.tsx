@@ -101,7 +101,8 @@ export function SseListener() {
       switch (event.type) {
         case "NEW_RELEASE":
           pending.push(event);
-          flushTimer ??= setTimeout(flushReleases, BATCH_WINDOW_MS);
+          if (flushTimer) break;
+          flushTimer = setTimeout(flushReleases, BATCH_WINDOW_MS);
           break;
         case "SYNC_STARTED":
           toast.loading(`Syncing ${event.repositoryName}…`, { id: syncToastId(event.repositoryId) });

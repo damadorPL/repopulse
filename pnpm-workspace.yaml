@@ -39,7 +39,7 @@ minimumReleaseAgeExclude:
   - "@better-auth/telemetry@1.7.29"
   - better-auth@1.7.29
   - knip@6.49.0
-  - lucide-react@1.83.0
+  - lucide-react@1.84.0
   - postcss@8.5.34
 allowBuilds:
   "@prisma/client": true

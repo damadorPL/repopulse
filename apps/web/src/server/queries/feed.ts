@@ -35,7 +35,7 @@ export interface TagPill {
   colorHex: string;
 }
 
-export interface FeedRepository {
+interface FeedRepository {
   id: string;
   owner: string;
   name: string;
@@ -980,7 +980,7 @@ export interface UnreadByRepository {
   unreadCount: number;
 }
 
-export interface SubscriptionSummary {
+interface SubscriptionSummary {
   id: string;
   repositoryId: string;
   fullName: string;
@@ -996,7 +996,7 @@ export interface DashboardData {
   unreadByRepository: UnreadByRepository[];
 }
 
-export interface UserFeedTagSummary extends TagPill {
+interface UserFeedTagSummary extends TagPill {
   repositoryCount: number;
   subscriptionIds: string[];
 }
@@ -1298,7 +1298,7 @@ export interface RepositoryHistory {
   oldestAt: Date | null;
 }
 
-export const TRACKED_REPOSITORY_SELECT = {
+const TRACKED_REPOSITORY_SELECT = {
   id: true,
   includePrereleases: true,
   trackMode: true,
@@ -1339,7 +1339,7 @@ const FALLBACK_LATEST_RELEASE_SELECT = {
   source: true,
 } satisfies Prisma.ReleaseSelect;
 
-export type TrackedRepositoryRow = Prisma.UserSubscriptionGetPayload<{ select: typeof TRACKED_REPOSITORY_SELECT }>;
+type TrackedRepositoryRow = Prisma.UserSubscriptionGetPayload<{ select: typeof TRACKED_REPOSITORY_SELECT }>;
 type FallbackReleaseRow = Prisma.ReleaseGetPayload<{ select: typeof FALLBACK_LATEST_RELEASE_SELECT }>;
 type LatestRow = { id: string; source: ReleaseSource; tagName: string; semverType: SemverType; publishedAt: Date };
 type LatestRepoRow = LatestRow & { repositoryId: string };

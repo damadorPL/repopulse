@@ -78,7 +78,7 @@ export function resolveGotifyEndpoint(destinationUrl: string): { url: URL; token
   return { url, token };
 }
 
-export interface GotifyMessage {
+interface GotifyMessage {
   title: string;
   message: string;
   priority: number;

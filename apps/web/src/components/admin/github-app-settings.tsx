@@ -335,7 +335,7 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
           className={textareaClass}
           value={privateKey}
           onChange={(e) => setPrivateKey(e.target.value)}
-          placeholder={"-----BEGIN RSA PRIVATE KEY-----\n…\n-----END RSA PRIVATE KEY-----"}
+          placeholder="Paste the .pem private key downloaded from GitHub"
           autoComplete="off"
           spellCheck={false}
           maxLength={GITHUB_APP_KEY_MAX_LENGTH}

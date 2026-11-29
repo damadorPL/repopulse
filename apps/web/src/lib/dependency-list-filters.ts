@@ -10,7 +10,7 @@ import type { DependencyEcosystemValue, DependencyKindValue, DependencyUpdateSta
 import { MAX_SEARCH_LENGTH } from "./feed-filters";
 import { toRoute } from "./route";
 
-export const DEPENDENCY_LIST_SORTS = ["name", "outdated", "checked"] as const;
+const DEPENDENCY_LIST_SORTS = ["name", "outdated", "checked"] as const;
 export type DependencyListSort = (typeof DEPENDENCY_LIST_SORTS)[number];
 
 export const DEPENDENCY_LIST_SORT_OPTIONS: ReadonlyArray<{ value: DependencyListSort; label: string }> = [
@@ -124,7 +124,7 @@ export function applyDependencyListFilters<T extends DependencyListRow>(
 // Outdated table filters (project page, client state)
 // ---------------------------------------------------------------------------
 
-export type UpdateLevelFilter = "MAJOR" | "MINOR" | "PATCH" | "OTHER";
+type UpdateLevelFilter = "MAJOR" | "MINOR" | "PATCH" | "OTHER";
 
 export interface UpdateTableFilters {
   level?: UpdateLevelFilter | undefined;

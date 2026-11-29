@@ -69,7 +69,7 @@ export interface LockfileCache {
   set(key: string, value: LockfileVersions): Promise<void>;
 }
 
-export interface CachedGitTree {
+interface CachedGitTree {
   entries: GitTreeEntry[];
   truncated: boolean;
 }

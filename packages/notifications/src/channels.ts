@@ -29,14 +29,14 @@ export const CHANNEL_INFO: Record<DeliverableChannel, ChannelInfo> = {
     label: "Discord",
     destination: "url",
     destinationLabel: "Webhook URL",
-    placeholder: "https://discord.com/api/webhooks/123456789012345678/abcDEF…",
+    placeholder: "https://discord.com/api/webhooks/<webhook-id>/<token>",
     hint: "Channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.",
   },
   SLACK_WEBHOOK: {
     label: "Slack",
     destination: "url",
     destinationLabel: "Webhook URL",
-    placeholder: "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
+    placeholder: "https://hooks.slack.com/services/<workspace>/<channel>/<token>",
     hint: "Create an app with Incoming Webhooks enabled, then add a webhook for the channel. Slack-compatible webhooks (Mattermost) work too.",
   },
   NTFY_WEBHOOK: {

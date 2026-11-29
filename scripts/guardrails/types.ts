@@ -7,7 +7,7 @@ export type GuardrailRuleId =
   | "migrations/no-shipped-migration-edits"
   | "arch/workspace-dep-isolation";
 
-export type GuardrailSeverity = "error";
+type GuardrailSeverity = "error";
 
 export interface GuardrailViolation {
   ruleId: GuardrailRuleId;
