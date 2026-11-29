@@ -20,7 +20,7 @@ describe("verify script", () => {
       help: false,
     });
 
-    expect(parseVerifyArgs(["--only=typecheck,knip,web-build"]).only).toEqual(["typecheck", "knip", "web-build"]);
+    expect(parseVerifyArgs(["--only=typecheck,css,web-build"]).only).toEqual(["typecheck", "css", "web-build"]);
     expect(parseVerifyArgs(["-h"]).help).toBe(true);
     expect(() => parseVerifyArgs(["--only"])).toThrow(/--only requires/);
     expect(() => parseVerifyArgs(["--only", "unknown-step"])).toThrow(/Unknown verify step/);
@@ -42,10 +42,7 @@ describe("verify script", () => {
       "typecheck",
       "lint",
       "css",
-      "knip",
-      "knip-strict",
       "format",
-      "doctor",
       "test",
       "docs",
       "web-build",
@@ -93,11 +90,11 @@ describe("verify script", () => {
       { fix: false, skipBuild: true, failFast: false, only: null, help: false },
       {
         log: () => {},
-        runner: (args) => (args[0] === "lint" || args[1] === "knip" ? 1 : 0),
+        runner: (args) => (args[0] === "lint" || args[1] === "lint:css" ? 1 : 0),
       },
     );
     expect(postBuildRun.exitCode).toBe(1);
-    expect(postBuildRun.results.filter((r) => r.status === "FAIL").map((r) => r.id)).toEqual(["lint", "knip"]);
+    expect(postBuildRun.results.filter((r) => r.status === "FAIL").map((r) => r.id)).toEqual(["lint", "css"]);
     expect(postBuildRun.results.filter((r) => r.status === "SKIP")).toHaveLength(0);
   });
 

@@ -1,6 +1,6 @@
 # Recipes
 
-> **Summary:** step-by-step checklists for recurring changes. Each ends with verification (`pnpm verify`, which runs guardrails, manifests, packages build, typecheck, oxlint, stylelint, knip, knip:strict, format:check, react-doctor, tests, docs:check, and `@repopulse/web` build) and a `CHANGELOG.md` entry under `## [Unreleased]`.
+> **Summary:** step-by-step checklists for recurring changes. Each ends with verification (`pnpm verify`, which runs guardrails, manifests, packages build, typecheck, oxlint, stylelint, format:check, tests, docs:check, and `@repopulse/web` build) and a `CHANGELOG.md` entry under `## [Unreleased]`.
 >
 > **Related Docs:** [../CODING_STANDARDS.md](../CODING_STANDARDS.md) · [../CONTRACTS.md](../CONTRACTS.md) · [../operations/development.md](../operations/development.md)
 

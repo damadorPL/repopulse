@@ -26,8 +26,6 @@ AGENTS.md
 .gitmessage
 .oxlintrc.json
 .oxfmtrc.json
-doctor.config.json
-knip.ts
 stylelint.config.mjs
 scripts/
 deploy/

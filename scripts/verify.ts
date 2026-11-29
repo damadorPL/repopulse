@@ -10,10 +10,7 @@ export type VerifyStepId =
   | "typecheck"
   | "lint"
   | "css"
-  | "knip"
-  | "knip-strict"
   | "format"
-  | "doctor"
   | "test"
   | "docs"
   | "web-build";
@@ -55,10 +52,7 @@ export const DEFAULT_VERIFY_STEPS: readonly VerifyStep[] = [
   { id: "typecheck", label: "typecheck", pnpmArgs: ["typecheck"] },
   { id: "lint", label: "lint", pnpmArgs: ["lint"] },
   { id: "css", label: "lint:css", pnpmArgs: ["run", "lint:css"] },
-  { id: "knip", label: "knip", pnpmArgs: ["run", "knip"] },
-  { id: "knip-strict", label: "knip:strict", pnpmArgs: ["run", "knip:strict"] },
   { id: "format", label: "format:check", pnpmArgs: ["format:check"] },
-  { id: "doctor", label: "doctor", pnpmArgs: ["run", "doctor"] },
   { id: "test", label: "test", pnpmArgs: ["test"] },
   { id: "docs", label: "docs:check", pnpmArgs: ["run", "docs:check"] },
   { id: "web-build", label: "web:build", pnpmArgs: ["--filter", "@repopulse/web", "build"] },

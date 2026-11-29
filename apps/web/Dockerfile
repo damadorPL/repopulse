@@ -19,7 +19,7 @@ COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
 # turbo prune preserves the `allowBuilds` block in out/json/pnpm-workspace.yaml,
 # so Prisma's install scripts run (pnpm blocks build scripts otherwise).
-# `--filter @repopulse/web...` skips root devDependencies (oxlint, vitest, react-doctor, etc.).
+# `--filter @repopulse/web...` skips root devDependencies (oxlint, vitest, etc.).
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter @repopulse/web...
 COPY --from=pruner /app/out/full/ .

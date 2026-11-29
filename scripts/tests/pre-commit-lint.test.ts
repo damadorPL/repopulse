@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { partitionStagedFiles, runPreCommitLint } from "../pre-commit-lint.ts";
 
 describe("pre-commit-lint", () => {
-  it("partitions staged files into format, lint, and React Doctor buckets while skipping ignored paths", () => {
+  it("partitions staged files into format, lint, and CSS buckets while skipping ignored paths", () => {
     const result = partitionStagedFiles([
       "apps/web/src/app/page.tsx",
       "apps/web/src/app/globals.css",
@@ -35,11 +35,7 @@ describe("pre-commit-lint", () => {
       lintFiles: ["apps/web/src/app/page.tsx", "scripts/verify.ts"],
       cssFiles: ["apps/web/src/app/globals.css"],
       hasManifestChange: true,
-      doctorMode: "staged",
     });
-
-    expect(partitionStagedFiles(["doctor.config.json"]).doctorMode).toBe("full");
-    expect(partitionStagedFiles(["scripts/verify.ts"]).doctorMode).toBe("none");
   });
 
   it("skips tool execution when no staged files match", () => {
@@ -62,7 +58,7 @@ describe("pre-commit-lint", () => {
     expect(logs).toEqual(["[pre-commit] No staged code or config files to format/lint."]);
   });
 
-  it("runs oxfmt --check, oxlint, and staged React Doctor on web files and skips doctor for non-web files", () => {
+  it("runs oxfmt --check, oxlint, and stylelint on web files", () => {
     const webCalls: Array<readonly string[]> = [];
     const webOk = runPreCommitLint({
       cwd: "/repo",
@@ -78,7 +74,6 @@ describe("pre-commit-lint", () => {
       ["oxfmt", "--check", "apps/web/src/app/page.tsx", "apps/web/src/app/globals.css"],
       ["oxlint", "apps/web/src/app/page.tsx"],
       ["stylelint", "apps/web/src/app/globals.css"],
-      ["react-doctor", "--no-telemetry", "--staged", "--verbose", "."],
     ]);
 
     const manifestCalls: Array<readonly string[]> = [];
@@ -95,22 +90,6 @@ describe("pre-commit-lint", () => {
     expect(manifestCalls).toEqual([
       ["oxfmt", "--check", "apps/web/package.json"],
       ["sherif", "--fail-on-warnings"],
-    ]);
-
-    const configCalls: Array<readonly string[]> = [];
-    const configOk = runPreCommitLint({
-      cwd: "/repo",
-      getStaged: () => ["doctor.config.json"],
-      runner: (args) => {
-        configCalls.push(args);
-        return 0;
-      },
-      log: () => {},
-    });
-    expect(configOk).toBe(0);
-    expect(configCalls).toEqual([
-      ["oxfmt", "--check", "doctor.config.json"],
-      ["react-doctor", "--no-telemetry", "--verbose", "."],
     ]);
 
     const scriptCalls: Array<readonly string[]> = [];
@@ -135,11 +114,11 @@ describe("pre-commit-lint", () => {
       getStaged: () => ["apps/web/src/app/page.tsx", "apps/web/src/app/globals.css"],
       runner: (args) => {
         failCalls.push(args);
-        return args[0] === "react-doctor" ? 1 : 0;
+        return args[0] === "stylelint" ? 1 : 0;
       },
       log: () => {},
     });
     expect(failed).toBe(1);
-    expect(failCalls).toHaveLength(4);
+    expect(failCalls).toHaveLength(3);
   });
 });

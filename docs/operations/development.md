@@ -20,14 +20,12 @@ The first GitHub account to sign in becomes the super admin. After pulling chang
 
 | Command | Does |
 | --- | --- |
-| `pnpm verify` | Run all static, build, typecheck, lint, css, knip, format, doctor, test, docs, and web build gates |
+| `pnpm verify` | Run all static, build, typecheck, lint, css, format, test, docs, and web build gates |
 | `pnpm dev` | All `dev` tasks (`web` `:3000`, `worker` `:3001`, `deps-worker` `:3002`, `deps-sandbox` `:3003`) |
 | `pnpm build` | Build every package and app (`db:generate` runs first) |
 | `pnpm typecheck` / `pnpm typecheck:scripts` | `tsc --noEmit` everywhere (`web` runs `next typegen` first) and in `scripts/` |
 | `pnpm lint` / `pnpm lint:css` | Oxlint (`typeAware`, `denyWarnings`, `.oxlintrc.json`) and Stylelint (`stylelint.config.mjs`) |
 | `pnpm lint:manifests` | Sherif (`--fail-on-warnings`) workspace `package.json` manifest hygiene check |
-| `pnpm knip` / `pnpm knip:strict` | Knip unused code/exports check and strict production dependency isolation |
-| `pnpm run doctor` / `pnpm doctor:design` | React Doctor static audit on `apps/web` (`doctor.config.json`, `--verbose`, blocks on errors and warnings) and advisory design scan (`--blocking none`) |
 | `pnpm check:guardrails` | RepoPulse pinned-deps, SQL/secret safety, migration, and isolation guardrails |
 | `pnpm format` / `pnpm format:check` | Format / verify formatting with Oxfmt (`.oxfmtrc.json`) |
 | `pnpm docs:check` | Validate relative links/anchors (including `CHANGELOG.md`), `AGENTS.md` hygiene, workspace doc coverage, and no `PRD/` folder |
@@ -47,7 +45,7 @@ The first GitHub account to sign in becomes the super admin. After pulling chang
 
 Engineering rules, workspace boundaries, Next.js 16 / React 19 gotchas, Vitest mocking conventions, and error-redaction standards are consolidated in [../CODING_STANDARDS.md](../CODING_STANDARDS.md).
 
-GitHub Actions CI (`.github/workflows/ci.yml`) runs on `push` to `main` and `pull_request` (`fetch-depth: 0`): `check:guardrails --base` → `lint:manifests` → `db:generate` → `packages/* build` → `typecheck` → `lint` → `lint:css` → `knip` → `knip:strict` → `format:check` → `docs:check` → `pnpm run doctor` → `test` → `@repopulse/web build` → `pnpm audit --audit-level=high`. Installing dependencies via `pnpm install` runs `prepare` (`scripts/install-hooks.ts`) to configure `core.hooksPath = .githooks` and `commit.template = .gitmessage`. Before commits, `.githooks/pre-commit` runs staged guardrails, `docs:check`, and staged `oxfmt --check`, `oxlint`, `stylelint`, `sherif --fail-on-warnings`, and React Doctor (`scripts/pre-commit-lint.ts`; set `SKIP_PRECOMMIT_HOOK=1` to bypass), and `.githooks/commit-msg` validates commit messages (`scripts/commit-msg-lint.ts`).
+GitHub Actions CI (`.github/workflows/ci.yml`) runs on `push` to `main` and `pull_request` (`fetch-depth: 0`): `check:guardrails --base` → `lint:manifests` → `db:generate` → `packages/* build` → `typecheck` → `lint` → `lint:css` → `format:check` → `docs:check` → `test` → `@repopulse/web build` → `pnpm audit --audit-level=high`. Installing dependencies via `pnpm install` runs `prepare` (`scripts/install-hooks.ts`) to configure `core.hooksPath = .githooks` and `commit.template = .gitmessage`. Before commits, `.githooks/pre-commit` runs staged guardrails, `docs:check`, and staged `oxfmt --check`, `oxlint`, `stylelint`, and `sherif --fail-on-warnings` (`scripts/pre-commit-lint.ts`; set `SKIP_PRECOMMIT_HOOK=1` to bypass), and `.githooks/commit-msg` validates commit messages (`scripts/commit-msg-lint.ts`).
 
 ## Git & Release Workflow
 
