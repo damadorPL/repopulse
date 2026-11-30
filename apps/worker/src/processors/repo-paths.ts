@@ -9,18 +9,18 @@ import {
   isGitHubHttpError,
   mapPathCommit,
   normalizeWatchedPath,
-  type CommitDetail,
-  type MappedPathCommit,
-  type PathCommitSummary,
 } from "@repopulse/github";
+import type { CommitDetail, MappedPathCommit, PathCommitSummary } from "@repopulse/github";
 import type { Redis } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
 import { createUserReleaseStatesInBatches } from "./batch-db.js";
 import { mapWithConcurrency } from "./concurrency.js";
-import { mergeFanOutPlans, planFanOut, type FanOutPlan, type StoredRelease } from "./fan-out.js";
+import { mergeFanOutPlans, planFanOut } from "./fan-out.js";
+import type { FanOutPlan, StoredRelease } from "./fan-out.js";
 import type { TokenCandidate } from "./github-tokens.js";
-import { loadSubscribers, STORED_RELEASE_SELECT, type SubscriberWithMode } from "./repo-tags.js";
+import { loadSubscribers, STORED_RELEASE_SELECT } from "./repo-tags.js";
+import type { SubscriberWithMode } from "./repo-tags.js";
 
 const log = createLogger("repo-paths");
 
@@ -28,10 +28,10 @@ const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 const PATH_POLL_CONCURRENCY = 4;
 const PATH_ETAG_TTL_SECONDS = 7 * 24 * 3600;
 
-function pathEtagKey(repositoryId: string, path: string): string {
+const pathEtagKey = (repositoryId: string, path: string): string => {
   const digest = createHash("sha1").update(path).digest("hex");
   return `repo:path-etag:${repositoryId}:${digest}`;
-}
+};
 
 export interface PathPollTarget {
   id: string;
@@ -71,23 +71,21 @@ export interface PathStepDeps {
 type PathSubscriber = SubscriberWithMode & { watchedPaths: string[] };
 
 /** Whether a subscriber has "Files / folders" on with at least one watched path (whatever its release mode). */
-export function tracksPaths(subscriber: SubscriberWithMode): boolean {
-  return subscriber.trackPaths && subscriber.watchedPaths.length > 0;
-}
+export const tracksPaths = (subscriber: SubscriberWithMode): boolean =>
+  subscriber.trackPaths && subscriber.watchedPaths.length > 0;
 
 /** Normalized, deduplicated watched paths (they are stored normalized; this guards old or hand-edited rows). */
-function normalizedPaths(paths: readonly string[]): string[] {
-  return [...new Set(paths.map(normalizeWatchedPath).filter((path): path is string => path !== null))];
-}
+const normalizedPaths = (paths: readonly string[]): string[] => [
+  ...new Set(paths.map(normalizeWatchedPath).filter((path): path is string => path !== null)),
+];
 
-function requestSignal(jobSignal: AbortSignal | undefined): AbortSignal {
+const requestSignal = (jobSignal: AbortSignal | undefined): AbortSignal => {
   const timeout = AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS);
   return jobSignal ? AbortSignal.any([jobSignal, timeout]) : timeout;
-}
+};
 
-function newestFirst<T extends { publishedAt: Date }>(rows: readonly T[]): T[] {
-  return rows.toSorted((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
-}
+const newestFirst = <T extends { publishedAt: Date }>(rows: readonly T[]): T[] =>
+  rows.toSorted((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
 
 /** A commit returned by this poll, with the watched paths that returned it. */
 interface PolledCommit {
@@ -116,21 +114,21 @@ const STORED_COMMIT_SELECT = { ...STORED_RELEASE_SELECT, tagSha: true, changedPa
  *   {@link INITIAL_RELEASES_LIMIT} become unread and the rest read, with SSE events but no
  *   notification rules: this is existing history, not news.
  */
-export function planPathFanOut(params: {
+export const planPathFanOut = (params: {
   subscribers: PathSubscriber[];
-  commits: Array<{ stored: StoredCommit; matchedBy: ReadonlySet<string> }>;
+  commits: { stored: StoredCommit; matchedBy: ReadonlySet<string> }[];
   createdIds: ReadonlySet<string>;
   newlyAdded: ReadonlySet<string>;
   limit?: number;
 }): {
   plan: FanOutPlan;
-  readStates: Array<{ userId: string; releaseId: string }>;
+  readStates: { userId: string; releaseId: string }[];
   freshIds: Set<string>;
   importedIds: Set<string>;
-} {
+} => {
   const { subscribers, commits, createdIds, newlyAdded, limit = INITIAL_RELEASES_LIMIT } = params;
   const plans: FanOutPlan[] = [];
-  const readStates: Array<{ userId: string; releaseId: string }> = [];
+  const readStates: { userId: string; releaseId: string }[] = [];
   const freshIds = new Set<string>();
   const importedIds = new Set<string>();
 
@@ -140,18 +138,27 @@ export function planPathFanOut(params: {
     const imported: StoredRelease[] = [];
     for (const { stored, matchedBy } of commits) {
       const own = matchedBy.intersection(watched);
-      if (own.size === 0) continue;
-      if (createdIds.has(stored.id) && !own.isSubsetOf(newlyAdded)) fresh.push(stored);
-      else if (!own.isDisjointFrom(newlyAdded)) imported.push(stored);
+      if (own.size === 0) {
+        continue;
+      }
+      if (createdIds.has(stored.id) && !own.isSubsetOf(newlyAdded)) {
+        fresh.push(stored);
+      } else if (!own.isDisjointFrom(newlyAdded)) {
+        imported.push(stored);
+      }
     }
 
     const freshPlan = planFanOut([subscriber], newestFirst(fresh), limit);
-    for (const { releaseId } of freshPlan.states) freshIds.add(releaseId);
+    for (const { releaseId } of freshPlan.states) {
+      freshIds.add(releaseId);
+    }
     plans.push(freshPlan);
 
     const sorted = newestFirst(imported);
     const unread = sorted.slice(0, limit);
-    for (const release of sorted) importedIds.add(release.id);
+    for (const release of sorted) {
+      importedIds.add(release.id);
+    }
     if (unread.length > 0) {
       plans.push({
         states: unread.map((release) => ({ userId: subscriber.userId, releaseId: release.id })),
@@ -162,24 +169,151 @@ export function planPathFanOut(params: {
     readStates.push(...sorted.slice(limit).map((release) => ({ userId: subscriber.userId, releaseId: release.id })));
   }
   return { plan: mergeFanOutPlans(...plans), readStates, freshIds, importedIds };
-}
+};
 
 /** Tries each candidate token (anonymous last), moving on only on 401. Returns the index that worked. */
-async function withTokenFallback<T>(
+const withTokenFallback = async <T>(
   candidates: TokenCandidate[],
   start: number,
   request: (token: string | undefined) => Promise<T>,
-): Promise<{ value: T; index: number }> {
-  for (let index = start; index < candidates.length; index++) {
+): Promise<{ value: T; index: number }> => {
+  for (let index = start; index < candidates.length; index += 1) {
+    const candidate = candidates[index];
+    if (!candidate) {
+      continue;
+    }
     try {
-      return { value: await request(candidates[index]!.token), index };
+      return { value: await request(candidate.token), index };
     } catch (error) {
-      if (isGitHubHttpError(error) && error.status === 401 && index < candidates.length - 1) continue;
+      if (isGitHubHttpError(error) && error.status === 401 && index < candidates.length - 1) {
+        continue;
+      }
       throw error;
     }
   }
   throw new Error("no token candidates");
-}
+};
+
+const loadCachedPathEtags = async (
+  redis: PathStepDeps["redis"],
+  repositoryId: string,
+  paths: readonly string[],
+  newlyAdded: ReadonlySet<string>,
+): Promise<Map<string, string | null>> => {
+  const etagByPath = new Map<string, string | null>();
+  if (!redis?.get) {
+    return etagByPath;
+  }
+  await Promise.all(
+    paths.map(async (path) => {
+      if (newlyAdded.has(path) || redis.get === undefined) {
+        return;
+      }
+      try {
+        const cached = await redis.get(pathEtagKey(repositoryId, path));
+        if (cached !== null && cached !== "") {
+          etagByPath.set(path, cached);
+        }
+      } catch {
+        // Best-effort ETag lookup.
+      }
+    }),
+  );
+  return etagByPath;
+};
+
+const savePathEtags = async (
+  redis: PathStepDeps["redis"],
+  repositoryId: string,
+  updatedEtags: readonly { path: string; etag: string }[],
+): Promise<void> => {
+  if (!redis?.set || updatedEtags.length === 0) {
+    return;
+  }
+  await Promise.all(
+    updatedEtags.map(async ({ path, etag }) => {
+      try {
+        await redis.set?.(pathEtagKey(repositoryId, path), etag, "EX", PATH_ETAG_TTL_SECONDS);
+      } catch {
+        // Best-effort ETag cache write.
+      }
+    }),
+  );
+};
+
+const fetchUnknownCommitDetails = async (params: {
+  unknownCommits: [string, PolledCommit][];
+  repo: PathPollTarget;
+  token: string | undefined;
+  fetchDetail: typeof fetchCommitDetail;
+  jobSignal: AbortSignal | undefined;
+}): Promise<MappedPathCommit[]> => {
+  const { unknownCommits, repo, token, fetchDetail, jobSignal } = params;
+  return await mapWithConcurrency(
+    unknownCommits,
+    async ([sha, { summary, matchedBy }]) => {
+      let detail: CommitDetail | null = null;
+      try {
+        detail = await fetchDetail({
+          owner: repo.owner,
+          name: repo.name,
+          ref: sha,
+          ...(token === undefined ? {} : { accessToken: token }),
+          signal: requestSignal(jobSignal),
+        });
+      } catch (error) {
+        if (error instanceof GitHubRateLimitError) {
+          throw error;
+        }
+        log.warn(
+          `${repo.fullName}: could not read the files of commit ${sha.slice(0, 7)}; storing it without them (${String(error)})`,
+        );
+      }
+      return mapPathCommit(summary, detail, [...matchedBy].toSorted());
+    },
+    PATH_POLL_CONCURRENCY,
+  );
+};
+
+const filterPathSubscribers = (allSubscribers: readonly SubscriberWithMode[]): PathSubscriber[] => {
+  const subscribers: PathSubscriber[] = [];
+  for (const s of allSubscribers) {
+    if (!tracksPaths(s)) {
+      continue;
+    }
+    const watchedPaths = normalizedPaths(s.watchedPaths);
+    if (watchedPaths.length > 0) {
+      subscribers.push({ ...s, watchedPaths });
+    }
+  }
+  return subscribers;
+};
+
+const loadExistingStoredCommits = async (
+  prisma: PrismaClient,
+  repositoryId: string,
+  polled: ReadonlyMap<string, PolledCommit>,
+): Promise<{ storedBySha: Map<string, StoredCommit>; takenShortShas: Set<string> }> => {
+  const shas = [...polled.keys()];
+  const existing: StoredCommit[] =
+    shas.length > 0
+      ? await prisma.release.findMany({
+          where: {
+            repositoryId,
+            source: "COMMIT",
+            tagName: { in: [...new Set(shas.map((sha) => sha.slice(0, 7)))] },
+          },
+          select: STORED_COMMIT_SELECT,
+        })
+      : [];
+  const storedBySha = new Map<string, StoredCommit>();
+  for (const row of existing) {
+    if (row.tagSha !== null && row.tagSha !== "" && polled.has(row.tagSha)) {
+      storedBySha.set(row.tagSha, row);
+    }
+  }
+  return { storedBySha, takenShortShas: new Set(existing.map((row) => row.tagName)) };
+};
 
 /**
  * The path step of a poll ("Files / folders"). Collects the watched paths of every
@@ -190,13 +324,13 @@ async function withTokenFallback<T>(
  * Best effort: any failure (rate limit included) is logged and the step is skipped, so the next
  * poll retries. It never fails release polling or pauses the queue. Returns `null` when skipped.
  */
-export async function pollRepoPaths(
+export const pollRepoPaths = async (
   deps: PathStepDeps,
   repo: PathPollTarget,
   candidates: TokenCandidate[],
   jobSignal?: AbortSignal,
   preloadedSubscribers?: () => Promise<SubscriberWithMode[]>,
-): Promise<PathStepResult | null> {
+): Promise<PathStepResult | null> => {
   const { prisma, redis } = deps;
   const now = () => deps.now?.() ?? new Date();
   const fetchCommits = deps.fetchCommits ?? fetchCommitsForPath;
@@ -208,56 +342,52 @@ export async function pollRepoPaths(
         : prisma.repository.findUnique({ where: { id: repo.id }, select: { polledPaths: true } }),
       preloadedSubscribers ? preloadedSubscribers() : loadSubscribers(prisma, repo.id),
     ]);
-    const subscribers: PathSubscriber[] = allSubscribers
-      .filter(tracksPaths)
-      .map((s) => Object.assign({}, s, { watchedPaths: normalizedPaths(s.watchedPaths) }))
-      .filter((s) => s.watchedPaths.length > 0);
-    if (!repository || subscribers.length === 0) return null;
+    const subscribers = filterPathSubscribers(allSubscribers);
+    if (!repository || subscribers.length === 0) {
+      return null;
+    }
 
     const paths = [...new Set(subscribers.flatMap((s) => s.watchedPaths))];
+    const [firstPath, ...restPaths] = paths;
+    if (firstPath === undefined) {
+      return null;
+    }
     const polledBefore = new Set(repository.polledPaths);
     const newlyAdded = new Set(paths).difference(polledBefore);
 
     // 1. Read cached ETags for already-polled paths, then fetch newest commits per path concurrently.
-    const etagByPath = new Map<string, string | null>();
-    if (redis?.get) {
-      await Promise.all(
-        paths.map(async (path) => {
-          if (newlyAdded.has(path)) return;
-          try {
-            const cached = await redis.get!(pathEtagKey(repo.id, path));
-            if (cached) etagByPath.set(path, cached);
-          } catch {
-            // Best-effort ETag lookup.
-          }
-        }),
-      );
-    }
+    const etagByPath = await loadCachedPathEtags(redis, repo.id, paths, newlyAdded);
 
     const polled = new Map<string, PolledCommit>();
-    const updatedEtags: Array<{ path: string; etag: string }> = [];
-    const fetchOnePath = (path: string, accessToken: string | undefined) => {
+    const updatedEtags: { path: string; etag: string }[] = [];
+    const fetchOnePath = async (path: string, accessToken: string | undefined) => {
       const etag = etagByPath.get(path) ?? undefined;
-      return fetchCommits({
+      return await fetchCommits({
         owner: repo.owner,
         name: repo.name,
         path,
-        ...(etag ? { etag } : {}),
+        ...(etag !== undefined && etag !== "" ? { etag } : {}),
         onEtag: (nextEtag) => {
-          if (nextEtag && nextEtag !== etag) updatedEtags.push({ path, etag: nextEtag });
+          if (nextEtag !== null && nextEtag !== "" && nextEtag !== etag) {
+            updatedEtags.push({ path, etag: nextEtag });
+          }
         },
-        ...(accessToken !== undefined ? { accessToken } : {}),
+        ...(accessToken === undefined ? {} : { accessToken }),
         signal: requestSignal(jobSignal),
       });
     };
 
     // Resolve the first working token on paths[0], then fetch remaining paths with bounded concurrency.
-    const firstResult = await withTokenFallback(candidates, 0, (accessToken) => fetchOnePath(paths[0]!, accessToken));
+    const firstResult = await withTokenFallback(
+      candidates,
+      0,
+      async (accessToken) => await fetchOnePath(firstPath, accessToken),
+    );
     const tokenIndex = firstResult.index;
     const token = candidates[tokenIndex]?.token;
     const restResults = await mapWithConcurrency(
-      paths.slice(1),
-      (path) => fetchOnePath(path, token),
+      restPaths,
+      async (path) => await fetchOnePath(path, token),
       PATH_POLL_CONCURRENCY,
     );
     const pathResults = [firstResult.value, ...restResults];
@@ -269,79 +399,50 @@ export async function pollRepoPaths(
       }
     }
 
-    if (redis?.set && updatedEtags.length > 0) {
-      await Promise.all(
-        updatedEtags.map(({ path, etag }) =>
-          redis.set!(pathEtagKey(repo.id, path), etag, "EX", PATH_ETAG_TTL_SECONDS).catch(() => undefined),
-        ),
-      );
-    }
+    await savePathEtags(redis, repo.id, updatedEtags);
 
     // 2. Which are stored already. Indexed by (repositoryId, source, tagName) where tagName is the 7-char short SHA.
-    const shas = [...polled.keys()];
-    const existing: StoredCommit[] =
-      shas.length > 0
-        ? await prisma.release.findMany({
-            where: {
-              repositoryId: repo.id,
-              source: "COMMIT",
-              tagName: { in: [...new Set(shas.map((sha) => sha.slice(0, 7)))] },
-            },
-            select: STORED_COMMIT_SELECT,
-          })
-        : [];
-    const storedBySha = new Map<string, StoredCommit>();
-    for (const row of existing) if (row.tagSha && polled.has(row.tagSha)) storedBySha.set(row.tagSha, row);
-    const takenShortShas = new Set(existing.map((row) => row.tagName));
+    const { storedBySha, takenShortShas } = await loadExistingStoredCommits(prisma, repo.id, polled);
 
     // 3. File details of the unknown commits, before the transaction (no connection held during
     // network I/O). A failed detail stores the commit without files; a rate limit skips the step.
     const unknownCommits = [...polled.entries()].filter(
       ([sha]) => !storedBySha.has(sha) && !takenShortShas.has(sha.slice(0, 7)),
     );
-    const rows: MappedPathCommit[] = await mapWithConcurrency(
-      unknownCommits,
-      async ([sha, { summary, matchedBy }]) => {
-        let detail: CommitDetail | null = null;
-        try {
-          detail = await fetchDetail({
-            owner: repo.owner,
-            name: repo.name,
-            ref: sha,
-            ...(token !== undefined ? { accessToken: token } : {}),
-            signal: requestSignal(jobSignal),
-          });
-        } catch (error) {
-          if (error instanceof GitHubRateLimitError) throw error;
-          log.warn(
-            `${repo.fullName}: could not read the files of commit ${sha.slice(0, 7)}; storing it without them (${String(error)})`,
-          );
-        }
-        return mapPathCommit(summary, detail, [...matchedBy].toSorted());
-      },
-      PATH_POLL_CONCURRENCY,
-    );
+    const rows = await fetchUnknownCommitDetails({ unknownCommits, repo, token, fetchDetail, jobSignal });
 
     const result = await prisma.$transaction(async (tx) => {
+      const createData = [];
+      for (const row of rows) {
+        createData.push({ ...row, repositoryId: repo.id });
+      }
       const created: StoredCommit[] =
-        rows.length > 0
+        createData.length > 0
           ? await tx.release.createManyAndReturn({
-              data: rows.map((row) => Object.assign({}, row, { repositoryId: repo.id })),
+              data: createData,
               // (repositoryId, source, tagName) is unique; a concurrent poll may insert the same commits.
               skipDuplicates: true,
               select: STORED_COMMIT_SELECT,
             })
           : [];
-      for (const row of created) if (row.tagSha) storedBySha.set(row.tagSha, row);
+      for (const row of created) {
+        if (row.tagSha !== null && row.tagSha !== "") {
+          storedBySha.set(row.tagSha, row);
+        }
+      }
 
       // A stored commit found through a path it does not list yet (a newly watched path, or its
       // file list was missing or truncated): record the path, so seeding on add matches it.
-      const pathUpdates: Array<{ id: string; changedPaths: string[] }> = [];
+      const pathUpdates: { id: string; changedPaths: string[] }[] = [];
       for (const [sha, row] of storedBySha) {
         const matchedBy = polled.get(sha)?.matchedBy;
-        if (!matchedBy) continue;
+        if (!matchedBy) {
+          continue;
+        }
         const missing = [...matchedBy].filter((path) => !row.changedPaths.includes(path));
-        if (missing.length === 0) continue;
+        if (missing.length === 0) {
+          continue;
+        }
         row.changedPaths = [...row.changedPaths, ...missing];
         pathUpdates.push({ id: row.id, changedPaths: row.changedPaths });
       }
@@ -354,12 +455,13 @@ export async function pollRepoPaths(
         `;
       } else if (pathUpdates.length > 0) {
         await Promise.all(
-          pathUpdates.map((update) =>
-            tx.release.update({
-              where: { id: update.id },
-              data: { changedPaths: update.changedPaths },
-              select: { id: true },
-            }),
+          pathUpdates.map(
+            async (update) =>
+              await tx.release.update({
+                where: { id: update.id },
+                data: { changedPaths: update.changedPaths },
+                select: { id: true },
+              }),
           ),
         );
       }
@@ -401,11 +503,16 @@ export async function pollRepoPaths(
         notifications: plan.notifications,
       };
 
-      const states = [
-        ...finalPlan.states.map((state) => Object.assign({}, state, { isRead: false })),
-        ...readStates.map((state) => Object.assign({}, state, { isRead: true })),
-      ];
-      if (states.length > 0) await createUserReleaseStatesInBatches(tx, states);
+      const states: { userId: string; releaseId: string; isRead: boolean }[] = [];
+      for (const state of finalPlan.states) {
+        states.push({ ...state, isRead: false });
+      }
+      for (const state of readStates) {
+        states.push({ ...state, isRead: true });
+      }
+      if (states.length > 0) {
+        await createUserReleaseStatesInBatches(tx, states);
+      }
 
       return {
         counts: {
@@ -431,4 +538,4 @@ export async function pollRepoPaths(
     log.error(`${repo.fullName}: path step skipped`, error);
     return null;
   }
-}
+};

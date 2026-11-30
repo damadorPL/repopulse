@@ -14,25 +14,29 @@ import {
   workspaceGlobToRegExp,
 } from "./util.js";
 
-describe("resolveRelativePath", () => {
+describe(resolveRelativePath, () => {
   it("rejects leading slashes, Windows drives, backslashes and NUL bytes", () => {
-    expect(resolveRelativePath("dir", "/abs/path.txt")).toBeNull();
-    expect(resolveRelativePath("", "/root.txt")).toBeNull();
-    expect(resolveRelativePath("dir", "C:foo.txt")).toBeNull();
-    expect(resolveRelativePath("dir", "c:/foo/bar.txt")).toBeNull();
-    expect(resolveRelativePath("dir", "a\\b.txt")).toBeNull();
-    expect(resolveRelativePath("dir", "a\0b.txt")).toBeNull();
+    expect([
+      resolveRelativePath("dir", "/abs/path.txt"),
+      resolveRelativePath("", "/root.txt"),
+      resolveRelativePath("dir", "C:foo.txt"),
+      resolveRelativePath("dir", "c:/foo/bar.txt"),
+      resolveRelativePath("dir", "a\\b.txt"),
+      resolveRelativePath("dir", "a\0b.txt"),
+    ]).toStrictEqual([null, null, null, null, null, null]);
   });
 
   it("rejects '..' escaping the repository root or landing on the empty root", () => {
-    expect(resolveRelativePath("", "..")).toBeNull();
-    expect(resolveRelativePath("a", "../..")).toBeNull();
-    expect(resolveRelativePath("a/b", "../../../c.txt")).toBeNull();
-    expect(resolveRelativePath("a", "..")).toBeNull();
-    expect(resolveRelativePath("a/b", "../..")).toBeNull();
-    expect(resolveRelativePath("", "")).toBeNull();
-    expect(resolveRelativePath("", ".")).toBeNull();
-    expect(resolveRelativePath("", "././.")).toBeNull();
+    expect([
+      resolveRelativePath("", ".."),
+      resolveRelativePath("a", "../.."),
+      resolveRelativePath("a/b", "../../../c.txt"),
+      resolveRelativePath("a", ".."),
+      resolveRelativePath("a/b", "../.."),
+      resolveRelativePath("", ""),
+      resolveRelativePath("", "."),
+      resolveRelativePath("", "././."),
+    ]).toStrictEqual([null, null, null, null, null, null, null, null]);
   });
 
   it("normalizes './', '//' and in-bounds '..' segments", () => {
@@ -43,113 +47,125 @@ describe("resolveRelativePath", () => {
   });
 });
 
-describe("utf8ByteLength", () => {
+describe(utf8ByteLength, () => {
   it("counts 1-byte, 2-byte, 3-byte and 4-byte surrogate-pair characters", () => {
-    expect(utf8ByteLength("")).toBe(0);
-    expect(utf8ByteLength("ascii")).toBe(5);
-    // 2-byte characters (U+0080..U+07FF)
-    expect(utf8ByteLength("éü")).toBe(4);
-    expect(utf8ByteLength("\u0080\u07ff")).toBe(4);
-    // 3-byte characters (U+0800..U+FFFF excluding surrogates)
-    expect(utf8ByteLength("€漢")).toBe(6);
-    expect(utf8ByteLength("\u0800\uffff")).toBe(6);
-    // 4-byte surrogate pairs (U+10000..U+10FFFF)
-    expect(utf8ByteLength("🚀🎉")).toBe(8);
-    expect(utf8ByteLength("aé€🚀")).toBe(1 + 2 + 3 + 4);
+    expect([
+      utf8ByteLength(""),
+      utf8ByteLength("ascii"),
+      // 2-byte characters (U+0080..U+07FF)
+      utf8ByteLength("éü"),
+      utf8ByteLength("\u0080\u07FF"),
+      // 3-byte characters (U+0800..U+FFFF excluding surrogates)
+      utf8ByteLength("€漢"),
+      utf8ByteLength("\u0800\uFFFF"),
+      // 4-byte surrogate pairs (U+10000..U+10FFFF)
+      utf8ByteLength("🚀🎉"),
+      utf8ByteLength("aé€🚀"),
+    ]).toStrictEqual([0, 5, 4, 4, 6, 6, 8, 1 + 2 + 3 + 4]);
   });
 
   it("handles unpaired surrogates without throwing", () => {
     // High surrogate (0xD800..0xDBFF) advances i and counts 4 bytes
-    expect(utf8ByteLength("\ud800")).toBe(4);
-    expect(utf8ByteLength("\udbff")).toBe(4);
+    expect(utf8ByteLength("\uD800")).toBe(4);
+    expect(utf8ByteLength("\uDBFF")).toBe(4);
     // Unpaired low surrogate (0xDC00..0xDFFF) falls into the 3-byte branch
-    expect(utf8ByteLength("\udc00")).toBe(3);
+    expect(utf8ByteLength("\uDC00")).toBe(3);
   });
 });
 
 describe("workspaceGlobToRegExp and matchesWorkspaceGlobs", () => {
   it("matches '**/' across zero or multiple directories and trailing '/**'", () => {
     const deep = workspaceGlobToRegExp("**/pkg");
-    expect(deep.test("pkg")).toBe(true);
-    expect(deep.test("a/pkg")).toBe(true);
-    expect(deep.test("a/b/c/pkg")).toBe(true);
-    expect(deep.test("a/pkg/extra")).toBe(false);
+    expect([deep.test("pkg"), deep.test("a/pkg"), deep.test("a/b/c/pkg"), deep.test("a/pkg/extra")]).toStrictEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
 
     const mid = workspaceGlobToRegExp("packages/**/app");
-    expect(mid.test("packages/app")).toBe(true);
-    expect(mid.test("packages/a/app")).toBe(true);
-    expect(mid.test("packages/a/b/app")).toBe(true);
-    expect(mid.test("other/a/app")).toBe(false);
+    expect([
+      mid.test("packages/app"),
+      mid.test("packages/a/app"),
+      mid.test("packages/a/b/app"),
+      mid.test("other/a/app"),
+    ]).toStrictEqual([true, true, true, false]);
 
     const trailing = workspaceGlobToRegExp("packages/**");
-    expect(trailing.test("packages/a")).toBe(true);
-    expect(trailing.test("packages/a/b/c")).toBe(true);
-    expect(trailing.test("packages")).toBe(false);
+    expect([trailing.test("packages/a"), trailing.test("packages/a/b/c"), trailing.test("packages")]).toStrictEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 
   it("matches '?' against a single non-slash character and escapes regex metacharacters", () => {
     const single = workspaceGlobToRegExp("pkg-?");
-    expect(single.test("pkg-a")).toBe(true);
-    expect(single.test("pkg-1")).toBe(true);
-    expect(single.test("pkg-")).toBe(false);
-    expect(single.test("pkg-ab")).toBe(false);
-    expect(single.test("pkg-/")).toBe(false);
+    expect([
+      single.test("pkg-a"),
+      single.test("pkg-1"),
+      single.test("pkg-"),
+      single.test("pkg-ab"),
+      single.test("pkg-/"),
+    ]).toStrictEqual([true, true, false, false, false]);
 
     const meta = workspaceGlobToRegExp("./packages/a.b+c(d)[e]{f}^$/");
-    expect(meta.test("packages/a.b+c(d)[e]{f}^$")).toBe(true);
-    expect(meta.test("packages/axb+c(d)[e]{f}^$")).toBe(false);
+    expect(meta.test("packages/a.b+c(d)[e]{f}^$")).toBeTruthy();
+    expect(meta.test("packages/axb+c(d)[e]{f}^$")).toBeFalsy();
 
-    expect(workspaceGlobToRegExp(".").test("")).toBe(true);
-    expect(workspaceGlobToRegExp(".").test("a")).toBe(false);
+    expect(workspaceGlobToRegExp(".").test("")).toBeTruthy();
+    expect(workspaceGlobToRegExp(".").test("a")).toBeFalsy();
   });
 
   it("evaluates '!' negations and later re-inclusions in order", () => {
     const globs = ["packages/*", "!packages/internal-*", "packages/internal-public"];
-    expect(matchesWorkspaceGlobs("packages/ui", globs)).toBe(true);
-    expect(matchesWorkspaceGlobs("packages/internal-secret", globs)).toBe(false);
-    expect(matchesWorkspaceGlobs("packages/internal-public", globs)).toBe(true);
-    expect(matchesWorkspaceGlobs("apps/web", globs)).toBe(false);
+    expect(matchesWorkspaceGlobs("packages/ui", globs)).toBeTruthy();
+    expect(matchesWorkspaceGlobs("packages/internal-secret", globs)).toBeFalsy();
+    expect(matchesWorkspaceGlobs("packages/internal-public", globs)).toBeTruthy();
+    expect(matchesWorkspaceGlobs("apps/web", globs)).toBeFalsy();
   });
 
   it("evaluates deeply repeated wildcard globs in linear time without regex backtracking", () => {
     const start = Date.now();
     const deepDir = `${"a/".repeat(24)}a`;
     const deepGlob = `${"**/".repeat(15)}z`;
-    expect(matchesWorkspaceGlobs(deepDir, [deepGlob])).toBe(false);
-    expect(workspaceGlobToRegExp(deepGlob).test(deepDir)).toBe(false);
+    expect(matchesWorkspaceGlobs(deepDir, [deepGlob])).toBeFalsy();
+    expect(workspaceGlobToRegExp(deepGlob).test(deepDir)).toBeFalsy();
 
     const starDir = "a".repeat(30);
     const starGlob = `${"*a".repeat(15)}*z`;
-    expect(matchesWorkspaceGlobs(starDir, [starGlob])).toBe(false);
-    expect(workspaceGlobToRegExp(starGlob).test(starDir)).toBe(false);
+    expect(matchesWorkspaceGlobs(starDir, [starGlob])).toBeFalsy();
+    expect(workspaceGlobToRegExp(starGlob).test(starDir)).toBeFalsy();
     expect(Date.now() - start).toBeLessThan(200);
   });
 });
 
 describe("other util helpers", () => {
   it("normalizes PyPI names and manipulates paths", () => {
-    expect(normalizePypiName("  Zope.Interface__Foo--Bar ")).toBe("zope-interface-foo-bar");
-    expect(dirname("a/b/c.json")).toBe("a/b");
-    expect(dirname("c.json")).toBe("");
-    expect(basename("a/b/c.json")).toBe("c.json");
-    expect(basename("c.json")).toBe("c.json");
-    expect(joinPath("", "a", "", "b")).toBe("a/b");
-    expect(relativeTo("a/b", "")).toBe("a/b");
-    expect(relativeTo("a", "a")).toBe("");
-    expect(relativeTo("a/b/c", "a")).toBe("b/c");
+    expect([
+      normalizePypiName("  Zope.Interface__Foo--Bar "),
+      dirname("a/b/c.json"),
+      dirname("c.json"),
+      basename("a/b/c.json"),
+      basename("c.json"),
+      joinPath("", "a", "", "b"),
+      relativeTo("a/b", ""),
+      relativeTo("a", "a"),
+      relativeTo("a/b/c", "a"),
+    ]).toStrictEqual(["zope-interface-foo-bar", "a/b", "", "c.json", "c.json", "a/b", "a/b", "", "b/c"]);
   });
 
   it("compares values deeply", () => {
-    expect(isRecord({ a: 1 })).toBe(true);
-    expect(isRecord([1])).toBe(false);
-    expect(isRecord(null)).toBe(false);
-    expect(
+    expect([
+      isRecord({ a: 1 }),
+      isRecord([1]),
+      isRecord(null),
       deepEqual(
         { a: [1, Number.NaN, new Date("2026-01-01T00:00:00Z")] },
         { a: [1, Number.NaN, new Date("2026-01-01T00:00:00Z")] },
       ),
-    ).toBe(true);
-    expect(deepEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
-    expect(deepEqual([1], { 0: 1 })).toBe(false);
+      deepEqual({ a: 1 }, { a: 1, b: 2 }),
+      deepEqual([1], { 0: 1 }),
+    ]).toStrictEqual([true, false, false, true, false, false]);
   });
 });

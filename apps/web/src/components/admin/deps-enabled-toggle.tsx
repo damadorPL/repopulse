@@ -8,23 +8,25 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { setDepsEnabledAction } from "@/server/actions/dependencies-admin";
 
-export function DepsEnabledToggle({ enabled: savedEnabled }: { enabled: boolean }) {
+export const DepsEnabledToggle = ({ enabled: savedEnabled }: { enabled: boolean }) => {
   const router = useRouter();
   const [enabled, setOptimisticEnabled] = useOptimistic(savedEnabled);
   const [pending, startTransition] = useTransition();
 
-  function toggle(next: boolean) {
+  const toggle = (next: boolean) => {
     startTransition(async () => {
       setOptimisticEnabled(next);
       const result = await setDepsEnabledAction({ enabled: next });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
       toast.success(next ? "Dependency checks turned on" : "Dependency checks turned off");
     });
-  }
+  };
 
   return (
     <section
@@ -44,4 +46,4 @@ export function DepsEnabledToggle({ enabled: savedEnabled }: { enabled: boolean 
       <Switch id="deps-enabled" className="mt-1" checked={enabled} disabled={pending} onCheckedChange={toggle} />
     </section>
   );
-}
+};

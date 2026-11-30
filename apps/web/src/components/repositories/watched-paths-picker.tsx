@@ -11,7 +11,8 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent, RefObject } from "react";
 
 import type { RepoTree } from "@repopulse/github";
 
@@ -25,14 +26,12 @@ import {
   looksLikeRepository,
   rootLabel,
   searchRepoPaths,
-  type PathSuggestion,
-  type RepoPathEntry,
-  type RepoPathIndex,
-  type RepoPathKind,
 } from "@/lib/repo-paths";
+import type { PathSuggestion, RepoPathEntry, RepoPathIndex, RepoPathKind } from "@/lib/repo-paths";
 import { cn } from "@/lib/utils";
 import { MAX_WATCHED_PATHS, normalizeWatchedPath, WATCHED_PATHS_PLACEHOLDER } from "@/lib/watched-paths";
-import { listRepositoryPathsAction, type ActionResult } from "@/server/actions/repositories";
+import { listRepositoryPathsAction } from "@/server/actions/repositories";
+import type { ActionResult } from "@/server/actions/repositories";
 
 const SUGGESTION_LIMIT = 8;
 /** Rows rendered per folder in the browser; larger folders are searched instead. */
@@ -43,39 +42,44 @@ const TREE_CACHE_TTL_MS = 5 * 60_000;
 
 const treeCache = new Map<string, { at: number; promise: Promise<ActionResult<RepoTree>> }>();
 
-function trimTrailingSlash(value: string): string {
+const trimTrailingSlash = (value: string): string => {
   let end = value.length;
-  while (end > 0 && value.charAt(end - 1) === "/") end--;
+  while (end > 0 && value.charAt(end - 1) === "/") {
+    end -= 1;
+  }
   return end === value.length ? value : value.slice(0, end);
-}
+};
 
-function treeKey(repo: string): string {
-  return trimTrailingSlash(
+const treeKey = (repo: string): string =>
+  trimTrailingSlash(
     repo
       .trim()
       .toLowerCase()
-      .replace(/\.git$/, ""),
+      .replace(/\.git$/u, ""),
   );
-}
 
 /** One request per repository per few minutes, shared by every picker on the page. Failures aren't cached. */
-function loadTree(repo: string): Promise<ActionResult<RepoTree>> {
+const loadTree = async (repo: string): Promise<ActionResult<RepoTree>> => {
   const key = treeKey(repo);
   const cached = treeCache.get(key);
-  if (cached && Date.now() - cached.at < TREE_CACHE_TTL_MS) return cached.promise;
-  const promise = listRepositoryPathsAction({ repoUrlOrSlug: repo }).then(
-    (result) => {
-      if (!result.ok) treeCache.delete(key);
+  if (cached && Date.now() - cached.at < TREE_CACHE_TTL_MS) {
+    return await cached.promise;
+  }
+  const promise = (async (): Promise<ActionResult<RepoTree>> => {
+    try {
+      const result = await listRepositoryPathsAction({ repoUrlOrSlug: repo });
+      if (!result.ok) {
+        treeCache.delete(key);
+      }
       return result;
-    },
-    (error: unknown) => {
+    } catch (error: unknown) {
       treeCache.delete(key);
       throw error;
-    },
-  );
+    }
+  })();
   treeCache.set(key, { at: Date.now(), promise });
-  return promise;
-}
+  return await promise;
+};
 
 type TreeState =
   | { status: "idle" }
@@ -83,18 +87,22 @@ type TreeState =
   | { status: "ready"; tree: RepoTree; index: RepoPathIndex }
   | { status: "error"; message: string };
 
-function useRepoTree(repo: string | null, debounceMs: number): TreeState {
-  const key = repo && looksLikeRepository(repo) ? treeKey(repo) : null;
+const useRepoTree = (repo: string | null, debounceMs: number): TreeState => {
+  const key = repo !== null && repo !== "" && looksLikeRepository(repo) ? treeKey(repo) : null;
   const [loaded, setLoaded] = useState<{ key: string; state: TreeState } | null>(null);
 
   useEffect(() => {
-    if (!key || !repo) return;
+    if (key === null || repo === null || repo === "") {
+      return;
+    }
     let cancelled = false;
     const timer = setTimeout(() => {
       void (async () => {
         try {
           const result = await loadTree(repo);
-          if (cancelled) return;
+          if (cancelled) {
+            return;
+          }
           setLoaded({
             key,
             state: result.ok
@@ -102,7 +110,9 @@ function useRepoTree(repo: string | null, debounceMs: number): TreeState {
               : { status: "error", message: result.error.message },
           });
         } catch {
-          if (!cancelled) setLoaded({ key, state: { status: "error", message: "Could not reach the server." } });
+          if (!cancelled) {
+            setLoaded({ key, state: { status: "error", message: "Could not reach the server." } });
+          }
         }
       })();
     }, debounceMs);
@@ -112,19 +122,23 @@ function useRepoTree(repo: string | null, debounceMs: number): TreeState {
     };
   }, [key, repo, debounceMs]);
 
-  if (!key) return { status: "idle" };
+  if (key === null) {
+    return { status: "idle" };
+  }
   return loaded?.key === key ? loaded.state : { status: "loading" };
-}
+};
 
 // ---- Picker helpers & subcomponents ------------------------------------------------------
 
-function KindIcon({ kind, className }: { kind: RepoPathKind | undefined; className?: string }) {
+const KindIcon = ({ kind, className }: { kind: RepoPathKind | undefined; className?: string }) => {
   const Icon = kind === "file" ? FileIcon : FolderIcon;
   return <Icon className={cn("size-3.5 shrink-0 text-muted-foreground", className)} aria-hidden />;
-}
+};
 
-function Highlighted({ text, start, length }: { text: string; start: number; length: number }) {
-  if (start < 0 || length <= 0) return text;
+const Highlighted = ({ text, start, length }: { text: string; start: number; length: number }) => {
+  if (start < 0 || length <= 0) {
+    return text;
+  }
   const end = Math.min(text.length, start + length);
   return (
     <>
@@ -133,31 +147,38 @@ function Highlighted({ text, start, length }: { text: string; start: number; len
       {text.slice(end)}
     </>
   );
-}
+};
 
 type Option = { type: "entry"; suggestion: PathSuggestion; covered: string | null } | { type: "raw"; path: string };
 
 /** Adds one path; returns an error message instead when it can't be added. */
-function addWatchedPath(current: string[], raw: string): { paths: string[] } | { error: string } {
+const addWatchedPath = (current: string[], raw: string): { paths: string[] } | { error: string } => {
   const path = normalizeWatchedPath(raw);
-  if (!path)
+  if (path === null || path === "") {
     return {
       error: `"${raw.trim()}" is not a valid path. Use a path relative to the repository root, like packages/cli.`,
     };
+  }
   const covering = coveringPath(path, current);
-  if (covering) return { paths: current };
+  if (covering !== null && covering !== "") {
+    return { paths: current };
+  }
   const next = addCoveringPath(current, path);
-  if (next.length > MAX_WATCHED_PATHS) return { error: `Watch at most ${MAX_WATCHED_PATHS} paths.` };
+  if (next.length > MAX_WATCHED_PATHS) {
+    return { error: `Watch at most ${MAX_WATCHED_PATHS} paths.` };
+  }
   return { paths: next };
-}
+};
 
-function buildPathOptions(
+const buildPathOptions = (
   index: RepoPathIndex | null,
   query: string,
   normalizedDraft: string | null,
   paths: string[],
-): Option[] {
-  if (!index) return [];
+): Option[] => {
+  if (!index) {
+    return [];
+  }
   const entries: Option[] = searchRepoPaths(index, query, SUGGESTION_LIMIT).map((suggestion) => ({
     type: "entry",
     suggestion,
@@ -165,21 +186,23 @@ function buildPathOptions(
   }));
   // Offer the typed text as-is when it isn't an exact match: a path not on the default branch yet.
   const exact = entries.some((option) => option.type === "entry" && option.suggestion.path === normalizedDraft);
-  if (normalizedDraft && !exact && !coveringPath(normalizedDraft, paths)) {
+  if (normalizedDraft !== null && normalizedDraft !== "" && !exact && coveringPath(normalizedDraft, paths) === null) {
     entries.push({ type: "raw", path: normalizedDraft });
   }
   return entries;
-}
+};
 
-function commitWatchedPathsText(
+const commitWatchedPathsText = (
   paths: string[],
   text: string,
-): { nextPaths: string[]; rejectedText: string; message: string | null } {
+): { nextPaths: string[]; rejectedText: string; message: string | null } => {
   let nextPaths = paths;
   const rejected: string[] = [];
   let message: string | null = null;
-  for (const entry of text.split(/[\n,]/)) {
-    if (!entry.trim()) continue;
+  for (const entry of text.split(/[\n,]/u)) {
+    if (!entry.trim()) {
+      continue;
+    }
     const result = addWatchedPath(nextPaths, entry);
     if ("error" in result) {
       rejected.push(entry.trim());
@@ -189,14 +212,16 @@ function commitWatchedPathsText(
     }
   }
   return { nextPaths, rejectedText: rejected.join(", "), message };
-}
+};
 
-function pickerPlaceholder(atMax: boolean, pathCount: number): string {
-  if (atMax) return `${MAX_WATCHED_PATHS} paths watched`;
+const pickerPlaceholder = (atMax: boolean, pathCount: number): string => {
+  if (atMax) {
+    return `${MAX_WATCHED_PATHS} paths watched`;
+  }
   return pathCount > 0 ? "Add another file or folder…" : WATCHED_PATHS_PLACEHOLDER;
-}
+};
 
-function handleComboboxKeyDown(
+const handleComboboxKeyDown = (
   event: KeyboardEvent<HTMLInputElement>,
   ctx: {
     optionsCount: number;
@@ -211,19 +236,26 @@ function handleComboboxKeyDown(
     changeDraft: (next: string) => void;
     changePaths: (next: string[]) => void;
   },
-) {
+) => {
   switch (event.key) {
     case "ArrowDown":
     case "ArrowUp": {
-      if (ctx.optionsCount === 0) return;
+      if (ctx.optionsCount === 0) {
+        return;
+      }
       event.preventDefault();
       ctx.setListOpen(true);
       const step = event.key === "ArrowDown" ? 1 : -1;
       const count = ctx.optionsCount;
-      ctx.setActive((current) => (current < 0 ? (step === 1 ? 0 : count - 1) : (current + step + count) % count));
+      ctx.setActive((current) => {
+        if (current < 0) {
+          return step === 1 ? 0 : count - 1;
+        }
+        return (current + step + count) % count;
+      });
       return;
     }
-    case "Enter":
+    case "Enter": {
       if (ctx.activeOption) {
         event.preventDefault();
         ctx.choose(ctx.activeOption);
@@ -232,7 +264,8 @@ function handleComboboxKeyDown(
         ctx.commitText(ctx.draft);
       }
       return;
-    case "Tab":
+    }
+    case "Tab": {
       if (!event.shiftKey && ctx.activeOption?.type === "entry" && ctx.activeOption.suggestion.kind === "dir") {
         const next = `${ctx.activeOption.suggestion.path}/`;
         if (ctx.draft !== next) {
@@ -241,24 +274,33 @@ function handleComboboxKeyDown(
         }
       }
       return;
-    case ",":
+    }
+    case ",": {
       event.preventDefault();
       ctx.commitText(ctx.draft);
       return;
-    case "Backspace":
-      if (ctx.draft === "" && ctx.paths.length > 0) ctx.changePaths(ctx.paths.slice(0, -1));
+    }
+    case "Backspace": {
+      if (ctx.draft === "" && ctx.paths.length > 0) {
+        ctx.changePaths(ctx.paths.slice(0, -1));
+      }
       return;
-    case "Escape":
+    }
+    case "Escape": {
       if (ctx.showList) {
         event.preventDefault();
         event.stopPropagation();
         ctx.setListOpen(false);
       }
-      return;
+      break;
+    }
+    default: {
+      break;
+    }
   }
-}
+};
 
-function WatchedPathChips({
+const WatchedPathChips = ({
   paths,
   tree,
   onRemove,
@@ -266,8 +308,10 @@ function WatchedPathChips({
   paths: string[];
   tree: TreeState;
   onRemove: (path: string) => void;
-}) {
-  if (paths.length === 0) return null;
+}) => {
+  if (paths.length === 0) {
+    return null;
+  }
   const index = tree.status === "ready" ? tree.index : null;
   const checkMissing = index !== null && tree.status === "ready" && !tree.tree.truncated;
 
@@ -289,7 +333,9 @@ function WatchedPathChips({
               <span className="truncate">{path}</span>
               <button
                 type="button"
-                onClick={() => onRemove(path)}
+                onClick={() => {
+                  onRemove(path);
+                }}
                 className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
                 aria-label={`Stop watching ${path}`}
               >
@@ -301,15 +347,23 @@ function WatchedPathChips({
       })}
     </ul>
   );
-}
+};
 
-function suggestionRightHint(covered: string | null, suggestion: PathSuggestion, highlighted: boolean): string | null {
-  if (covered) return covered === suggestion.path ? "Watched" : `In ${covered}/`;
-  if (highlighted && suggestion.kind === "dir") return "Tab to open";
+const suggestionRightHint = (
+  covered: string | null,
+  suggestion: PathSuggestion,
+  highlighted: boolean,
+): string | null => {
+  if (covered !== null && covered !== "") {
+    return covered === suggestion.path ? "Watched" : `In ${covered}/`;
+  }
+  if (highlighted && suggestion.kind === "dir") {
+    return "Tab to open";
+  }
   return null;
-}
+};
 
-function PathSuggestionsList({
+const PathSuggestionsList = ({
   listId,
   options,
   active,
@@ -323,72 +377,74 @@ function PathSuggestionsList({
   query: string;
   onSetActive: (index: number) => void;
   onChoose: (option: Option) => void;
-}) {
-  return (
-    <ul
-      id={listId}
-      role="listbox"
-      aria-label="Matching files and folders"
-      className="max-h-56 overflow-y-auto rounded-md border bg-popover p-1 text-xs shadow-sm"
-    >
-      {options.map((option, position) => {
-        const highlighted = position === active;
-        const common = {
-          id: `${listId}-${position}`,
-          onMouseDown: (event: MouseEvent) => event.preventDefault(),
-          onMouseMove: () => onSetActive(position),
-          onClick: () => onChoose(option),
-        };
-        if (option.type === "raw") {
-          return (
-            <li
-              key="raw"
-              role="option"
-              aria-selected={highlighted}
-              {...common}
-              className={cn(
-                "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5",
-                highlighted && "bg-accent",
-              )}
-            >
-              <PlusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 truncate">
-                Watch <span className="font-mono">{option.path}</span>
-              </span>
-              <span className="ml-auto shrink-0 text-muted-foreground">not on the default branch</span>
-            </li>
-          );
-        }
-        const { suggestion, covered } = option;
+}) => (
+  <ul
+    id={listId}
+    role="listbox"
+    aria-label="Matching files and folders"
+    className="max-h-56 overflow-y-auto rounded-md border bg-popover p-1 text-xs shadow-sm"
+  >
+    {options.map((option, position) => {
+      const highlighted = position === active;
+      const common = {
+        id: `${listId}-${position}`,
+        onMouseDown: (event: MouseEvent) => {
+          event.preventDefault();
+        },
+        onMouseMove: () => {
+          onSetActive(position);
+        },
+        onClick: () => {
+          onChoose(option);
+        },
+      };
+      if (option.type === "raw") {
         return (
           <li
-            key={suggestion.path}
+            key="raw"
             role="option"
             aria-selected={highlighted}
             {...common}
-            aria-disabled={covered ? true : undefined}
-            className={cn(
-              "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5",
-              highlighted && "bg-accent",
-              covered && "cursor-default opacity-60",
-            )}
+            className={cn("flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5", highlighted && "bg-accent")}
           >
-            <KindIcon kind={suggestion.kind} />
-            <span className="min-w-0 truncate font-mono">
-              <Highlighted text={suggestion.path} start={suggestion.matchStart} length={query.length} />
-              {suggestion.kind === "dir" ? "/" : null}
+            <PlusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 truncate">
+              Watch <span className="font-mono">{option.path}</span>
             </span>
-            <span className="ml-auto shrink-0 text-muted-foreground">
-              {suggestionRightHint(covered, suggestion, highlighted)}
-            </span>
+            <span className="ml-auto shrink-0 text-muted-foreground">not on the default branch</span>
           </li>
         );
-      })}
-    </ul>
-  );
-}
+      }
+      const { suggestion, covered } = option;
+      const isCovered = covered !== null && covered !== "";
+      return (
+        <li
+          key={suggestion.path}
+          role="option"
+          aria-selected={highlighted}
+          {...common}
+          aria-disabled={isCovered ? true : undefined}
+          className={cn(
+            "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5",
+            highlighted && "bg-accent",
+            isCovered && "cursor-default opacity-60",
+          )}
+        >
+          <KindIcon kind={suggestion.kind} />
+          <span className="min-w-0 truncate font-mono">
+            <Highlighted text={suggestion.path} start={suggestion.matchStart} length={query.length} />
+            {suggestion.kind === "dir" ? "/" : null}
+          </span>
+          <span className="ml-auto shrink-0 text-muted-foreground">
+            {suggestionRightHint(covered, suggestion, highlighted)}
+          </span>
+        </li>
+      );
+    })}
+  </ul>
+);
 
-function FolderEntryRow({
+const FolderEntryRow = ({
   entry,
   selected,
   covered,
@@ -402,20 +458,25 @@ function FolderEntryRow({
   atMax: boolean;
   onToggle: (entry: RepoPathEntry) => void;
   onOpenFolder: (path: string) => void;
-}) {
+}) => {
+  const isCovered = covered !== null && covered !== "";
   return (
     <li className="flex items-center gap-2 rounded-sm px-1.5 py-1 hover:bg-accent">
       <Checkbox
-        checked={selected || covered !== null}
-        disabled={covered !== null || (!selected && atMax)}
-        onCheckedChange={() => onToggle(entry)}
+        checked={selected || isCovered}
+        disabled={isCovered || (!selected && atMax)}
+        onCheckedChange={() => {
+          onToggle(entry);
+        }}
         aria-label={`Watch ${entry.path}`}
-        title={covered ? `Included in ${covered}/` : undefined}
+        title={isCovered ? `Included in ${covered}/` : undefined}
       />
       {entry.kind === "dir" ? (
         <button
           type="button"
-          onClick={() => onOpenFolder(entry.path)}
+          onClick={() => {
+            onOpenFolder(entry.path);
+          }}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
           aria-label={`Open ${entry.path}`}
         >
@@ -427,7 +488,9 @@ function FolderEntryRow({
         <button
           type="button"
           onClick={() => {
-            if (!covered && (selected || !atMax)) onToggle(entry);
+            if (!isCovered && (selected || !atMax)) {
+              onToggle(entry);
+            }
           }}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
           tabIndex={-1}
@@ -438,9 +501,9 @@ function FolderEntryRow({
       )}
     </li>
   );
-}
+};
 
-function RepoFolderBrowser({
+const RepoFolderBrowser = ({
   browserId,
   repo,
   folder,
@@ -458,7 +521,7 @@ function RepoFolderBrowser({
   atMax: boolean;
   onSetFolder: (folder: string) => void;
   onToggleEntry: (entry: RepoPathEntry) => void;
-}) {
+}) => {
   const children = index.children.get(folder) ?? [];
   const folderSegments = folder ? folder.split("/") : [];
   const pathSet = new Set(paths);
@@ -468,7 +531,9 @@ function RepoFolderBrowser({
       <nav aria-label="Folder" className="flex flex-wrap items-center gap-0.5 border-b px-2 py-1.5">
         <button
           type="button"
-          onClick={() => onSetFolder("")}
+          onClick={() => {
+            onSetFolder("");
+          }}
           className={cn("rounded-sm px-1 hover:bg-accent", folder === "" && "font-medium")}
         >
           {rootLabel(repo)}
@@ -480,7 +545,9 @@ function RepoFolderBrowser({
               <ChevronRightIcon className="size-3 text-muted-foreground" aria-hidden />
               <button
                 type="button"
-                onClick={() => onSetFolder(path)}
+                onClick={() => {
+                  onSetFolder(path);
+                }}
                 className={cn("rounded-sm px-1 font-mono hover:bg-accent", path === folder && "font-medium")}
                 aria-current={path === folder ? "location" : undefined}
               >
@@ -491,18 +558,20 @@ function RepoFolderBrowser({
         })}
       </nav>
       <ul className="max-h-60 overflow-y-auto p-1">
-        {folder !== "" ? (
+        {folder === "" ? null : (
           <li>
             <button
               type="button"
-              onClick={() => onSetFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "")}
+              onClick={() => {
+                onSetFolder(folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "");
+              }}
               className="flex w-full items-center gap-2 rounded-sm px-1.5 py-1 text-muted-foreground hover:bg-accent"
             >
               <CornerLeftUpIcon className="size-3.5" aria-hidden />
               Up
             </button>
           </li>
-        ) : null}
+        )}
         {children.slice(0, BROWSER_ROW_LIMIT).map((entry) => {
           const selected = pathSet.has(entry.path);
           const covered = selected ? null : coveringPath(entry.path, paths);
@@ -527,10 +596,12 @@ function RepoFolderBrowser({
       </ul>
     </div>
   );
-}
+};
 
-function TreeStatusMessage({ tree }: { tree: TreeState }) {
-  if (tree.status === "idle") return "Enter the repository to browse its files.";
+const TreeStatusMessage = ({ tree }: { tree: TreeState }) => {
+  if (tree.status === "idle") {
+    return "Enter the repository to browse its files.";
+  }
   if (tree.status === "loading") {
     return (
       <span className="inline-flex items-center gap-1.5">
@@ -540,14 +611,14 @@ function TreeStatusMessage({ tree }: { tree: TreeState }) {
     );
   }
   if (tree.status === "error") {
-    return `Couldn't list the files: ${tree.message.replace(/\.$/, "")}. You can still type paths.`;
+    return `Couldn't list the files: ${tree.message.replace(/\.$/u, "")}. You can still type paths.`;
   }
   return `${tree.tree.dirs.length.toLocaleString("en")} folders, ${tree.tree.files.length.toLocaleString("en")} files on ${tree.tree.defaultBranch}.${
     tree.tree.truncated ? " Large repository: not every file is listed, type any path." : ""
   }`;
-}
+};
 
-function PickerStatusBar({
+const PickerStatusBar = ({
   statusId,
   tree,
   pathCount,
@@ -557,18 +628,122 @@ function PickerStatusBar({
   tree: TreeState;
   pathCount: number;
   atMax: boolean;
-}) {
-  return (
-    <p id={statusId} className="flex items-start justify-between gap-3 text-xs text-muted-foreground">
-      <span className="min-w-0">
-        <TreeStatusMessage tree={tree} />
-      </span>
-      <span className={cn("shrink-0 tabular-nums", atMax && "text-foreground")}>
-        {pathCount}/{MAX_WATCHED_PATHS}
-      </span>
-    </p>
-  );
-}
+}) => (
+  <p id={statusId} className="flex items-start justify-between gap-3 text-xs text-muted-foreground">
+    <span className="min-w-0">
+      <TreeStatusMessage tree={tree} />
+    </span>
+    <span className={cn("shrink-0 tabular-nums", atMax && "text-foreground")}>
+      {pathCount}/{MAX_WATCHED_PATHS}
+    </span>
+  </p>
+);
+
+const getActiveOption = (showList: boolean, active: number, options: readonly Option[]): Option | undefined =>
+  showList && active >= 0 && active < options.length ? options[active] : undefined;
+
+const resolveShownError = (
+  localError: string | null,
+  error?: string | null,
+): { shownError: string | null; hasError: boolean } => {
+  const shownError = localError ?? error ?? null;
+  return { shownError, hasError: shownError !== null && shownError !== "" };
+};
+
+const PathComboboxRow = ({
+  id,
+  inputRef,
+  draft,
+  showList,
+  listId,
+  active,
+  activeOption,
+  hasError,
+  statusId,
+  errorId,
+  describedBy,
+  browsing,
+  browserId,
+  canBrowse,
+  placeholder,
+  onChangeDraft,
+  onKeyDown,
+  onFocus,
+  onBlur,
+  onPasteText,
+  onToggleBrowse,
+}: {
+  id: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  draft: string;
+  showList: boolean;
+  listId: string;
+  active: number;
+  activeOption: Option | undefined;
+  hasError: boolean;
+  statusId: string;
+  errorId: string;
+  describedBy?: string | undefined;
+  browsing: boolean;
+  browserId: string;
+  canBrowse: boolean;
+  placeholder: string;
+  onChangeDraft: (next: string) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  onPasteText: (text: string) => void;
+  onToggleBrowse: () => void;
+}) => (
+  <div className="flex gap-2">
+    <div className="relative min-w-0 flex-1">
+      <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        ref={inputRef}
+        id={id}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={showList}
+        aria-controls={listId}
+        aria-activedescendant={activeOption ? `${listId}-${active}` : undefined}
+        aria-invalid={hasError ? true : undefined}
+        aria-describedby={[statusId, hasError ? errorId : null, describedBy].filter(Boolean).join(" ")}
+        value={draft}
+        onChange={(event) => {
+          onChangeDraft(event.target.value);
+        }}
+        onKeyDown={onKeyDown}
+        onFocus={onFocus}
+        onBlur={onBlur}
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text");
+          if (!/[\n,]/u.test(text)) {
+            return;
+          }
+          event.preventDefault();
+          onPasteText(`${draft}${text}`);
+        }}
+        placeholder={placeholder}
+        autoComplete="off"
+        spellCheck={false}
+        className="h-8 pl-8 font-mono text-xs"
+      />
+    </div>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-8 text-xs"
+      aria-expanded={browsing}
+      aria-controls={browserId}
+      disabled={!canBrowse}
+      onClick={onToggleBrowse}
+    >
+      <FolderTreeIcon />
+      Browse
+    </Button>
+  </div>
+);
 
 /**
  * Chips + autocomplete input + folder browser for the watched paths of "Files / folders" tracking.
@@ -576,7 +751,7 @@ function PickerStatusBar({
  * path can still be typed, so a missing tree, a GitHub error or a path that doesn't exist yet never
  * blocks the form. `draft` is the uncommitted text: forms should include it when submitting.
  */
-export function WatchedPathsPicker({
+export const WatchedPathsPicker = ({
   id,
   repo,
   paths,
@@ -603,7 +778,7 @@ export function WatchedPathsPicker({
   debounceMs?: number;
   /** Ids of extra help text for the input. */
   describedBy?: string;
-}) {
+}) => {
   const uid = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = `${uid}-suggestions`;
@@ -614,7 +789,9 @@ export function WatchedPathsPicker({
   const index = tree.status === "ready" ? tree.index : null;
 
   useEffect(() => {
-    if (autoFocus) inputRef.current?.focus();
+    if (autoFocus) {
+      inputRef.current?.focus();
+    }
   }, [autoFocus]);
 
   const [listOpen, setListOpen] = useState(false);
@@ -624,109 +801,113 @@ export function WatchedPathsPicker({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const atMax = paths.length >= MAX_WATCHED_PATHS;
-  const query = draft.trim().replace(/^(\.\/|\/)+/, "");
+  const query = draft.trim().replace(/^(?:\.\/|\/)+/u, "");
   const options = buildPathOptions(index, query, normalizeWatchedPath(draft), paths);
   const showList = listOpen && options.length > 0;
-  const activeOption = showList && active >= 0 && active < options.length ? options[active] : undefined;
+  const activeOption = getActiveOption(showList, active, options);
 
-  function changePaths(next: string[]) {
+  const changePaths = (next: string[]) => {
     setLocalError(null);
     onPathsChange(next);
-  }
+  };
 
-  function changeDraft(next: string) {
+  const changeDraft = (next: string) => {
     setLocalError(null);
     onDraftChange(next);
     setListOpen(true);
     // Highlight the best match while typing; nothing for an empty query (Enter submits the form).
     setActive(next.trim() ? 0 : -1);
-  }
+  };
 
   /** Commits typed or pasted text (comma- or newline-separated). Invalid entries stay in the field. */
-  function commitText(text: string): void {
+  const commitText = (text: string): void => {
     const { nextPaths, rejectedText, message } = commitWatchedPathsText(paths, text);
-    if (nextPaths !== paths) onPathsChange(nextPaths);
+    if (nextPaths !== paths) {
+      onPathsChange(nextPaths);
+    }
     onDraftChange(rejectedText);
     setLocalError(message);
     setActive(-1);
-  }
+  };
 
-  function choose(option: Option) {
-    if (option.type === "raw") return commitText(option.path);
-    if (!option.covered) commitText(option.suggestion.path);
-  }
+  const choose = (option: Option) => {
+    if (option.type === "raw") {
+      commitText(option.path);
+      return;
+    }
+    if (option.covered === null || option.covered === "") {
+      commitText(option.suggestion.path);
+    }
+  };
 
-  function toggleEntry(entry: RepoPathEntry) {
-    if (paths.includes(entry.path)) return changePaths(paths.filter((path) => path !== entry.path));
+  const toggleEntry = (entry: RepoPathEntry) => {
+    if (paths.includes(entry.path)) {
+      changePaths(paths.filter((path) => path !== entry.path));
+      return;
+    }
     const result = addWatchedPath(paths, entry.path);
-    if ("error" in result) setLocalError(result.error);
-    else changePaths(result.paths);
-  }
+    if ("error" in result) {
+      setLocalError(result.error);
+    } else {
+      changePaths(result.paths);
+    }
+  };
 
-  const shownError = localError ?? error ?? null;
+  const { shownError, hasError } = resolveShownError(localError, error);
 
   return (
     <div className="grid gap-2">
-      <WatchedPathChips paths={paths} tree={tree} onRemove={(path) => changePaths(paths.filter((p) => p !== path))} />
+      <WatchedPathChips
+        paths={paths}
+        tree={tree}
+        onRemove={(path) => {
+          changePaths(paths.filter((p) => p !== path));
+        }}
+      />
 
-      <div className="flex gap-2">
-        <div className="relative min-w-0 flex-1">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={inputRef}
-            id={id}
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={showList}
-            aria-controls={listId}
-            aria-activedescendant={activeOption ? `${listId}-${active}` : undefined}
-            aria-invalid={shownError ? true : undefined}
-            aria-describedby={[statusId, shownError ? errorId : null, describedBy].filter(Boolean).join(" ")}
-            value={draft}
-            onChange={(event) => changeDraft(event.target.value)}
-            onKeyDown={(event) =>
-              handleComboboxKeyDown(event, {
-                optionsCount: options.length,
-                activeOption,
-                showList,
-                draft,
-                paths,
-                setListOpen,
-                setActive,
-                choose,
-                commitText,
-                changeDraft,
-                changePaths,
-              })
-            }
-            onFocus={() => setListOpen(true)}
-            onBlur={() => setListOpen(false)}
-            onPaste={(event) => {
-              const text = event.clipboardData.getData("text");
-              if (!/[\n,]/.test(text)) return;
-              event.preventDefault();
-              commitText(`${draft}${text}`);
-            }}
-            placeholder={pickerPlaceholder(atMax, paths.length)}
-            autoComplete="off"
-            spellCheck={false}
-            className="h-8 pl-8 font-mono text-xs"
-          />
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-8 text-xs"
-          aria-expanded={browsing}
-          aria-controls={browserId}
-          disabled={!index}
-          onClick={() => setBrowsing((open) => !open)}
-        >
-          <FolderTreeIcon />
-          Browse
-        </Button>
-      </div>
+      <PathComboboxRow
+        id={id}
+        inputRef={inputRef}
+        draft={draft}
+        showList={showList}
+        listId={listId}
+        active={active}
+        activeOption={activeOption}
+        hasError={hasError}
+        statusId={statusId}
+        errorId={errorId}
+        describedBy={describedBy}
+        browsing={browsing}
+        browserId={browserId}
+        canBrowse={index !== null}
+        placeholder={pickerPlaceholder(atMax, paths.length)}
+        onChangeDraft={changeDraft}
+        onKeyDown={(event) => {
+          handleComboboxKeyDown(event, {
+            optionsCount: options.length,
+            activeOption,
+            showList,
+            draft,
+            paths,
+            setListOpen,
+            setActive,
+            choose,
+            commitText,
+            changeDraft,
+            changePaths,
+          });
+        }}
+        onFocus={() => {
+          setListOpen(true);
+        }}
+        onBlur={() => {
+          setListOpen(false);
+        }}
+        onPasteText={commitText}
+        onToggleBrowse={() => {
+          setBrowsing((open) => !open);
+        }}
+      />
 
       {showList ? (
         <PathSuggestionsList
@@ -754,11 +935,11 @@ export function WatchedPathsPicker({
 
       <PickerStatusBar statusId={statusId} tree={tree} pathCount={paths.length} atMax={atMax} />
 
-      {shownError ? (
+      {hasError ? (
         <p id={errorId} role="alert" className="text-xs text-destructive">
           {shownError}
         </p>
       ) : null}
     </div>
   );
-}
+};

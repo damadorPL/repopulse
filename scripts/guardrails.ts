@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -14,60 +14,66 @@ import {
 } from "./guardrails/rules.ts";
 import type { GuardrailViolation } from "./guardrails/types.ts";
 
-function getGitFileList(repoRoot: string, args: string[]): string[] {
-  const out = execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" });
+const getGitFileList = (repoRoot: string, args: string[]): string[] => {
+  const out = execFileSync("git", args, { cwd: repoRoot, encoding: "utf-8" });
   return out
-    .split(/\r?\n/)
+    .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
     .map(toPosixPath);
-}
+};
 
-function getStagedNameStatus(repoRoot: string): string {
-  return execFileSync("git", ["diff", "--cached", "--name-status"], {
+const getStagedNameStatus = (repoRoot: string): string =>
+  execFileSync("git", ["diff", "--cached", "--name-status"], {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
-}
 
-function getBaseDiffNameStatus(repoRoot: string, baseRef: string): string {
-  return execFileSync("git", ["diff", "--name-status", `${baseRef}...HEAD`], {
+const getBaseDiffNameStatus = (repoRoot: string, baseRef: string): string =>
+  execFileSync("git", ["diff", "--name-status", `${baseRef}...HEAD`], {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
-}
 
-function parseBaseArg(argv: readonly string[]): { stagedOnly: boolean; baseRef: string | null } {
+const parseBaseArg = (argv: readonly string[]): { stagedOnly: boolean; baseRef: string | null } => {
   let stagedOnly = false;
   let baseRef: string | null = null;
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
+    const arg = argv[i];
+    if (arg === undefined) {
+      continue;
+    }
     if (arg === "--staged") {
       stagedOnly = true;
     } else if (arg === "--base") {
-      baseRef = argv[++i] ?? null;
+      i += 1;
+      baseRef = argv[i] ?? null;
     } else if (arg.startsWith("--base=")) {
-      baseRef = arg.slice("--base=".length) || null;
+      const rawBase = arg.slice("--base=".length);
+      baseRef = rawBase.length > 0 ? rawBase : null;
     }
   }
   return { stagedOnly, baseRef };
-}
+};
 
-function isBinaryContent(buffer: Buffer): boolean {
+const isBinaryContent = (buffer: Buffer): boolean => {
   const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
   return sample.includes(0);
-}
+};
 
-function deduplicateViolations(violations: readonly GuardrailViolation[]): GuardrailViolation[] {
+const deduplicateViolations = (violations: readonly GuardrailViolation[]): GuardrailViolation[] => {
   const seen = new Set<string>();
   const unique: GuardrailViolation[] = [];
 
   for (const violation of violations) {
     if (violation.ruleId === "migrations/folder-naming") {
-      const folderMatch = violation.filePath.match(/^packages\/db\/prisma\/migrations\/([^/]+)/);
-      const folderKey = folderMatch ? `migrations/folder-naming:${folderMatch[1]}` : null;
-      if (folderKey) {
-        if (seen.has(folderKey)) continue;
+      const folderMatch = /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)/u.exec(violation.filePath);
+      const folderName = folderMatch?.groups?.folder;
+      if (folderName !== undefined && folderName.length > 0) {
+        const folderKey = `migrations/folder-naming:${folderName}`;
+        if (seen.has(folderKey)) {
+          continue;
+        }
         seen.add(folderKey);
         unique.push(violation);
         continue;
@@ -75,19 +81,21 @@ function deduplicateViolations(violations: readonly GuardrailViolation[]): Guard
     }
 
     const key = `${violation.ruleId}\0${violation.filePath}\0${violation.line ?? ""}\0${violation.message}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      continue;
+    }
     seen.add(key);
     unique.push(violation);
   }
 
   return unique;
-}
+};
 
 /** Run all repository guardrails across either staged files (`--staged`) or the workspace. */
-export function runGuardrailsCli(
+export const runGuardrailsCli = (
   argv: readonly string[] = process.argv.slice(2),
   repoRoot: string = process.cwd(),
-): number {
+): number => {
   const { stagedOnly, baseRef } = parseBaseArg(argv);
 
   const candidateFiles = stagedOnly
@@ -98,25 +106,30 @@ export function runGuardrailsCli(
   let checkedCount = 0;
 
   for (const relPath of candidateFiles) {
-    if (isGeneratedOrVendorPath(relPath)) continue;
-    const absPath = resolve(repoRoot, relPath);
-    if (!existsSync(absPath)) continue;
+    if (isGeneratedOrVendorPath(relPath)) {
+      continue;
+    }
+    const absPath = path.resolve(repoRoot, relPath);
+    if (!existsSync(absPath)) {
+      continue;
+    }
 
     const raw = readFileSync(absPath);
-    if (isBinaryContent(raw)) continue;
+    if (isBinaryContent(raw)) {
+      continue;
+    }
 
     checkedCount += 1;
-    const content = raw.toString("utf8");
+    const content = raw.toString("utf-8");
     violations.push(...evaluateFile({ repoRoot, relPath, content }));
   }
 
   if (stagedOnly) {
     const stagedEntries = parseGitNameStatus(getStagedNameStatus(repoRoot));
-    violations.push(...evaluateStagedMigrationEntries(stagedEntries));
-    violations.push(...evaluateStagedEnvPaths(stagedEntries));
+    violations.push(...evaluateStagedMigrationEntries(stagedEntries), ...evaluateStagedEnvPaths(stagedEntries));
   }
 
-  if (baseRef) {
+  if (baseRef !== null && baseRef.length > 0) {
     const baseEntries = parseGitNameStatus(getBaseDiffNameStatus(repoRoot, baseRef));
     violations.push(...evaluateStagedMigrationEntries(baseEntries));
   }
@@ -128,7 +141,7 @@ export function runGuardrailsCli(
   if (uniqueViolations.length > 0) {
     console.error(`[guardrails] ${uniqueViolations.length} violation(s) detected:`);
     for (const v of uniqueViolations) {
-      const loc = v.line !== undefined ? `${v.filePath}:${v.line}` : v.filePath;
+      const loc = v.line === undefined ? v.filePath : `${v.filePath}:${v.line}`;
       console.error(`  - [${v.ruleId}] ${loc} — ${v.message}`);
       console.error(`    Fix: ${v.remediation}`);
     }
@@ -137,14 +150,16 @@ export function runGuardrailsCli(
 
   console.log(`[guardrails] OK (${checkedCount} ${stagedOnly ? "staged " : ""}files passed all checks).`);
   return 0;
-}
+};
 
-function isDirectExecution(metaUrl: string): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  const entryUrl = pathToFileURL(resolve(entry)).href;
+const isDirectExecution = (metaUrl: string): boolean => {
+  const [, entry] = process.argv;
+  if (entry === undefined || entry.length === 0) {
+    return false;
+  }
+  const entryUrl = pathToFileURL(path.resolve(entry)).href;
   return process.platform === "win32" ? entryUrl.toLowerCase() === metaUrl.toLowerCase() : entryUrl === metaUrl;
-}
+};
 
 if (isDirectExecution(import.meta.url)) {
   const exitCode = runGuardrailsCli();

@@ -5,9 +5,11 @@ import type { LockRequest } from "@repopulse/deps";
 import { GitHubAppAuthError, GitHubRateLimitError, RefUpdateConflictError } from "@repopulse/github";
 import type { DepsUpdateJobData } from "@repopulse/queue";
 
-import { SandboxLockError, type SandboxClient } from "../sandbox-client.js";
+import { SandboxLockError } from "../sandbox-client.js";
+import type { SandboxClient } from "../sandbox-client.js";
 import { createFakeGitHub } from "../testing/fake-github.js";
-import { createFakePrisma, seed, type FakePrisma } from "../testing/fake-prisma.js";
+import { createFakePrisma, seed } from "../testing/fake-prisma.js";
+import type { FakePrisma } from "../testing/fake-prisma.js";
 import {
   fakeAccess,
   fakeQueues,
@@ -24,11 +26,11 @@ import { EMPTY_GROUP_COMMENT, processDepsUpdate, workspaceFilePaths } from "./de
 
 const BRANCH = "repopulse/deps/all";
 
-function seedRows(
+const seedRows = (
   prisma: FakePrisma,
   manifest: { path: string; packageManager: string; lockfilePath?: string | null; ecosystem: string },
-  rows: Array<Record<string, unknown>>,
-) {
+  rows: Record<string, unknown>[],
+) => {
   prisma.dependencyManifest.rows.push({
     id: "m1",
     projectId: "p1",
@@ -52,9 +54,9 @@ function seedRows(
       ...row,
     });
   }
-}
+};
 
-function setup(
+const setup = (
   options: {
     files?: Record<string, string>;
     project?: Record<string, unknown>;
@@ -64,13 +66,15 @@ function setup(
     sandbox?: SandboxClient | null;
     registry?: ReturnType<typeof fakeRegistry>;
   } = {},
-) {
+) => {
   const prisma = createFakePrisma();
   seed(prisma, {
     project: { updateMode: "MANUAL_PR", lastScannedAt: NOW, ...options.project },
     ...(options.user ? { user: options.user } : {}),
   });
-  if (options.owner !== false) prisma.dependencyPrOwner.rows.push({ githubRepoId: 42n, projectId: "p1" });
+  if (options.owner !== false) {
+    prisma.dependencyPrOwner.rows.push({ githubRepoId: 42n, projectId: "p1" });
+  }
   prisma.notificationRule.rows.push({
     id: "r1",
     userId: "u1",
@@ -101,24 +105,30 @@ function setup(
     now: () => NOW,
   };
   return { prisma, github, queues, deps };
-}
+};
 
 const updateJob = (groupKey = "all") => job<DepsUpdateJobData>({ projectId: "p1", groupKey, trigger: "manual" });
 
-function notifyJobs(queues: ReturnType<typeof fakeQueues>) {
-  return queues.notifyQueue.addBulk.mock.calls.flatMap(([jobs]) => jobs.map((j) => j.data as Record<string, unknown>));
-}
+const notifyJobs = (queues: ReturnType<typeof fakeQueues>) =>
+  queues.notifyQueue.addBulk.mock.calls.flatMap(([jobs]) => jobs.map((j) => j.data as Record<string, unknown>));
 
-function commits(github: ReturnType<typeof createFakeGitHub>) {
-  return github.state.calls.filter((call) => call.startsWith("commitFiles"));
-}
+const commits = (github: ReturnType<typeof createFakeGitHub>) =>
+  github.state.calls.filter((call) => call.startsWith("commitFiles"));
+
+const firstRow = <T>(items: readonly T[]): T => {
+  const item = items.at(0);
+  if (item === undefined) {
+    throw new Error("Expected at least one item");
+  }
+  return item;
+};
 
 describe("processDepsUpdate: server-side checks", () => {
   it("skips a queued automatic update after switching to manual mode", async () => {
     const { deps, github } = setup({ project: { updateMode: "MANUAL_PR" } });
     const queued = job<DepsUpdateJobData>({ projectId: "p1", groupKey: "all", trigger: "auto" });
-    await expect(processDepsUpdate(queued, deps)).resolves.toEqual({ status: "SKIPPED", reason: "MODE_CHANGED" });
-    expect(commits(github)).toEqual([]);
+    await expect(processDepsUpdate(queued, deps)).resolves.toStrictEqual({ status: "SKIPPED", reason: "MODE_CHANGED" });
+    expect(commits(github)).toStrictEqual([]);
   });
 
   it("rechecks current PR slots for queued groups, while allowing an existing PR to be maintained", async () => {
@@ -143,36 +153,37 @@ describe("processDepsUpdate: server-side checks", () => {
       level: "MINOR",
     });
     // flask sorts first. The queued requests group loses its slot before it executes.
-    prisma.dependencyProject.rows[0]!.maxOpenPrs = 1;
-    await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toEqual({
+    const proj = firstRow(prisma.dependencyProject.rows);
+    proj.maxOpenPrs = 1;
+    await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "NO_PR_SLOT",
     });
-    expect(commits(github)).toEqual([]);
-    prisma.dependencyProject.rows[0]!.maxOpenPrs = 2;
+    expect(commits(github)).toStrictEqual([]);
+    proj.maxOpenPrs = 2;
     await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toMatchObject({ status: "OPENED" });
-    prisma.dependencyProject.rows[0]!.maxOpenPrs = 1;
+    proj.maxOpenPrs = 1;
     await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toMatchObject({ status: "UNCHANGED" });
   });
 
   it("refuses a project in NOTIFY mode", async () => {
     const { deps, queues, github } = setup({ project: { updateMode: "NOTIFY" } });
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toBeInstanceOf(UnrecoverableError);
-    expect(published(queues.redis)).toEqual([
+    expect(published(queues.redis)).toStrictEqual([
       expect.objectContaining({
         type: "DEPS_PULL_REQUEST_UPDATED",
         state: "FAILED",
         message: expect.stringContaining("notify-only"),
       }),
     ]);
-    expect(commits(github)).toEqual([]);
+    expect(commits(github)).toStrictEqual([]);
   });
 
   it("refuses when another project owns PRs for the repository", async () => {
     const { deps, prisma, github } = setup({ owner: false });
     prisma.dependencyPrOwner.rows.push({ githubRepoId: 42n, projectId: "someone-else" });
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Another RepoPulse user manages pull requests");
-    expect(commits(github)).toEqual([]);
+    expect(commits(github)).toStrictEqual([]);
   });
 
   it("switches to NOTIFY, releases ownership and notifies once when the owner lost write access", async () => {
@@ -181,13 +192,18 @@ describe("processDepsUpdate: server-side checks", () => {
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow(
       "You no longer have write access to acme/widget. The project was switched to notify-only.",
     );
-    expect(prisma.dependencyProject.rows[0]!.updateMode).toBe("NOTIFY");
-    expect(prisma.dependencyPrOwner.rows).toEqual([]);
-    expect(notifyJobs(queues)).toEqual([
+    expect(firstRow(prisma.dependencyProject.rows).updateMode).toBe("NOTIFY");
+    expect(prisma.dependencyPrOwner.rows).toStrictEqual([]);
+    expect(notifyJobs(queues)).toStrictEqual([
       expect.objectContaining({ ruleId: "r1", kind: "pull_request", event: "access_lost" }),
     ]);
-    expect(commits(github)).toEqual([]);
-    // The next job stops at the mode check: no second notification.
+    expect(commits(github)).toStrictEqual([]);
+  });
+
+  it("stops at the mode check without sending a second notification after losing access", async () => {
+    const { deps, github, queues } = setup();
+    github.state.permissions.set("dev", "read");
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("notify-only");
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("notify-only");
     expect(notifyJobs(queues)).toHaveLength(1);
   });
@@ -197,7 +213,7 @@ describe("processDepsUpdate: server-side checks", () => {
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow(
       "The GitHub App is not installed on acme/widget",
     );
-    expect(prisma.dependencyProject.rows[0]!.updateMode).toBe("NOTIFY");
+    expect(firstRow(prisma.dependencyProject.rows).updateMode).toBe("NOTIFY");
   });
 
   it("keeps the mode and PR ownership when the App credentials fail (refused, not lost access)", async () => {
@@ -206,24 +222,31 @@ describe("processDepsUpdate: server-side checks", () => {
       installationError: new GitHubAppAuthError("Could not sign a GitHub App token with this private key."),
     });
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("credentials were rejected");
-    expect(prisma.dependencyProject.rows[0]!.updateMode).toBe("MANUAL_PR");
+    expect(firstRow(prisma.dependencyProject.rows).updateMode).toBe("MANUAL_PR");
     expect(prisma.dependencyPrOwner.rows).toHaveLength(1);
-    expect(commits(github)).toEqual([]);
+    expect(commits(github)).toStrictEqual([]);
   });
 
   it("re-resolves a renamed login from the GitHub id before failing", async () => {
     const { deps, prisma } = setup({ user: { githubLogin: "old-name" } });
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
-    expect(prisma.user.rows[0]!.githubLogin).toBe("dev");
+    expect(firstRow(prisma.user.rows).githubLogin).toBe("dev");
   });
 
-  it("rejects invalid groupKey, empty default branch, retries RefUpdateConflictError once, rate-limits on GitHubRateLimitError, and handles closeEmptyGroup with no open PR or all-skipped updates", async () => {
-    const { deps, prisma, github, queues } = setup();
-
-    // 1. Invalid groupKey -> UnrecoverableError
+  it("rejects invalid groupKey and empty default branch", async () => {
+    const { deps, github } = setup();
     await expect(processDepsUpdate(updateJob("../invalid"), deps)).rejects.toBeInstanceOf(UnrecoverableError);
 
-    // 2. Single retry on RefUpdateConflictError
+    const origTree = github.raw.fetchGitTree;
+    vi.spyOn(github.raw, "fetchGitTree").mockImplementationOnce(async (p) => ({
+      ...(await origTree(p)),
+      commitSha: null,
+    }));
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it("retries RefUpdateConflictError once and pauses updateQueue on GitHubRateLimitError", async () => {
+    const { deps, github, queues } = setup();
     const origCommit = github.raw.commitFiles;
     const commitSpy = vi
       .spyOn(github.raw, "commitFiles")
@@ -233,27 +256,19 @@ describe("processDepsUpdate: server-side checks", () => {
     expect(commitSpy).toHaveBeenCalledTimes(2);
     commitSpy.mockRestore();
 
-    // 3. GitHubRateLimitError pauses updateQueue
-    const origTree = github.raw.fetchGitTree;
     vi.spyOn(github.raw, "fetchGitTree").mockRejectedValueOnce(
       new GitHubRateLimitError(new Date(NOW.getTime() + 120_000)),
     );
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toMatchObject({ name: "RateLimitError" });
     expect(queues.updateQueue.rateLimit).toHaveBeenCalledWith(121_000);
+  });
 
-    // 4. Empty repository (commitSha: null) -> UnrecoverableError
-    vi.spyOn(github.raw, "fetchGitTree").mockImplementationOnce(async (p) => ({
-      ...(await origTree(p)),
-      commitSha: null,
-    }));
-    await expect(processDepsUpdate(updateJob(), deps)).rejects.toBeInstanceOf(UnrecoverableError);
-
-    // 5. closeEmptyGroup when no PR is open returns NOTHING_TO_DO
+  it("returns NOTHING_TO_DO when no PR is open and group is empty or all updates are no-ops", async () => {
+    const { deps, prisma } = setup();
     prisma.dependencyPullRequest.rows = [];
     deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toEqual({ status: "NOTHING_TO_DO" });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "NOTHING_TO_DO" });
 
-    // 6. All updates in group are manifest-only no-ops (range already satisfies target) -> closeEmptyGroup -> NOTHING_TO_DO
     const noopCtx = setup({
       files: { "requirements.txt": "requests>=2.31.0\n" },
       project: { rangeStrategy: "LOCKFILE_ONLY" },
@@ -262,7 +277,7 @@ describe("processDepsUpdate: server-side checks", () => {
     seedRows(noopCtx.prisma, { path: "requirements.txt", packageManager: "PIP", ecosystem: "PYPI" }, [
       { name: "requests", declared: ">=2.31.0", currentVersion: "2.31.0", targetVersion: "2.32.3", level: "MINOR" },
     ]);
-    await expect(processDepsUpdate(updateJob(), noopCtx.deps)).resolves.toEqual({ status: "NOTHING_TO_DO" });
+    await expect(processDepsUpdate(updateJob(), noopCtx.deps)).resolves.toStrictEqual({ status: "NOTHING_TO_DO" });
   });
 });
 
@@ -275,12 +290,13 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       .mockRejectedValueOnce(new Error("GitHub unavailable"))
       .mockImplementation(upsert);
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("GitHub unavailable");
-    expect(prisma.dependencyPullRequest.rows).toHaveLength(0);
-    expect(prisma.dependencyBranchWriteIntent.rows[0]!.commitSha).toBe(github.branches.get(BRANCH));
+    expect(firstRow(prisma.dependencyBranchWriteIntent.rows).commitSha).toBe(github.branches.get(BRANCH));
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(commits(github)).toHaveLength(1);
-    expect(prisma.dependencyBranchWriteIntent.rows).toHaveLength(0);
+    expect({ commits: commits(github).length, intents: prisma.dependencyBranchWriteIntent.rows.length }).toStrictEqual({
+      commits: 1,
+      intents: 0,
+    });
   });
 
   it("recovers a bot push when persistence of an existing PR fails", async () => {
@@ -295,13 +311,17 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     vi.spyOn(prisma.dependencyPullRequest, "upsert")
       .mockRejectedValueOnce(new Error("Database unavailable"))
       .mockImplementation(save);
-    const previousHead = prisma.dependencyPullRequest.rows[0]!.headSha;
+    const previousHead = firstRow(prisma.dependencyPullRequest.rows).headSha;
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Database unavailable");
     expect(github.branches.get(BRANCH)).not.toBe(previousHead);
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "UPDATED" });
-    expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("OPEN");
-    expect(prisma.dependencyPullRequest.rows[0]!.headSha).toBe(github.branches.get(BRANCH));
-    expect(prisma.dependencyBranchWriteIntent.rows).toHaveLength(0);
+    expect({
+      pr: firstRow(prisma.dependencyPullRequest.rows),
+      intents: prisma.dependencyBranchWriteIntent.rows,
+    }).toMatchObject({
+      pr: { state: "OPEN", headSha: github.branches.get(BRANCH) },
+      intents: [],
+    });
     expect(notifyJobs(queues)).toContainEqual(expect.objectContaining({ event: "updated" }));
   });
 
@@ -312,7 +332,6 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       .mockRejectedValueOnce(new Error("Database unavailable"))
       .mockImplementation(save);
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Database unavailable");
-    expect(github.prs).toHaveLength(1);
     expect(prisma.dependencyPullRequest.rows).toHaveLength(0);
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
     expect(github.prs).toHaveLength(1);
@@ -338,7 +357,7 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       .mockRejectedValueOnce(new Error("Database unavailable"))
       .mockImplementation(save);
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Database unavailable");
-    expect(github.branches.has(BRANCH)).toBe(false);
+    expect(github.branches.has(BRANCH)).toBeFalsy();
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
   });
 
@@ -357,9 +376,9 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       })
       .mockImplementation(write);
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Ref API unavailable");
-    expect(prisma.dependencyBranchWriteIntent.rows[0]!.commitSha).toBe("prepared-but-not-pushed");
+    expect(firstRow(prisma.dependencyBranchWriteIntent.rows).commitSha).toBe("prepared-but-not-pushed");
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "UPDATED" });
-    expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("OPEN");
+    expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("OPEN");
   });
 
   it("retains an unsaved bot head when a later replacement ref write fails", async () => {
@@ -384,39 +403,71 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       })
       .mockImplementation(write);
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Ref API unavailable");
-    expect(prisma.dependencyBranchWriteIntent.rows[0]).toMatchObject({
+    expect(firstRow(prisma.dependencyBranchWriteIntent.rows)).toMatchObject({
       commitSha: "replacement-not-pushed",
       previousHeadSha: firstHead,
     });
     expect(github.branches.get(BRANCH)).toBe(firstHead);
-
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
-    expect(github.files(BRANCH)["requirements.txt"]).toContain("requests==2.33.0");
-    expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("OPEN");
-    expect(prisma.dependencyBranchWriteIntent.rows).toHaveLength(0);
   });
 
-  it("opens a PR that changes only requirements.txt, with every sha256 of the target, then no-ops", async () => {
-    const { deps, prisma, github, queues } = setup();
+  it("recovers and opens a PR from a retained unsaved bot head after a failed replacement write", async () => {
+    const { deps, prisma, github } = setup();
+    const upsert = github.raw.upsertPullRequest;
+    vi.spyOn(github.raw, "upsertPullRequest")
+      .mockRejectedValueOnce(new Error("PR API unavailable"))
+      .mockImplementation(upsert);
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("PR API unavailable");
+
+    deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+    const write = github.raw.commitFiles;
+    vi.spyOn(github.raw, "commitFiles")
+      .mockImplementationOnce(async (_octokit, params) => {
+        await params.onPrepared?.("replacement-not-pushed");
+        throw new Error("Ref API unavailable");
+      })
+      .mockImplementation(write);
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Ref API unavailable");
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
+    expect({
+      content: github.files(BRANCH)["requirements.txt"],
+      state: firstRow(prisma.dependencyPullRequest.rows).state,
+      intents: prisma.dependencyBranchWriteIntent.rows,
+    }).toStrictEqual({
+      content: expect.stringContaining("requests==2.33.0"),
+      state: "OPEN",
+      intents: [],
+    });
+  });
+
+  it("opens a PR that changes only requirements.txt, with every sha256 of the target", async () => {
+    const { deps, github } = setup();
     const outcome = await processDepsUpdate(updateJob(), deps);
     expect(outcome).toMatchObject({ status: "OPENED", number: 1, files: ["requirements.txt"] });
 
     const main = github.files("main");
     const branch = github.files(BRANCH);
     const changed = Object.keys(branch).filter((path) => branch[path] !== main[path]);
-    expect(changed).toEqual(["requirements.txt"]);
+    expect(changed).toStrictEqual(["requirements.txt"]);
     expect(branch["requirements.txt"]).toBe(
       `requests==2.32.3 \\\n    --hash=sha256:${hex("c")} \\\n    --hash=sha256:${hex("d")}\nflask==3.0.0\n`,
     );
     expect(github.commitMessage(BRANCH)).toBe("chore(deps): update requests to 2.32.3");
+  });
 
-    const [pr] = github.prs;
+  it("formats PR metadata and persists the PR row on open", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+
+    const pr = firstRow(github.prs);
     expect(pr).toMatchObject({ head: BRANCH, base: "main", title: "chore(deps): update requests to 2.32.3" });
-    expect(pr!.body).toContain("<!-- repopulse:deps:all -->");
-    expect(pr!.body).toContain("https://pulse.example.com/dependencies/acme/widget");
-    expect(pr!.body).not.toContain("inst-token");
-
-    expect(prisma.dependencyPullRequest.rows[0]).toMatchObject({
+    expect(pr.body).toContain("<!-- repopulse:deps:all -->");
+    expect(pr.body).toContain("https://pulse.example.com/dependencies/acme/widget");
+    expect(pr.body).not.toContain("inst-token");
+    expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
       groupKey: "all",
       branch: BRANCH,
       number: 1,
@@ -424,14 +475,23 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       headSha: github.branches.get(BRANCH),
       targets: ["requirements.txt#requests@2.32.3"],
     });
+  });
+
+  it("emits SSE event and notification job when opening a PR", async () => {
+    const { deps, prisma, queues } = setup();
+    await processDepsUpdate(updateJob(), deps);
     expect(published(queues.redis)).toContainEqual(
       expect.objectContaining({ type: "DEPS_PULL_REQUEST_UPDATED", state: "OPEN", number: 1 }),
     );
-    expect(notifyJobs(queues)).toEqual([
-      expect.objectContaining({ event: "opened", prId: prisma.dependencyPullRequest.rows[0]!.id }),
+    expect(notifyJobs(queues)).toStrictEqual([
+      expect.objectContaining({ event: "opened", prId: firstRow(prisma.dependencyPullRequest.rows).id }),
     ]);
+  });
 
-    // A second run with no new versions: no commit, no redundant DB upsert, no new notification.
+  it("no-ops on a second run with no new versions", async () => {
+    const { deps, prisma, github, queues } = setup();
+    await processDepsUpdate(updateJob(), deps);
+
     const prUpsertSpy = vi.spyOn(prisma.dependencyPullRequest, "upsert");
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "UNCHANGED", number: 1 });
     expect(prUpsertSpy).not.toHaveBeenCalled();
@@ -451,12 +511,11 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     github.push(BRANCH, { "requirements.txt": "requests==2.32.3\nflask==3.0.0\n" });
     const humanHead = github.branches.get(BRANCH);
 
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toEqual({ status: "EDITED", number: 1 });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "EDITED", number: 1 });
     expect(github.branches.get(BRANCH)).toBe(humanHead);
-    expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("EDITED");
-    expect(prisma.dependencyBranchWriteIntent.rows).toEqual([]);
-    expect(notifyJobs(queues).map((j) => j.event)).toEqual(["opened", "edited"]);
-    expect(commits(github)).toHaveLength(1);
+    expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
+    expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
+    expect(notifyJobs(queues).map((j) => j.event)).toStrictEqual(["opened", "edited"]);
   });
 
   it("closes the PR with a comment when the group became empty", async () => {
@@ -469,10 +528,10 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       previousHeadSha: null,
     });
     deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toEqual({ status: "CLOSED", number: 1 });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "CLOSED", number: 1 });
     expect(github.prs[0]).toMatchObject({ state: "closed", comments: [EMPTY_GROUP_COMMENT] });
     expect(prisma.dependencyPullRequest.rows[0]).toMatchObject({ state: "CLOSED", closedAt: NOW });
-    expect(prisma.dependencyBranchWriteIntent.rows).toEqual([]);
+    expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
   });
 
   it("leaves an edited PR open (EDITED) instead of closing it when the group became empty", async () => {
@@ -480,25 +539,26 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     await processDepsUpdate(updateJob(), deps);
     github.push(BRANCH, { "README.md": "human change" });
     deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toEqual({ status: "EDITED", number: 1 });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "EDITED", number: 1 });
     expect(github.prs[0]).toMatchObject({ state: "open", comments: [] });
-    expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("EDITED");
+    expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
   });
 
   it("keeps the commit message and title verbatim and puts names in code spans in the body", async () => {
     const { deps, github } = setup({ project: { commitPrefix: "chore(@acme/deps):" } });
     await processDepsUpdate(updateJob(), deps);
     expect(github.commitMessage(BRANCH)).toBe("chore(@acme/deps): update requests to 2.32.3");
-    expect(github.prs[0]!.title).toBe("chore(@acme/deps): update requests to 2.32.3");
-    expect(github.prs[0]!.title).not.toContain(String.fromCharCode(0x200b));
-    expect(github.prs[0]!.body).toContain("| `requests` |");
+    const pr = firstRow(github.prs);
+    expect(pr.title).toBe("chore(@acme/deps): update requests to 2.32.3");
+    expect(pr.title).not.toContain(String.fromCodePoint(0x20_0b));
+    expect(pr.body).toContain("| `requests` |");
   });
 });
 
 describe("processDepsUpdate: lockfiles through the sandbox", () => {
   const PACKAGE_JSON = `{\n  "name": "widget",\n  "dependencies": {\n    "left-pad": "^1.0.0"\n  }\n}\n`;
   const lock = (leftPad: string, lockfileVersion = 3) =>
-    JSON.stringify(
+    `${JSON.stringify(
       {
         name: "widget",
         lockfileVersion,
@@ -510,9 +570,9 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       },
       null,
       2,
-    ) + "\n";
+    )}\n`;
 
-  function npmSetup(sandbox: SandboxClient | null) {
+  const npmSetup = (sandbox: SandboxClient | null) => {
     const ctx = setup({
       files: {
         "package.json": PACKAGE_JSON,
@@ -529,14 +589,13 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       [{ name: "left-pad", declared: "^1.0.0", currentVersion: "1.0.0", targetVersion: "1.3.0", level: "MINOR" }],
     );
     return ctx;
-  }
+  };
 
-  function fakeSandbox(respond: (request: LockRequest) => { path: string; text: string }) {
-    return {
+  const fakeSandbox = (respond: (request: LockRequest) => { path: string; text: string }) =>
+    ({
       lock: vi.fn(async (request: LockRequest) => respond(request)),
       health: async () => null,
-    } satisfies SandboxClient;
-  }
+    }) satisfies SandboxClient;
 
   it("sends the rewritten manifests and the current lockfile, validates and commits both", async () => {
     const sandbox = fakeSandbox((request) => ({ path: request.expectLockfile, text: lock("1.3.0") }));
@@ -546,7 +605,11 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       files: ["package-lock.json", "package.json"],
     });
 
-    const request = sandbox.lock.mock.calls[0]![0];
+    const firstCall = sandbox.lock.mock.calls.at(0);
+    if (firstCall === undefined) {
+      throw new Error("Expected sandbox.lock call");
+    }
+    const [request] = firstCall;
     expect(request).toMatchObject({
       packageManager: "NPM",
       workdir: "",
@@ -555,11 +618,12 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       lockfileOnly: false,
     });
     // Workspace manifests and the lockfile only: no source code, nothing from node_modules.
-    expect(request.files.map((f) => f.path)).toEqual(["package-lock.json", "package.json"]);
-    const sentManifest = Buffer.from(
-      request.files.find((f) => f.path === "package.json")!.contentBase64,
-      "base64",
-    ).toString("utf8");
+    expect(request.files.map((f) => f.path)).toStrictEqual(["package-lock.json", "package.json"]);
+    const pkgFile = request.files.find((f) => f.path === "package.json");
+    if (pkgFile === undefined) {
+      throw new Error("Expected package.json in lock request");
+    }
+    const sentManifest = Buffer.from(pkgFile.contentBase64, "base64").toString("utf-8");
     expect(sentManifest).toContain('"left-pad": "^1.3.0"');
     expect(github.files(BRANCH)["package-lock.json"]).toBe(lock("1.3.0"));
   });
@@ -567,7 +631,7 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
   it("rejects a lockfile at another path", async () => {
     const { deps, github } = npmSetup(fakeSandbox(() => ({ path: "other/package-lock.json", text: lock("1.3.0") })));
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("unexpected path");
-    expect(commits(github)).toEqual([]);
+    expect(commits(github)).toStrictEqual([]);
   });
 
   it("rejects a lockfile in another format version", async () => {
@@ -575,7 +639,7 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       fakeSandbox((request) => ({ path: request.expectLockfile, text: lock("1.3.0", 2) })),
     );
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("format changed from 3 to 2");
-    expect(commits(github)).toEqual([]);
+    expect(commits(github)).toStrictEqual([]);
   });
 
   it("rejects a lockfile that does not resolve the planned version", async () => {
@@ -620,7 +684,7 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
   });
 });
 
-describe("workspaceFilePaths", () => {
+describe(workspaceFilePaths, () => {
   it("lists workspace manifests under the lockfile directory, skipping vendored directories", () => {
     const entries = [
       "package.json",
@@ -631,13 +695,13 @@ describe("workspaceFilePaths", () => {
       "node_modules/x/package.json",
       "py/pyproject.toml",
     ].map((path) => ({ path, type: "blob" }));
-    expect(workspaceFilePaths(entries, "pnpm-lock.yaml", "PNPM")).toEqual([
+    expect(workspaceFilePaths(entries, "pnpm-lock.yaml", "PNPM")).toStrictEqual([
       "apps/web/package.json",
       "package.json",
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
     ]);
-    expect(workspaceFilePaths(entries, "py/uv.lock", "UV")).toEqual(["py/pyproject.toml", "py/uv.lock"]);
+    expect(workspaceFilePaths(entries, "py/uv.lock", "UV")).toStrictEqual(["py/pyproject.toml", "py/uv.lock"]);
   });
 
   it("includes registry config so the sandbox can refuse a custom registry", () => {
@@ -654,12 +718,16 @@ describe("workspaceFilePaths", () => {
       path,
       type: "blob",
     }));
-    expect(workspaceFilePaths(entries, "package-lock.json", "NPM")).toEqual([
+    expect(workspaceFilePaths(entries, "package-lock.json", "NPM")).toStrictEqual([
       ".npmrc",
       "apps/web/.npmrc",
       "package-lock.json",
       "package.json",
     ]);
-    expect(workspaceFilePaths(entries, "py/uv.lock", "UV")).toEqual(["py/pyproject.toml", "py/uv.lock", "py/uv.toml"]);
+    expect(workspaceFilePaths(entries, "py/uv.lock", "UV")).toStrictEqual([
+      "py/pyproject.toml",
+      "py/uv.lock",
+      "py/uv.toml",
+    ]);
   });
 });

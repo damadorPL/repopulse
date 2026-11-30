@@ -24,17 +24,17 @@ const ICONS: Record<string, { icon: ComponentType<SVGProps<SVGSVGElement>>; clas
 
 const FALLBACK = { icon: BellIcon, className: "bg-muted text-muted-foreground" };
 
-export function ChannelGlyph({ channel, className }: { channel: string; className?: string }) {
+export const ChannelGlyph = ({ channel, className }: { channel: string; className?: string }) => {
   const { icon: Icon } = ICONS[channel] ?? FALLBACK;
   return <Icon aria-hidden className={cn("size-4", className)} />;
-}
+};
 
 /** Rounded tile with the channel glyph, used in the rule list. */
-export function ChannelIcon({ channel, className }: { channel: string; className?: string }) {
+export const ChannelIcon = ({ channel, className }: { channel: string; className?: string }) => {
   const { className: tint } = ICONS[channel] ?? FALLBACK;
   return (
     <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-md", tint, className)}>
       <ChannelGlyph channel={channel} />
     </span>
   );
-}
+};

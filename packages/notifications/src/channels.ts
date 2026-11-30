@@ -69,30 +69,41 @@ export const CHANNEL_INFO: Record<DeliverableChannel, ChannelInfo> = {
   },
 };
 
-export function isDeliverableChannel(channel: string): channel is DeliverableChannel {
-  return (DELIVERABLE_CHANNELS as readonly string[]).includes(channel);
-}
+export const isDeliverableChannel = (channel: string): channel is DeliverableChannel =>
+  (DELIVERABLE_CHANNELS as readonly string[]).includes(channel);
 
-export function channelLabel(channel: string): string {
-  if (isDeliverableChannel(channel)) return CHANNEL_INFO[channel].label;
-  if (channel === "IN_APP") return "In-app";
-  if (channel === "EMAIL_DIGEST") return "Email digest";
+export const channelLabel = (channel: string): string => {
+  if (isDeliverableChannel(channel)) {
+    return CHANNEL_INFO[channel].label;
+  }
+  if (channel === "IN_APP") {
+    return "In-app";
+  }
+  if (channel === "EMAIL_DIGEST") {
+    return "Email digest";
+  }
   return channel;
-}
+};
 
 /** Keeps a few characters of a secret path segment so rules stay distinguishable. */
-function maskSegment(segment: string): string {
-  if (segment.length <= 4) return "••••";
+const maskSegment = (segment: string): string => {
+  if (segment.length <= 4) {
+    return "••••";
+  }
   return `${segment.slice(0, Math.min(4, Math.floor(segment.length / 3)))}••••`;
-}
+};
 
 /**
  * A display form of a destination that hides secrets: webhook URLs carry tokens in the last
  * path segment (Discord, Slack, ntfy topics) or in the query (Gotify), and may embed credentials.
  */
-export function maskDestination(channel: string, destination: string | null): string {
-  if (!destination) return channel === "EMAIL_INSTANT" ? "Your account email" : "—";
-  if (channel === "EMAIL_INSTANT" || channel === "EMAIL_DIGEST") return destination;
+export const maskDestination = (channel: string, destination: string | null): string => {
+  if (destination === null || destination === "") {
+    return channel === "EMAIL_INSTANT" ? "Your account email" : "—";
+  }
+  if (channel === "EMAIL_INSTANT" || channel === "EMAIL_DIGEST") {
+    return destination;
+  }
   let url: URL;
   try {
     url = new URL(destination);
@@ -103,8 +114,10 @@ export function maskDestination(channel: string, destination: string | null): st
   // A secret in the query (Gotify's ?token=) leaves the path readable; otherwise the last segment is the secret.
   if (!url.search) {
     const last = segments.pop();
-    if (last !== undefined) segments.push(maskSegment(decodeURIComponent(last)));
+    if (last !== undefined) {
+      segments.push(maskSegment(decodeURIComponent(last)));
+    }
   }
   const path = segments.join("/");
   return `${url.host}${path ? `/${path}` : ""}${url.search ? "?••••" : ""}`;
-}
+};

@@ -1,16 +1,17 @@
 import type { DependencyEcosystem } from "../types.js";
-import { fetchNpmPackage, type NpmFetchOptions } from "./npm.js";
-import { fetchPypiPackage, type PypiFetchOptions } from "./pypi.js";
+import { fetchNpmPackage } from "./npm.js";
+import type { NpmFetchOptions } from "./npm.js";
+import { fetchPypiPackage } from "./pypi.js";
+import type { PypiFetchOptions } from "./pypi.js";
 import type { RegistryLookup } from "./types.js";
 
 /** Looks a dependency up on its ecosystem's public registry. */
-export function fetchRegistryPackage(
+export const fetchRegistryPackage = async (
   ecosystem: DependencyEcosystem,
   name: string,
   options: NpmFetchOptions & PypiFetchOptions,
-): Promise<RegistryLookup> {
-  return ecosystem === "NPM" ? fetchNpmPackage(name, options) : fetchPypiPackage(name, options);
-}
+): Promise<RegistryLookup> =>
+  ecosystem === "NPM" ? await fetchNpmPackage(name, options) : await fetchPypiPackage(name, options);
 
 export * from "./cache.js";
 export * from "./github-url.js";

@@ -2,7 +2,8 @@
 
 import { CheckIcon, CopyIcon, LinkIcon, LoaderCircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type SubmitEvent } from "react";
+import { useState, useTransition } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -12,11 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { INVITE_EXPIRY_DAYS, INVITE_NOTE_MAX_LENGTH } from "@/lib/invites";
 import { createInviteAction } from "@/server/actions/access";
 
-function expiryLabel(days: number): string {
-  return days === 1 ? "1 day" : `${days} days`;
-}
+const expiryLabel = (days: number): string => (days === 1 ? "1 day" : `${days} days`);
 
-export function CreateInviteForm() {
+export const CreateInviteForm = () => {
   const router = useRouter();
   const [note, setNote] = useState("");
   const [expiresInDays, setExpiresInDays] = useState<string>("7");
@@ -25,13 +24,15 @@ export function CreateInviteForm() {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     startTransition(async () => {
       const result = await createInviteAction({ note, expiresInDays: Number(expiresInDays) });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         setError(result.error.message);
         toast.error(result.error.message);
         return;
@@ -41,10 +42,12 @@ export function CreateInviteForm() {
       setNote("");
       toast.success("Invite link created");
     });
-  }
+  };
 
-  async function copy() {
-    if (!link) return;
+  const copy = async () => {
+    if (link === null || link === "") {
+      return;
+    }
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
@@ -52,7 +55,7 @@ export function CreateInviteForm() {
     } catch {
       toast.error("Couldn't copy. Select the link and copy it manually.");
     }
-  }
+  };
 
   return (
     <form
@@ -75,7 +78,9 @@ export function CreateInviteForm() {
           <Input
             id="invite-note"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              setNote(e.target.value);
+            }}
             placeholder="Who is this for?"
             maxLength={INVITE_NOTE_MAX_LENGTH}
             autoComplete="off"
@@ -98,7 +103,7 @@ export function CreateInviteForm() {
         </div>
       </div>
 
-      {error ? (
+      {error !== null && error !== "" ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
@@ -111,7 +116,7 @@ export function CreateInviteForm() {
         </Button>
       </div>
 
-      {link ? (
+      {link !== null && link !== "" ? (
         <div className="grid gap-2 rounded-md border border-dashed bg-muted/30 p-3">
           <Label htmlFor="invite-link">New invite link</Label>
           <div className="flex gap-2">
@@ -119,11 +124,21 @@ export function CreateInviteForm() {
               id="invite-link"
               value={link}
               readOnly
-              onFocus={(e) => e.currentTarget.select()}
+              onFocus={(e) => {
+                e.currentTarget.select();
+              }}
               className="font-mono text-[13px]"
               spellCheck={false}
             />
-            <Button type="button" variant="outline" onClick={() => void copy()}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                copy().catch(() => {
+                  // copy() already surfaces clipboard failures via toast.
+                });
+              }}
+            >
               {copied ? <CheckIcon /> : <CopyIcon />}
               {copied ? "Copied" : "Copy"}
             </Button>
@@ -135,4 +150,4 @@ export function CreateInviteForm() {
       ) : null}
     </form>
   );
-}
+};

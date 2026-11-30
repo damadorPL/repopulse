@@ -4,7 +4,8 @@ import { format } from "date-fns";
 import { BellOffIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useOptimistic, useState, useTransition, type ReactNode, type SubmitEvent } from "react";
+import { useId, useOptimistic, useState, useTransition } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { LocalDateTime } from "@/components/feed/relative-time";
@@ -20,17 +21,17 @@ import {
   NOTIFICATION_LEVEL_OPTIONS,
   SNOOZE_PRESETS,
   snoozeUntil,
-  type NotificationLevelValue,
-  type SubscriptionSettingsInput,
 } from "@/lib/subscription-settings";
+import type { NotificationLevelValue, SubscriptionSettingsInput } from "@/lib/subscription-settings";
 import { cn } from "@/lib/utils";
-import { formatVersionStatus, type VersionStatus } from "@/lib/version-compare";
+import { formatVersionStatus } from "@/lib/version-compare";
+import type { VersionStatus } from "@/lib/version-compare";
 import { updateSubscriptionSettingsAction } from "@/server/actions/repositories";
 
 type Patch = Omit<SubscriptionSettingsInput, "subscriptionId">;
 type FieldErrorState = { field: string; message: string } | null;
 
-function Row({
+const Row = ({
   anchorId,
   label,
   htmlFor,
@@ -42,36 +43,41 @@ function Row({
   htmlFor?: string;
   hint?: string;
   children: ReactNode;
-}) {
-  return (
-    <div
-      id={anchorId}
-      className={cn("grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4", anchorId && "scroll-mt-20")}
-    >
-      <div>
-        {htmlFor ? <Label htmlFor={htmlFor}>{label}</Label> : <span className="text-sm font-medium">{label}</span>}
-        {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
-      </div>
-      <div className="grid gap-1.5">{children}</div>
+}) => (
+  <div
+    id={anchorId}
+    className={cn(
+      "grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4",
+      anchorId !== undefined && anchorId !== "" && "scroll-mt-20",
+    )}
+  >
+    <div>
+      {htmlFor !== undefined && htmlFor !== "" ? (
+        <Label htmlFor={htmlFor}>{label}</Label>
+      ) : (
+        <span className="text-sm font-medium">{label}</span>
+      )}
+      {hint !== undefined && hint !== "" ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
     </div>
-  );
-}
+    <div className="grid gap-1.5">{children}</div>
+  </div>
+);
 
-function FieldError({ error, field }: { error: FieldErrorState; field: string }) {
-  if (error?.field !== field) return null;
+const FieldError = ({ error, field }: { error: FieldErrorState; field: string }) => {
+  if (error?.field !== field) {
+    return null;
+  }
   return (
     <p role="alert" className="text-sm text-destructive">
       {error.message}
     </p>
   );
-}
+};
 
 /** Local `YYYY-MM-DD` of a date, for `<input type="date">`. */
-function dateInputValue(date: Date): string {
-  return format(date, "yyyy-MM-dd");
-}
+const dateInputValue = (date: Date): string => format(date, "yyyy-MM-dd");
 
-function SnoozeControl({
+const SnoozeControl = ({
   id,
   fullName,
   snoozed,
@@ -89,20 +95,25 @@ function SnoozeControl({
   pending: boolean;
   error: FieldErrorState;
   onSave: (field: string, patch: Patch, success: string) => void;
-}) {
+}) => {
   const [snoozeDate, setSnoozeDate] = useState("");
 
-  function snoozeUntilDate() {
-    if (!snoozeDate) return;
+  const snoozeUntilDate = () => {
+    if (!snoozeDate) {
+      return;
+    }
     const [y, m, d] = snoozeDate.split("-").map(Number);
+    if (y === undefined || m === undefined || d === undefined) {
+      return;
+    }
     // Through the end of the chosen day, in the viewer's time zone.
-    const until = new Date(y!, m! - 1, d! + 1);
+    const until = new Date(y, m - 1, d + 1);
     onSave(
       "snooze",
       { snoozedUntil: until.toISOString() },
       `Notifications of ${fullName} snoozed until ${format(until, "PPp")}`,
     );
-  }
+  };
 
   return (
     <Row
@@ -110,7 +121,7 @@ function SnoozeControl({
       htmlFor={id}
       hint="Pause external notifications for a while. Nothing is sent for what happened meanwhile."
     >
-      {snoozed && snoozedUntil ? (
+      {snoozed && snoozedUntil !== null && snoozedUntil !== "" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/10 px-2 py-1 text-sm text-amber-800 dark:text-amber-300">
             <BellOffIcon className="size-3.5" aria-hidden />
@@ -120,7 +131,9 @@ function SnoozeControl({
             variant="outline"
             size="sm"
             disabled={pending}
-            onClick={() => onSave("snooze", { snoozedUntil: null }, "Snooze ended")}
+            onClick={() => {
+              onSave("snooze", { snoozedUntil: null }, "Snooze ended");
+            }}
           >
             End snooze
           </Button>
@@ -151,7 +164,9 @@ function SnoozeControl({
               type="date"
               value={snoozeDate}
               min={minDate}
-              onChange={(event) => setSnoozeDate(event.target.value)}
+              onChange={(event) => {
+                setSnoozeDate(event.target.value);
+              }}
               className="h-8 w-40"
               aria-label="Snooze until the end of"
             />
@@ -164,9 +179,9 @@ function SnoozeControl({
       <FieldError error={error} field="snooze" />
     </Row>
   );
-}
+};
 
-function NoteRow({
+const NoteRow = ({
   id,
   noteDraft,
   noteDirty,
@@ -182,38 +197,34 @@ function NoteRow({
   error: FieldErrorState;
   onChange: (value: string) => void;
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
-}) {
-  return (
-    <Row
-      label="Note"
-      htmlFor={id}
-      hint="Only you see it. Shown on the repository card and included in the list search."
-    >
-      <form onSubmit={onSubmit} className="grid gap-2">
-        <textarea
-          id={id}
-          value={noteDraft}
-          onChange={(event) => onChange(event.target.value)}
-          maxLength={NOTE_MAX_LENGTH}
-          rows={3}
-          placeholder="Why you track it, what blocks an upgrade…"
-          className="min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
-        />
-        <div className="flex items-center gap-2">
-          <Button type="submit" size="sm" disabled={pending || !noteDirty}>
-            Save note
-          </Button>
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-            {noteDraft.length.toLocaleString("en")} / {NOTE_MAX_LENGTH.toLocaleString("en")}
-          </span>
-        </div>
-        <FieldError error={error} field="note" />
-      </form>
-    </Row>
-  );
-}
+}) => (
+  <Row label="Note" htmlFor={id} hint="Only you see it. Shown on the repository card and included in the list search.">
+    <form onSubmit={onSubmit} className="grid gap-2">
+      <textarea
+        id={id}
+        value={noteDraft}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        maxLength={NOTE_MAX_LENGTH}
+        rows={3}
+        placeholder="Why you track it, what blocks an upgrade…"
+        className="min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+      />
+      <div className="flex items-center gap-2">
+        <Button type="submit" size="sm" disabled={pending || !noteDirty}>
+          Save note
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+          {noteDraft.length.toLocaleString("en")} / {NOTE_MAX_LENGTH.toLocaleString("en")}
+        </span>
+      </div>
+      <FieldError error={error} field="note" />
+    </form>
+  </Row>
+);
 
-function MyVersionRow({
+const MyVersionRow = ({
   id,
   versionDraft,
   versionDirty,
@@ -235,50 +246,50 @@ function MyVersionRow({
   onChange: (value: string) => void;
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
   onClear: () => void;
-}) {
-  return (
-    <Row
-      anchorId="my-version"
-      label="My version"
-      htmlFor={id}
-      hint="The version you currently run. Marked as “Your version” in the feed, with newer releases labeled “Newer than yours” and your status shown on Tracked Repositories (filter by “My version”)."
-    >
-      <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
-        <Input
-          id={id}
-          value={versionDraft}
-          onChange={(event) => onChange(event.target.value)}
-          maxLength={CURRENT_VERSION_MAX_LENGTH}
-          placeholder="v2.4.1"
-          autoComplete="off"
-          spellCheck={false}
-          className="h-8 w-48 font-mono"
-        />
-        <Button type="submit" size="sm" disabled={pending || !versionDirty}>
-          Save
+}) => (
+  <Row
+    anchorId="my-version"
+    label="My version"
+    htmlFor={id}
+    hint="The version you currently run. Marked as “Your version” in the feed, with newer releases labeled “Newer than yours” and your status shown on Tracked Repositories (filter by “My version”)."
+  >
+    <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
+      <Input
+        id={id}
+        value={versionDraft}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        maxLength={CURRENT_VERSION_MAX_LENGTH}
+        placeholder="v2.4.1"
+        autoComplete="off"
+        spellCheck={false}
+        className="h-8 w-48 font-mono"
+      />
+      <Button type="submit" size="sm" disabled={pending || !versionDirty}>
+        Save
+      </Button>
+      {currentVersion !== null && currentVersion !== "" ? (
+        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onClear}>
+          Remove
         </Button>
-        {currentVersion ? (
-          <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onClear}>
-            Remove
-          </Button>
-        ) : null}
-        {currentVersion ? (
-          <span className="text-sm text-muted-foreground">
-            {versionStatus ? formatVersionStatus(versionStatus) : "No stored release matches this version."}
-          </span>
-        ) : null}
-      </form>
-      <FieldError error={error} field="version" />
-    </Row>
-  );
-}
+      ) : null}
+      {currentVersion !== null && currentVersion !== "" ? (
+        <span className="text-sm text-muted-foreground">
+          {versionStatus ? formatVersionStatus(versionStatus) : "No stored release matches this version."}
+        </span>
+      ) : null}
+    </form>
+    <FieldError error={error} field="version" />
+  </Row>
+);
 
 /**
  * The "Notifications & feed" section of the repository settings page: notification
  * level, snooze, personal note and "my version". Each field saves on its own through
  * `updateSubscriptionSettingsAction`.
  */
-export function SubscriptionSettingsForm({
+export const SubscriptionSettingsForm = ({
   subscriptionId,
   fullName,
   tracksReleases,
@@ -297,7 +308,7 @@ export function SubscriptionSettingsForm({
   note: string | null;
   currentVersion: string | null;
   versionStatus: VersionStatus | null;
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [level, setLevel] = useOptimistic(notificationLevel);
@@ -319,27 +330,29 @@ export function SubscriptionSettingsForm({
   // Today in the viewer's time zone; derived on the client so SSR and hydration match.
   const minDate = clientNow ? dateInputValue(clientNow) : undefined;
 
-  function save(field: string, patch: Patch, success: string, optimistic?: () => void) {
+  const save = (field: string, patch: Patch, success: string, optimistic?: () => void) => {
     setError(null);
     startTransition(async () => {
       optimistic?.();
       const result = await updateSubscriptionSettingsAction({ subscriptionId, ...patch });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         setError({ field, message: result.error.message });
         toast.error(result.error.message);
         return;
       }
       toast.success(success);
     });
-  }
+  };
 
-  function submitNote(event: SubmitEvent<HTMLFormElement>) {
+  const submitNote = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     save("note", { note: noteDraft.trim() ? noteDraft : null }, noteDraft.trim() ? "Note saved" : "Note removed");
-  }
+  };
 
-  function submitVersion(event: SubmitEvent<HTMLFormElement>) {
+  const submitVersion = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = versionDraft.trim();
     save(
@@ -347,11 +360,11 @@ export function SubscriptionSettingsForm({
       { currentVersion: value || null },
       value ? `Your version of ${fullName} is ${value}` : `Removed your version of ${fullName}`,
     );
-  }
+  };
 
-  function clearVersion() {
+  const clearVersion = () => {
     save("version", { currentVersion: null }, `Removed your version of ${fullName}`);
-  }
+  };
 
   const levelOption = NOTIFICATION_LEVEL_OPTIONS.find((option) => option.value === level);
 
@@ -365,12 +378,16 @@ export function SubscriptionSettingsForm({
         <Select
           value={level}
           onValueChange={(value) => {
-            if (!isNotificationLevel(value) || value === level) return;
+            if (!isNotificationLevel(value) || value === level) {
+              return;
+            }
             const option = NOTIFICATION_LEVEL_OPTIONS.find((o) => o.value === value);
-            if (!option) return;
-            save("level", { notificationLevel: value }, `${fullName}: ${option.label.toLowerCase()}`, () =>
-              setLevel(value),
-            );
+            if (!option) {
+              return;
+            }
+            save("level", { notificationLevel: value }, `${fullName}: ${option.label.toLowerCase()}`, () => {
+              setLevel(value);
+            });
           }}
           disabled={pending}
         >
@@ -431,4 +448,4 @@ export function SubscriptionSettingsForm({
       ) : null}
     </div>
   );
-}
+};

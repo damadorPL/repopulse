@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
 const repoRoot = process.cwd();
-const gitDir = resolve(repoRoot, ".git");
-const hooksDir = resolve(repoRoot, ".githooks");
-const commitTemplate = resolve(repoRoot, ".gitmessage");
+const gitDir = path.resolve(repoRoot, ".git");
+const hooksDir = path.resolve(repoRoot, ".githooks");
+const commitTemplate = path.resolve(repoRoot, ".gitmessage");
 
 if (!existsSync(gitDir) || !existsSync(hooksDir)) {
   process.exit(0);

@@ -1,7 +1,8 @@
 "use client";
 
 import { RefreshCwIcon } from "lucide-react";
-import { useTransition, type ComponentProps } from "react";
+import { useTransition } from "react";
+import type { ComponentProps } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -10,15 +11,15 @@ import { syncToastId } from "@/lib/toast-ids";
 import { cn } from "@/lib/utils";
 import { triggerManualRepoSyncAction } from "@/server/actions/sync";
 
-export function SyncRepoButton({
+export const SyncRepoButton = ({
   repositoryId,
   label = "Sync now",
   iconOnly = false,
   ...props
-}: { repositoryId: string; label?: string; iconOnly?: boolean } & Omit<ComponentProps<typeof Button>, "onClick">) {
+}: { repositoryId: string; label?: string; iconOnly?: boolean } & Omit<ComponentProps<typeof Button>, "onClick">) => {
   const [pending, startTransition] = useTransition();
 
-  function sync() {
+  const sync = () => {
     startTransition(async () => {
       const result = await triggerManualRepoSyncAction({ repositoryId });
       if (!result.ok) {
@@ -36,7 +37,9 @@ export function SyncRepoButton({
       // Loading toasts never expire on their own, so cap it in case no worker picks the job up.
       toast.loading(`Syncing ${data.fullName}…`, { id: syncToastId(repositoryId), duration: 60_000 });
     });
-  }
+  };
+
+  const buttonText = pending ? "Syncing…" : label;
 
   return (
     <Button
@@ -49,7 +52,7 @@ export function SyncRepoButton({
       {...props}
     >
       <RefreshCwIcon className={cn(pending && "motion-safe:animate-spin")} />
-      {iconOnly ? null : pending ? "Syncing…" : label}
+      {iconOnly ? null : buttonText}
     </Button>
   );
-}
+};

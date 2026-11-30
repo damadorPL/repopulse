@@ -1,7 +1,8 @@
 "use client";
 
 import { LoaderCircleIcon } from "lucide-react";
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useReaderList } from "@/components/reader/reader-context";
@@ -17,7 +18,7 @@ import { ReleaseCard } from "./release-card";
  * re-renders with the same filters (e.g. after marking a release read) refresh page one
  * in place and keep the appended pages.
  */
-export function ReleaseFeedList({
+export const ReleaseFeedList = ({
   initialPage,
   query,
   emptyState,
@@ -26,7 +27,7 @@ export function ReleaseFeedList({
   /** Filter query string, forwarded to `loadMoreReleasesAction`. */
   query: string;
   emptyState: ReactNode;
-}) {
+}): ReactNode => {
   const { selectedId, openRelease, isRead, readEpoch } = useReaderList();
   // Appended pages; discarded after a bulk read change (their read flags would be stale).
   const [extra, setExtra] = useState<{ epoch: number; items: FeedItem[]; cursor: string | null | undefined }>({
@@ -43,10 +44,18 @@ export function ReleaseFeedList({
   const nextCursor = extraCursor === undefined ? initialPage.nextCursor : extraCursor;
 
   const seen = new Set<string>();
-  const items = [...initialPage.items, ...extraItems].filter((item) => !seen.has(item.id) && seen.add(item.id));
+  const items = [...initialPage.items, ...extraItems].filter((item) => {
+    if (seen.has(item.id)) {
+      return false;
+    }
+    seen.add(item.id);
+    return true;
+  });
 
-  function loadMore() {
-    if (!nextCursor) return;
+  const loadMore = () => {
+    if (nextCursor === null || nextCursor === "") {
+      return;
+    }
     startLoading(async () => {
       const result = await loadMoreReleasesAction({ query, cursor: nextCursor });
       if (!result.ok) {
@@ -59,9 +68,29 @@ export function ReleaseFeedList({
         cursor: result.data.nextCursor,
       }));
     });
+  };
+
+  if (items.length === 0) {
+    return emptyState;
   }
 
-  if (items.length === 0) return emptyState;
+  let footer: ReactNode = null;
+  if (nextCursor !== null && nextCursor !== "") {
+    footer = (
+      <div className="flex justify-center pt-2">
+        <Button variant="outline" onClick={loadMore} disabled={loading}>
+          {loading ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
+          {loading ? "Loading…" : "Load more"}
+        </Button>
+      </div>
+    );
+  } else if (items.length > 10) {
+    footer = (
+      <p className="pt-2 text-center text-xs text-muted-foreground">
+        You&apos;re all caught up — that&apos;s every release.
+      </p>
+    );
+  }
 
   return (
     <div className="space-y-2">
@@ -72,18 +101,7 @@ export function ReleaseFeedList({
           </li>
         ))}
       </ul>
-      {nextCursor ? (
-        <div className="flex justify-center pt-2">
-          <Button variant="outline" onClick={loadMore} disabled={loading}>
-            {loading ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
-            {loading ? "Loading…" : "Load more"}
-          </Button>
-        </div>
-      ) : items.length > 10 ? (
-        <p className="pt-2 text-center text-xs text-muted-foreground">
-          You&apos;re all caught up — that&apos;s every release.
-        </p>
-      ) : null}
+      {footer}
     </div>
   );
-}
+};

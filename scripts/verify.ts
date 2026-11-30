@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export type VerifyStepId =
@@ -9,7 +9,6 @@ export type VerifyStepId =
   | "format-fix"
   | "typecheck"
   | "lint"
-  | "css"
   | "format"
   | "test"
   | "docs"
@@ -51,7 +50,6 @@ export const DEFAULT_VERIFY_STEPS: readonly VerifyStep[] = [
   },
   { id: "typecheck", label: "typecheck", pnpmArgs: ["typecheck"] },
   { id: "lint", label: "lint", pnpmArgs: ["lint"] },
-  { id: "css", label: "lint:css", pnpmArgs: ["run", "lint:css"] },
   { id: "format", label: "format:check", pnpmArgs: ["format:check"] },
   { id: "test", label: "test", pnpmArgs: ["test"] },
   { id: "docs", label: "docs:check", pnpmArgs: ["run", "docs:check"] },
@@ -60,7 +58,7 @@ export const DEFAULT_VERIFY_STEPS: readonly VerifyStep[] = [
 
 const SELECTABLE_STEP_IDS = new Set<VerifyStepId>(DEFAULT_VERIFY_STEPS.map((step) => step.id));
 
-export function parseVerifyArgs(argv: readonly string[]): VerifyCliOptions {
+export const parseVerifyArgs = (argv: readonly string[]): VerifyCliOptions => {
   let fix = false;
   let skipBuild = false;
   let failFast = false;
@@ -68,7 +66,10 @@ export function parseVerifyArgs(argv: readonly string[]): VerifyCliOptions {
   let only: VerifyStepId[] | null = null;
 
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]!;
+    const arg = argv[i];
+    if (arg === undefined) {
+      continue;
+    }
     if (arg === "--fix") {
       fix = true;
     } else if (arg === "--skip-build") {
@@ -78,7 +79,13 @@ export function parseVerifyArgs(argv: readonly string[]): VerifyCliOptions {
     } else if (arg === "--help" || arg === "-h") {
       help = true;
     } else if (arg === "--only" || arg.startsWith("--only=")) {
-      const rawValue = arg === "--only" ? (argv[++i] ?? "") : arg.slice("--only=".length);
+      let rawValue: string;
+      if (arg === "--only") {
+        i += 1;
+        rawValue = argv[i] ?? "";
+      } else {
+        rawValue = arg.slice("--only=".length);
+      }
       const parsed = rawValue
         .split(",")
         .map((s) => s.trim())
@@ -101,9 +108,9 @@ export function parseVerifyArgs(argv: readonly string[]): VerifyCliOptions {
   }
 
   return { fix, skipBuild, failFast, only, help };
-}
+};
 
-export function buildVerifyPlan(options: VerifyCliOptions): VerifyStep[] {
+export const buildVerifyPlan = (options: VerifyCliOptions): VerifyStep[] => {
   let steps: VerifyStep[] = [...DEFAULT_VERIFY_STEPS];
 
   if (options.only) {
@@ -120,11 +127,11 @@ export function buildVerifyPlan(options: VerifyCliOptions): VerifyStep[] {
   }
 
   return steps;
-}
+};
 
-function runPnpmCommand(pnpmArgs: readonly string[], cwd: string): number {
+const runPnpmCommand = (pnpmArgs: readonly string[], cwd: string): number => {
   const npmExecPath = process.env.npm_execpath;
-  if (npmExecPath && /\.(?:cjs|mjs|js)$/i.test(npmExecPath)) {
+  if (npmExecPath !== undefined && npmExecPath.length > 0 && /\.(?:cjs|mjs|js)$/iu.test(npmExecPath)) {
     const res = spawnSync(process.execPath, [npmExecPath, ...pnpmArgs], {
       cwd,
       stdio: "inherit",
@@ -145,15 +152,21 @@ function runPnpmCommand(pnpmArgs: readonly string[], cwd: string): number {
     stdio: "inherit",
   });
   return res.status ?? 1;
-}
+};
 
-export function formatVerifySummary(results: readonly VerifyStepResult[]): string {
+const STATUS_ICON: Record<VerifyStepResult["status"], string> = {
+  PASS: "[PASS]",
+  SKIP: "[SKIP]",
+  FAIL: "[FAIL]",
+};
+
+export const formatVerifySummary = (results: readonly VerifyStepResult[]): string => {
   const lines: string[] = ["", "=== Verification Summary ==="];
   const nameWidth = Math.max(16, ...results.map((r) => r.label.length + 2));
 
   for (const r of results) {
     const secs = `${(r.durationMs / 1000).toFixed(2)}s`;
-    const icon = r.status === "PASS" ? "[PASS]" : r.status === "SKIP" ? "[SKIP]" : "[FAIL]";
+    const icon = STATUS_ICON[r.status];
     lines.push(`${icon} ${r.label.padEnd(nameWidth)} ${secs.padStart(8)}`);
   }
 
@@ -164,9 +177,9 @@ export function formatVerifySummary(results: readonly VerifyStepResult[]): strin
     `Total: ${results.length - skipped.length} ran, ${failed.length} failed, ${skipped.length} skipped (${(totalMs / 1000).toFixed(2)}s)`,
   );
   return lines.join("\n");
-}
+};
 
-export function runVerify(
+export const runVerify = (
   options: VerifyCliOptions,
   deps: {
     cwd?: string;
@@ -174,10 +187,14 @@ export function runVerify(
     log?: (msg: string) => void;
     now?: () => number;
   } = {},
-): { exitCode: number; results: VerifyStepResult[] } {
+): { exitCode: number; results: VerifyStepResult[] } => {
   const cwd = deps.cwd ?? process.cwd();
   const runner = deps.runner ?? runPnpmCommand;
-  const log = deps.log ?? ((msg: string) => console.log(msg));
+  const log =
+    deps.log ??
+    ((msg: string) => {
+      console.log(msg);
+    });
   const now = deps.now ?? (() => Date.now());
 
   const plan = buildVerifyPlan(options);
@@ -210,7 +227,7 @@ export function runVerify(
       exitCode,
     });
 
-    if (!passed && (options.failFast || step.required)) {
+    if (!passed && (options.failFast || step.required === true)) {
       aborted = true;
     }
   }
@@ -218,9 +235,9 @@ export function runVerify(
   log(formatVerifySummary(results));
   const hasFailure = results.some((r) => r.status === "FAIL");
   return { exitCode: hasFailure ? 1 : 0, results };
-}
+};
 
-function printHelp(): void {
+const printHelp = (): void => {
   console.log(`Usage: node scripts/verify.ts [options]
 
 Options:
@@ -230,14 +247,16 @@ Options:
   --only <steps>       Comma-separated step IDs: ${[...SELECTABLE_STEP_IDS].join(", ")}
   -h, --help           Show this help message
 `);
-}
+};
 
-function isDirectExecution(metaUrl: string): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  const entryUrl = pathToFileURL(resolve(entry)).href;
+const isDirectExecution = (metaUrl: string): boolean => {
+  const [, entry] = process.argv;
+  if (entry === undefined || entry.length === 0) {
+    return false;
+  }
+  const entryUrl = pathToFileURL(path.resolve(entry)).href;
   return process.platform === "win32" ? entryUrl.toLowerCase() === metaUrl.toLowerCase() : entryUrl === metaUrl;
-}
+};
 
 if (isDirectExecution(import.meta.url)) {
   try {
@@ -248,8 +267,8 @@ if (isDirectExecution(import.meta.url)) {
     }
     const { exitCode } = runVerify(options);
     process.exit(exitCode);
-  } catch (err) {
-    console.error(`[verify] ${err instanceof Error ? err.message : String(err)}`);
+  } catch (error) {
+    console.error(`[verify] ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
 }

@@ -14,17 +14,15 @@ import {
 import { CHANNEL_INFO, DELIVERABLE_CHANNELS } from "@repopulse/notifications/channels";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
-import { normalizeEvents, validateEventsForScope, type NotificationEventValue } from "@/lib/notification-events";
+import { normalizeEvents, validateEventsForScope } from "@/lib/notification-events";
+import type { NotificationEventValue } from "@/lib/notification-events";
 import { notificationEventsSchema } from "@/lib/notification-events-schema";
-import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import { createCooldown } from "@/server/cooldown";
 import { normalizeDestination } from "@/server/notification-destination";
-import {
-  MAX_NOTIFICATION_RULES,
-  notificationRuleSelect,
-  toNotificationRuleView,
-  type NotificationRuleView,
-} from "@/server/queries/notifications";
+import { MAX_NOTIFICATION_RULES, notificationRuleSelect, toNotificationRuleView } from "@/server/queries/notifications";
+import type { NotificationRuleView } from "@/server/queries/notifications";
 import { getSmtpConfig, isSmtpConfigured } from "@/server/smtp-settings";
 
 const SETTINGS_PATH = "/settings/notifications";
@@ -56,33 +54,41 @@ const ruleInput = z.object({ ruleId: id });
 
 const ruleTestCooldown = createCooldown(TEST_COOLDOWN_MS);
 
-export async function createNotificationRuleAction(input: {
+export const createNotificationRuleAction = async (input: {
   tagId: string | null;
   channel: string;
   destinationUrl: string;
   onlyMajorReleases: boolean;
   events: NotificationEventValue[];
-}): Promise<ActionResult<NotificationRuleView>> {
+}): Promise<ActionResult<NotificationRuleView>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = createInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { tagId, channel, onlyMajorReleases, events } = parsed.data;
     const scopeError = validateEventsForScope(events, tagId !== null);
-    if (scopeError) return fail("INVALID_INPUT", scopeError);
+    if (scopeError !== null) {
+      return fail("INVALID_INPUT", scopeError);
+    }
 
     const count = await prisma.notificationRule.count({ where: { userId: user.id } });
     if (count >= MAX_NOTIFICATION_RULES) {
       return fail("CONFLICT", `You can have at most ${MAX_NOTIFICATION_RULES} notification rules. Delete one first.`);
     }
-    if (tagId) {
+    if (tagId !== null) {
       const tag = await prisma.tag.findFirst({ where: { id: tagId, userId: user.id }, select: { id: true } });
-      if (!tag) return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+      if (!tag) {
+        return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+      }
     }
 
     const smtpConfigured = channel === "EMAIL_INSTANT" ? await isSmtpConfigured() : false;
     const destination = await normalizeDestination(channel, parsed.data.destinationUrl, { smtpConfigured });
-    if (!destination.ok) return destination;
+    if (!destination.ok) {
+      return destination;
+    }
 
     const rule = await prisma.notificationRule.create({
       data: {
@@ -101,61 +107,73 @@ export async function createNotificationRuleAction(input: {
   } catch (error) {
     return toActionError(error, "createNotificationRuleAction");
   }
-}
+};
 
-export async function toggleNotificationRuleAction(input: {
+export const toggleNotificationRuleAction = async (input: {
   ruleId: string;
   enabled: boolean;
-}): Promise<ActionResult<{ ruleId: string; enabled: boolean }>> {
+}): Promise<ActionResult<{ ruleId: string; enabled: boolean }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = toggleInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { ruleId, enabled } = parsed.data;
 
     const { count } = await prisma.notificationRule.updateMany({
       where: { id: ruleId, userId: user.id },
       data: { enabled },
     });
-    if (count === 0) return fail("NOT_FOUND", "Notification rule not found.");
+    if (count === 0) {
+      return fail("NOT_FOUND", "Notification rule not found.");
+    }
     revalidatePath(SETTINGS_PATH);
     return ok({ ruleId, enabled });
   } catch (error) {
     return toActionError(error, "toggleNotificationRuleAction");
   }
-}
+};
 
 /**
  * Updates a notification rule's tag scope, destination, major-release filter, and/or events.
  * Jobs already queued re-check the rule's fields before sending.
  */
-export async function updateNotificationRuleAction(input: {
+export const updateNotificationRuleAction = async (input: {
   ruleId: string;
   tagId?: string | null;
   destinationUrl?: string;
   onlyMajorReleases?: boolean;
   events?: NotificationEventValue[];
-}): Promise<ActionResult<NotificationRuleView>> {
+}): Promise<ActionResult<NotificationRuleView>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = updateInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { ruleId, tagId, destinationUrl, onlyMajorReleases, events } = parsed.data;
 
     const rule = await prisma.notificationRule.findFirst({
       where: { id: ruleId, userId: user.id },
       select: { id: true, channel: true, tagId: true, events: true, onlyMajorReleases: true },
     });
-    if (!rule) return fail("NOT_FOUND", "Notification rule not found.");
+    if (!rule) {
+      return fail("NOT_FOUND", "Notification rule not found.");
+    }
 
-    const nextTagId = tagId !== undefined ? tagId : rule.tagId;
+    const nextTagId = tagId === undefined ? rule.tagId : tagId;
     const nextEvents = events ?? normalizeEvents(rule.events);
     const scopeError = validateEventsForScope(nextEvents, nextTagId !== null);
-    if (scopeError) return fail("INVALID_INPUT", scopeError);
+    if (scopeError !== null) {
+      return fail("INVALID_INPUT", scopeError);
+    }
 
     if (tagId !== undefined && tagId !== null) {
       const tag = await prisma.tag.findFirst({ where: { id: tagId, userId: user.id }, select: { id: true } });
-      if (!tag) return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+      if (!tag) {
+        return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+      }
     }
 
     let nextDestinationUrl: string | null | undefined;
@@ -165,7 +183,9 @@ export async function updateNotificationRuleAction(input: {
       }
       const smtpConfigured = rule.channel === "EMAIL_INSTANT" ? await isSmtpConfigured() : false;
       const normalized = await normalizeDestination(rule.channel, destinationUrl, { smtpConfigured });
-      if (!normalized.ok) return normalized;
+      if (!normalized.ok) {
+        return normalized;
+      }
       nextDestinationUrl = normalized.data;
     }
 
@@ -175,59 +195,77 @@ export async function updateNotificationRuleAction(input: {
       onlyMajorReleases?: boolean;
       events?: NotificationEventValue[];
     } = {};
-    if (tagId !== undefined) data.tagId = tagId;
-    if (nextDestinationUrl !== undefined) data.destinationUrl = nextDestinationUrl;
-    if (onlyMajorReleases !== undefined) data.onlyMajorReleases = onlyMajorReleases;
-    if (events !== undefined) data.events = events;
+    if (tagId !== undefined) {
+      data.tagId = tagId;
+    }
+    if (nextDestinationUrl !== undefined) {
+      data.destinationUrl = nextDestinationUrl;
+    }
+    if (onlyMajorReleases !== undefined) {
+      data.onlyMajorReleases = onlyMajorReleases;
+    }
+    if (events !== undefined) {
+      data.events = events;
+    }
 
     const { count } = await prisma.notificationRule.updateMany({
       where: { id: ruleId, userId: user.id },
       data,
     });
-    if (count === 0) return fail("NOT_FOUND", "Notification rule not found.");
+    if (count === 0) {
+      return fail("NOT_FOUND", "Notification rule not found.");
+    }
     const updated = await prisma.notificationRule.findFirst({
       where: { id: ruleId, userId: user.id },
       select: notificationRuleSelect,
     });
-    if (!updated) return fail("NOT_FOUND", "Notification rule not found.");
+    if (!updated) {
+      return fail("NOT_FOUND", "Notification rule not found.");
+    }
     revalidatePath(SETTINGS_PATH);
     return ok(toNotificationRuleView(updated));
   } catch (error) {
     return toActionError(error, "updateNotificationRuleAction");
   }
-}
+};
 
 /** Already queued jobs of a deleted rule are skipped by the worker (`RULE_GONE`). */
-export async function deleteNotificationRuleAction(input: {
+export const deleteNotificationRuleAction = async (input: {
   ruleId: string;
-}): Promise<ActionResult<{ ruleId: string }>> {
+}): Promise<ActionResult<{ ruleId: string }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = ruleInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const { count } = await prisma.notificationRule.deleteMany({ where: { id: parsed.data.ruleId, userId: user.id } });
-    if (count === 0) return fail("NOT_FOUND", "Notification rule not found.");
+    if (count === 0) {
+      return fail("NOT_FOUND", "Notification rule not found.");
+    }
     ruleTestCooldown.clear(parsed.data.ruleId);
     revalidatePath(SETTINGS_PATH);
     return ok({ ruleId: parsed.data.ruleId });
   } catch (error) {
     return toActionError(error, "deleteNotificationRuleAction");
   }
-}
+};
 
 /**
  * Delivers a synthetic `v1.0.0 - RepoPulse Test Release` through the rule's channel right away
  * (not via the queue), so the result can be shown in the UI. Works for disabled rules too, and
  * ignores the rule's filters (tag scope, major-only).
  */
-export async function sendTestNotificationAction(input: {
+export const sendTestNotificationAction = async (input: {
   ruleId: string;
-}): Promise<ActionResult<{ channel: string; destination: string }>> {
+}): Promise<ActionResult<{ channel: string; destination: string }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = ruleInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { ruleId } = parsed.data;
 
     const rule = await prisma.notificationRule.findFirst({
@@ -240,8 +278,12 @@ export async function sendTestNotificationAction(input: {
         tag: { select: { name: true, colorHex: true } },
       },
     });
-    if (!rule) return fail("NOT_FOUND", "Notification rule not found.");
-    if (!isDeliverableChannel(rule.channel)) return fail("INVALID_INPUT", "This rule's channel cannot be tested.");
+    if (!rule) {
+      return fail("NOT_FOUND", "Notification rule not found.");
+    }
+    if (!isDeliverableChannel(rule.channel)) {
+      return fail("INVALID_INPUT", "This rule's channel cannot be tested.");
+    }
 
     const now = Date.now();
     const waitSeconds = ruleTestCooldown.remainingSeconds(ruleId, now);
@@ -274,4 +316,4 @@ export async function sendTestNotificationAction(input: {
   } catch (error) {
     return toActionError(error, "sendTestNotificationAction");
   }
-}
+};

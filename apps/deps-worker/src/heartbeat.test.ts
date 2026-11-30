@@ -4,12 +4,12 @@ import { DEPS_WORKER_HEARTBEAT_INTERVAL_MS, DEPS_WORKER_HEARTBEAT_KEY } from "@r
 
 import { startHeartbeat, writeHeartbeat } from "./heartbeat.js";
 
-afterEach(() => {
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-});
-
 describe("writeHeartbeat & startHeartbeat", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   const now = () => new Date("2026-11-03T12:00:00Z");
 
   it("stores the sandbox health under the heartbeat key with a 90 s TTL", async () => {
@@ -25,7 +25,7 @@ describe("writeHeartbeat & startHeartbeat", () => {
 
   it("writes sandbox: null when the sandbox is unreachable", async () => {
     const redis = { set: vi.fn(async () => "OK" as const) };
-    await expect(writeHeartbeat(redis as never, { health: async () => null }, now)).resolves.toEqual({
+    await expect(writeHeartbeat(redis as never, { health: async () => null }, now)).resolves.toStrictEqual({
       at: "2026-11-03T12:00:00.000Z",
       sandbox: null,
     });
@@ -42,7 +42,7 @@ describe("writeHeartbeat & startHeartbeat", () => {
     };
     const stop = startHeartbeat(redis, null, { warn: warnSpy });
     await vi.advanceTimersByTimeAsync(0);
-    expect(redis.set).toHaveBeenCalledTimes(1);
+    expect(redis.set).toHaveBeenCalledOnce();
     expect(warnSpy).toHaveBeenCalledWith(
       expect.objectContaining({ err: expect.any(Error) }),
       expect.stringContaining("redis connection lost"),

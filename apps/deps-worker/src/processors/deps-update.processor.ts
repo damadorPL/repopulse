@@ -1,6 +1,8 @@
-import { UnrecoverableError, Worker, type Job, type Queue } from "bullmq";
+import { UnrecoverableError, Worker } from "bullmq";
+import type { Job, Queue } from "bullmq";
 
-import { loadDepsEnabled, type PrismaClient } from "@repopulse/db";
+import { loadDepsEnabled } from "@repopulse/db";
+import type { PrismaClient } from "@repopulse/db";
 import {
   buildCommitMessage,
   buildPrBody,
@@ -19,11 +21,8 @@ import {
   rewritePyproject,
   rewriteRequirements,
   SKIPPED_DIRECTORIES,
-  type ManifestEdit,
-  type PrUpdate,
-  type SandboxPackageManager,
-  type SkippedUpdate,
 } from "@repopulse/deps";
+import type { ManifestEdit, PrUpdate, SandboxPackageManager, SkippedUpdate, TargetSelection } from "@repopulse/deps";
 import {
   GitHubAppAuthError,
   GitHubRateLimitError,
@@ -32,47 +31,41 @@ import {
   RefUpdateConflictError,
 } from "@repopulse/github";
 import { resolveAppBaseUrl } from "@repopulse/notifications";
-import { DEPS_QUEUE_NAMES, rateLimitDelayMs, type DepsUpdateJobData, type Redis } from "@repopulse/queue";
+import { DEPS_QUEUE_NAMES, rateLimitDelayMs } from "@repopulse/queue";
+import type { DepsUpdateJobData, Redis } from "@repopulse/queue";
 
-import {
-  analyzeProject,
-  createSnapshotReader,
-  lookupRegistries,
-  planAnalysis,
-  rowKey,
-  type AnalyzedManifest,
-  type PlannedDependency,
-  type RegistryLookupFn,
-} from "../analysis.js";
+import { analyzeProject, createSnapshotReader, lookupRegistries, planAnalysis, rowKey } from "../analysis.js";
+import type { AnalyzedManifest, PlannedDependency, RegistryLookupFn } from "../analysis.js";
 import type { GitHubAccess } from "../github-access.js";
-import { defaultGitHubApi, type GitHubApi, type Octokit } from "../github-api.js";
+import { defaultGitHubApi } from "../github-api.js";
+import type { GitHubApi, Octokit } from "../github-api.js";
 import { createLogger } from "../logger.js";
 import type { BlobCache, LockfileCache, TreeCache } from "../registry-cache.js";
-import {
-  SandboxBusyError,
-  SandboxLockError,
-  SandboxUnavailableError,
-  validateLockfile,
-  type SandboxClient,
-} from "../sandbox-client.js";
-import { notifyPullRequestEvent, publish, type NotifyQueue } from "./notify-jobs.js";
+import { SandboxBusyError, SandboxLockError, SandboxUnavailableError, validateLockfile } from "../sandbox-client.js";
+import type { SandboxClient } from "../sandbox-client.js";
+import { notifyPullRequestEvent, publish } from "./notify-jobs.js";
+import type { NotifyQueue } from "./notify-jobs.js";
 import { ownerHasPermission, revokePullRequestMode } from "./repo-access.js";
 
 const log = createLogger("deps-update");
 
-function toSandboxPackageManager(pm: string | undefined): SandboxPackageManager | null {
-  if (pm === undefined) return null;
+const toSandboxPackageManager = (pm: string | undefined): SandboxPackageManager | null => {
+  if (pm === undefined) {
+    return null;
+  }
   switch (pm) {
     case "NPM":
     case "PNPM":
     case "BUN":
     case "UV":
-    case "POETRY":
+    case "POETRY": {
       return pm;
-    default:
+    }
+    default: {
       return null;
+    }
   }
-}
+};
 
 export const EMPTY_GROUP_COMMENT =
   "All updates in this group were applied or are no longer wanted. Closing this pull request.";
@@ -117,16 +110,19 @@ export type DepsUpdateOutcome =
   | { status: "OPENED" | "UPDATED" | "UNCHANGED"; number: number; headSha: string; files: string[] };
 
 /** A user-safe refusal: the job fails without retries and the PR card shows `message` (SSE `FAILED`). */
-class Refusal extends Error {}
-
-function basename(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1);
+class RefusalError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RefusalError";
+  }
 }
 
-function dirname(path: string): string {
+const basename = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+const dirname = (path: string): string => {
   const index = path.lastIndexOf("/");
   return index === -1 ? "" : path.slice(0, index);
-}
+};
 
 /**
  * Registry / index config the package manager would read. Sent so the sandbox can detect a custom registry and
@@ -142,11 +138,11 @@ const PYTHON_WORKSPACE_FILES = new Set(["pyproject.toml", ".python-version", ...
  * Workspace files the sandbox needs: manifests and registry config under the lockfile's directory (no source code),
  * plus the lockfile.
  */
-export function workspaceFilePaths(
-  entries: ReadonlyArray<{ path: string; type: string }>,
+export const workspaceFilePaths = (
+  entries: readonly { path: string; type: string }[],
   lockfilePath: string,
   packageManager: SandboxPackageManager,
-): string[] {
+): string[] => {
   const workdir = dirname(lockfilePath);
   const names = packageManager === "UV" || packageManager === "POETRY" ? PYTHON_WORKSPACE_FILES : NPM_WORKSPACE_FILES;
   const paths = entries
@@ -162,16 +158,22 @@ export function workspaceFilePaths(
           .some((segment) => SKIPPED_DIRECTORIES.has(segment)),
     );
   return [...new Set([...paths, lockfilePath])].toSorted();
-}
+};
 
-function sameTargets(stored: readonly string[], planned: readonly string[]): boolean {
-  if (stored.length !== planned.length) return false;
+const sameTargets = (stored: readonly string[], planned: readonly string[]): boolean => {
+  if (stored.length !== planned.length) {
+    return false;
+  }
   const sortedStored = stored.toSorted();
   const sortedPlanned = planned.toSorted();
   return sortedStored.every((target, index) => target === sortedPlanned[index]);
-}
+};
 
-type GroupItem = PlannedDependency & {
+type PlannedOutdatedItem = PlannedDependency & {
+  selection: TargetSelection & { targetVersion: string; newDeclared: string };
+};
+
+type GroupItem = PlannedOutdatedItem & {
   name: string;
   manifestPath: string;
   level: PlannedDependency["selection"]["level"];
@@ -183,11 +185,11 @@ type GroupItem = PlannedDependency & {
  * regenerate lockfiles in the sandbox (validated here), commit to `repopulse/deps/<groupKey>` unless someone else
  * pushed there, and open or refresh the PR.
  */
-export async function processDepsUpdate(
+export const processDepsUpdate = async (
   job: Job<DepsUpdateJobData>,
   deps: DepsUpdateDeps,
   signal?: AbortSignal,
-): Promise<DepsUpdateOutcome> {
+): Promise<DepsUpdateOutcome> => {
   const { prisma } = deps;
   const { projectId, groupKey } = job.data;
   const ctx = { queue: DEPS_QUEUE_NAMES.update, jobId: job.id, projectId, groupKey };
@@ -199,14 +201,16 @@ export async function processDepsUpdate(
     return { status: "SKIPPED", reason: "DISABLED" };
   }
   const project = await prisma.dependencyProject.findUnique({ where: { id: projectId } });
-  if (!project) return { status: "SKIPPED", reason: "PROJECT_GONE" };
+  if (!project) {
+    return { status: "SKIPPED", reason: "PROJECT_GONE" };
+  }
   const prRow = await prisma.dependencyPullRequest.findUnique({
     where: { projectId_groupKey: { projectId, groupKey } },
   });
   const label = `${project.fullName} [${groupKey}]`;
 
-  const failed = (message: string) =>
-    publish(deps.redis, project.userId, {
+  const failed = async (message: string) => {
+    await publish(deps.redis, project.userId, {
       type: "DEPS_PULL_REQUEST_UPDATED",
       projectId,
       fullName: project.fullName,
@@ -216,10 +220,13 @@ export async function processDepsUpdate(
       htmlUrl: prRow?.htmlUrl ?? null,
       message,
     });
+  };
 
   try {
-    if (!isValidGroupKey(groupKey)) throw new Refusal("Invalid pull request group.");
-    for (let attempt = 0; ; attempt++) {
+    if (!isValidGroupKey(groupKey)) {
+      throw new RefusalError("Invalid pull request group.");
+    }
+    for (let attempt = 0; ; attempt += 1) {
       try {
         return await runUpdate(job, deps, project, prRow, signal, now);
       } catch (error) {
@@ -232,7 +239,7 @@ export async function processDepsUpdate(
       }
     }
   } catch (error) {
-    if (error instanceof Refusal) {
+    if (error instanceof RefusalError) {
       log.warn({ ...ctx, err: error }, `${label}: refused: ${error.message}`);
       await failed(error.message);
       throw new UnrecoverableError(error.message);
@@ -244,6 +251,7 @@ export async function processDepsUpdate(
         { ...ctx, delayMs },
         `${label}: GitHub rate limit exceeded; pausing deps-update for ${Math.ceil(delayMs / 1000)}s`,
       );
+      // oxlint-disable-next-line unicorn/throw-new-error -- BullMQ Worker.RateLimitError() is a static factory, not a constructor.
       throw Worker.RateLimitError();
     }
     const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
@@ -260,53 +268,61 @@ export async function processDepsUpdate(
     }
     throw error;
   }
-}
+};
 
 type ProjectRow = NonNullable<Awaited<ReturnType<PrismaClient["dependencyProject"]["findUnique"]>>>;
 type PrRow = Awaited<ReturnType<PrismaClient["dependencyPullRequest"]["findUnique"]>>;
+type SnapshotResult = Awaited<ReturnType<NonNullable<DepsUpdateDeps["github"]>["fetchGitTree"]>>;
 
-async function jobLog(job: Job, line: string): Promise<void> {
+const jobLog = async (job: Job, line: string): Promise<void> => {
   try {
-    if (typeof job.log === "function") await job.log(line);
+    if (typeof job.log === "function") {
+      await job.log(line);
+    }
   } catch {
     // the job log is best effort
   }
-}
+};
 
-async function runUpdate(
-  job: Job<DepsUpdateJobData>,
-  deps: DepsUpdateDeps,
-  project: ProjectRow,
-  prRow: PrRow,
-  signal: AbortSignal | undefined,
-  now: () => Date,
-): Promise<DepsUpdateOutcome> {
+const verifyUpdateAccess = async (params: {
+  job: Job<DepsUpdateJobData>;
+  deps: DepsUpdateDeps;
+  github: NonNullable<DepsUpdateDeps["github"]>;
+  project: ProjectRow;
+  prRow: PrRow;
+  now: () => Date;
+}): Promise<{ status: "ok"; octokit: Octokit } | { status: "outcome"; outcome: DepsUpdateOutcome }> => {
+  const { job, deps, github, project, prRow, now } = params;
   const { prisma } = deps;
-  const github = deps.github ?? defaultGitHubApi;
   const { groupKey } = job.data;
-  const label = `${project.fullName} [${groupKey}]`;
 
-  // Step 1: server-side checks, on every job.
-  if (project.updateMode === "NOTIFY")
-    throw new Refusal("Pull requests are turned off for this project (notify-only mode).");
-  if (job.data.trigger === "auto" && project.updateMode !== "AUTO_PR")
-    return { status: "SKIPPED", reason: "MODE_CHANGED" };
+  if (project.updateMode === "NOTIFY") {
+    throw new RefusalError("Pull requests are turned off for this project (notify-only mode).");
+  }
+  if (job.data.trigger === "auto" && project.updateMode !== "AUTO_PR") {
+    return { status: "outcome", outcome: { status: "SKIPPED", reason: "MODE_CHANGED" } };
+  }
   const ownership = await prisma.dependencyPrOwner.findUnique({ where: { projectId: project.id } });
   if (!ownership || ownership.githubRepoId !== project.githubRepoId) {
-    throw new Refusal("Another RepoPulse user manages pull requests for this repository.");
+    throw new RefusalError("Another RepoPulse user manages pull requests for this repository.");
   }
   const app = await deps.access.app();
-  if (!app)
-    throw new Refusal("The GitHub App is not set up. Ask the administrator to configure it in Admin → GitHub App.");
+  if (!app) {
+    throw new RefusalError(
+      "The GitHub App is not set up. Ask the administrator to configure it in Admin → GitHub App.",
+    );
+  }
   const user = await prisma.user.findUnique({
     where: { id: project.userId },
     select: { id: true, githubId: true, githubLogin: true },
   });
-  if (!user) throw new Refusal("The project owner no longer exists.");
+  if (!user) {
+    throw new RefusalError("The project owner no longer exists.");
+  }
 
   const loseAccess = async (reason: string): Promise<never> => {
     await revokePullRequestMode(deps, project, prRow?.id ?? null, now());
-    throw new Refusal(`${reason} The project was switched to notify-only.`);
+    throw new RefusalError(`${reason} The project was switched to notify-only.`);
   };
 
   // Strict: only a confirmed "not installed" switches the project to notify-only. Rejected App credentials or a
@@ -320,43 +336,56 @@ async function runUpdate(
         { queue: DEPS_QUEUE_NAMES.update, jobId: job.id, projectId: project.id, groupKey, err: error },
         `${project.fullName}: GitHub App installation lookup failed: ${error.message}`,
       );
-      throw new Refusal(
+      throw new RefusalError(
         "The GitHub App could not be reached or its credentials were rejected. Try again later or ask the administrator to check Admin → GitHub App.",
       );
     }
     throw error;
   }
-  if (installationId === null) return loseAccess(`The GitHub App is not installed on ${project.fullName}.`);
+  if (installationId === null) {
+    return await loseAccess(`The GitHub App is not installed on ${project.fullName}.`);
+  }
   const token = await deps.access.installationToken(app, installationId, project.githubRepoId, "write");
   const octokit = github.createOctokit({ accessToken: token });
 
   if (!(await ownerHasPermission(prisma, github, octokit, project, user, "write"))) {
-    return loseAccess(`You no longer have write access to ${project.fullName}.`);
+    return await loseAccess(`You no longer have write access to ${project.fullName}.`);
   }
+  return { status: "ok", octokit };
+};
 
-  // Step 2: default-branch head + tree, the group recomputed from stored rows and fresh registry data.
+const loadUpdateSnapshot = async (params: {
+  deps: DepsUpdateDeps;
+  github: NonNullable<DepsUpdateDeps["github"]>;
+  octokit: Octokit;
+  project: ProjectRow;
+  signal: AbortSignal | undefined;
+}): Promise<{ snapshot: SnapshotResult; baseCommitSha: string }> => {
+  const { deps, github, octokit, project, signal } = params;
+  const sha = project.lastScannedSha;
   const cachedTree =
-    project.lastScannedSha && deps.treeCache
-      ? await deps.treeCache.get(project.githubRepoId, project.lastScannedSha)
-      : null;
-  let snapshot;
+    sha !== null && sha.length > 0 && deps.treeCache ? await deps.treeCache.get(project.githubRepoId, sha) : null;
+  let snapshot: SnapshotResult;
   try {
     snapshot = await github.fetchGitTree({
       owner: project.owner,
       name: project.name,
       repositoryId: Number(project.githubRepoId),
-      ...(cachedTree && project.lastScannedSha ? { knownCommitSha: project.lastScannedSha } : {}),
+      ...(cachedTree && sha !== null && sha.length > 0 ? { knownCommitSha: sha } : {}),
       octokit,
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
-    if (error instanceof GitHubRepositoryNotFoundError)
-      throw new Refusal(`${project.fullName} was not found on GitHub.`);
+    if (error instanceof GitHubRepositoryNotFoundError) {
+      throw new RefusalError(`${project.fullName} was not found on GitHub.`);
+    }
     throw error;
   }
-  if (!snapshot.commitSha) throw new Refusal(`${project.fullName} has no commits on its default branch.`);
+  if (snapshot.commitSha === null || snapshot.commitSha.length === 0) {
+    throw new RefusalError(`${project.fullName} has no commits on its default branch.`);
+  }
   const baseCommitSha = snapshot.commitSha;
-  if (snapshot.unchanged && cachedTree) {
+  if (snapshot.unchanged === true && cachedTree) {
     snapshot = { ...snapshot, entries: cachedTree.entries, truncated: cachedTree.truncated };
   } else if (deps.treeCache) {
     await deps.treeCache.set(BigInt(snapshot.repository.id), baseCommitSha, {
@@ -364,33 +393,41 @@ async function runUpdate(
       truncated: snapshot.truncated,
     });
   }
-  const repo = snapshot.repository;
-  const reader = createSnapshotReader(
-    snapshot.entries,
-    (refs, maxBytes) =>
-      github.readBlobs(octokit, repo.owner, repo.name, refs, { maxBytes, ...(signal ? { signal } : {}) }),
-    deps.blobCache,
-  );
-  const analysis = await analyzeProject({
-    entries: snapshot.entries,
-    manifestPaths: project.manifestPaths,
-    reader,
-    lockCache: deps.lockCache ?? null,
-  });
+  return { snapshot, baseCommitSha };
+};
 
+const isPlannedOutdatedItem = (item: PlannedDependency): item is PlannedOutdatedItem =>
+  item.selection.status === "OUTDATED" && item.selection.targetVersion !== null && item.selection.newDeclared !== null;
+
+const planGroupUpdates = async (params: {
+  deps: DepsUpdateDeps;
+  project: ProjectRow;
+  groupKey: string;
+  analysis: Awaited<ReturnType<typeof analyzeProject>>;
+  signal: AbortSignal | undefined;
+  now: () => Date;
+}) => {
+  const { deps, project, groupKey, analysis, signal, now } = params;
   const [manifestRows, updateRows] = await Promise.all([
-    prisma.dependencyManifest.findMany({ where: { projectId: project.id } }),
-    prisma.dependencyUpdate.findMany({ where: { projectId: project.id, status: { in: ["OUTDATED", "DISMISSED"] } } }),
+    deps.prisma.dependencyManifest.findMany({ where: { projectId: project.id } }),
+    deps.prisma.dependencyUpdate.findMany({
+      where: { projectId: project.id, status: { in: ["OUTDATED", "DISMISSED"] } },
+    }),
   ]);
   const pathById = new Map(manifestRows.map((m) => [m.id, m.path]));
   const outdatedKeys = new Set<string>();
   const dismissed = new Map<string, string>();
   for (const row of updateRows) {
     const path = pathById.get(row.manifestId);
-    if (!path) continue;
+    if (path === undefined || path.length === 0) {
+      continue;
+    }
     const key = rowKey(path, row.name, row.kind, row.group);
-    if (row.status === "OUTDATED") outdatedKeys.add(key);
-    else if (row.targetVersion) dismissed.set(key, row.targetVersion);
+    if (row.status === "OUTDATED") {
+      outdatedKeys.add(key);
+    } else if (row.targetVersion !== null && row.targetVersion.length > 0) {
+      dismissed.set(key, row.targetVersion);
+    }
   }
   const isCandidate = (manifest: AnalyzedManifest, d: { dependency: { name: string; kind: string; group: string } }) =>
     outdatedKeys.has(rowKey(manifest.detected.path, d.dependency.name, d.dependency.kind, d.dependency.group));
@@ -404,38 +441,43 @@ async function runUpdate(
     signal,
   );
   const planned = planAnalysis(analysis.manifests, lookups, project, dismissed, now(), isCandidate).filter(
-    (item) =>
-      item.selection.status === "OUTDATED" &&
-      item.selection.targetVersion !== null &&
-      item.selection.newDeclared !== null,
+    isPlannedOutdatedItem,
   );
-  const items: GroupItem[] = planned.map((item) =>
-    Object.assign({}, item, {
+  const items: GroupItem[] = [];
+  for (const item of planned) {
+    items.push({
+      ...item,
       name: item.dependency.name,
       manifestPath: item.manifest.detected.path,
       level: item.selection.level,
-    }),
-  );
-  const group = groupUpdates(items, project.groupMode, project.maxOpenPrs).find(
+    });
+  }
+  return groupUpdates(items, project.groupMode, project.maxOpenPrs).find(
     (candidate) => candidate.groupKey === groupKey,
   );
-  if (!group || group.updates.length === 0) return closeEmptyGroup(deps, github, octokit, project, prRow, now);
-  if (prRow?.state !== "OPEN" && !group.hasPrSlot) return { status: "SKIPPED", reason: "NO_PR_SLOT" };
+};
 
-  const groupManifests = [...new Map(group.updates.map((u) => [u.manifest.detected.path, u.manifest])).values()];
-  const capability = groupCapability(
-    groupManifests.map((m) => m.detected),
-    { lockfileRegeneration: deps.sandbox !== null },
-  );
-  if (!capability.canCreatePr) throw new Refusal(capability.reason ?? "This group cannot get an update pull request.");
+const rewriteManifestFile = (file: string, text: string, fileEdits: ManifestEdit[]): string => {
+  const name = basename(file);
+  if (name === "package.json") {
+    return rewritePackageJson(text, fileEdits, file);
+  }
+  if (name === "pyproject.toml") {
+    return rewritePyproject(text, fileEdits, file);
+  }
+  return rewriteRequirements(text, fileEdits, file);
+};
 
-  // Steps 3–4: span edits (hashed requirements get every sha256 of the target), verified by the rewriters.
+const buildManifestEdits = async (
+  reader: ReturnType<typeof createSnapshotReader>,
+  updates: readonly GroupItem[],
+): Promise<{ changed: Map<string, string>; included: GroupItem[]; skipped: SkippedUpdate[] }> => {
   const edits = new Map<string, ManifestEdit[]>();
   const skipped: SkippedUpdate[] = [];
   const included: GroupItem[] = [];
-  for (const update of group.updates) {
+  for (const update of updates) {
     const { dependency, selection } = update;
-    const newDeclared = selection.newDeclared!;
+    const { newDeclared } = selection;
     if (newDeclared === dependency.declared && !manifestNeedsLockfile(update.manifest.detected)) {
       skipped.push({
         name: dependency.name,
@@ -445,7 +487,9 @@ async function runUpdate(
       continue;
     }
     included.push(update);
-    if (newDeclared === dependency.declared) continue;
+    if (newDeclared === dependency.declared) {
+      continue;
+    }
     const list = edits.get(dependency.file) ?? [];
     list.push({
       name: dependency.name,
@@ -459,57 +503,77 @@ async function runUpdate(
     });
     edits.set(dependency.file, list);
   }
-  if (included.length === 0) return closeEmptyGroup(deps, github, octokit, project, prRow, now);
 
   const changed = new Map<string, string>();
+  if (included.length === 0) {
+    return { changed, included, skipped };
+  }
   for (const [file, fileEdits] of edits) {
     const text = await reader.read(file);
-    if (text === null) throw new Refusal(`${file} could not be read.`);
+    if (text === null) {
+      throw new RefusalError(`${file} could not be read.`);
+    }
     try {
-      const name = basename(file);
-      const next =
-        name === "package.json"
-          ? rewritePackageJson(text, fileEdits, file)
-          : name === "pyproject.toml"
-            ? rewritePyproject(text, fileEdits, file)
-            : rewriteRequirements(text, fileEdits, file);
-      if (next !== text) changed.set(file, next);
+      const next = rewriteManifestFile(file, text, fileEdits);
+      if (next !== text) {
+        changed.set(file, next);
+      }
     } catch (error) {
-      if (isManifestRewriteError(error))
-        throw new Refusal(`The manifest could not be updated safely (${error.message}).`);
+      if (isManifestRewriteError(error)) {
+        throw new RefusalError(`The manifest could not be updated safely (${error.message}).`);
+      }
       throw error;
     }
   }
+  return { changed, included, skipped };
+};
 
-  // Step 5: lockfiles, regenerated in the sandbox and validated here.
-  for (const lockfilePath of capability.lockfiles) {
+const regenerateLockfiles = async (params: {
+  job: Job<DepsUpdateJobData>;
+  deps: DepsUpdateDeps;
+  project: ProjectRow;
+  label: string;
+  entries: SnapshotResult["entries"];
+  reader: ReturnType<typeof createSnapshotReader>;
+  groupManifests: readonly AnalyzedManifest[];
+  lockfiles: readonly string[];
+  included: readonly GroupItem[];
+  changed: Map<string, string>;
+  signal: AbortSignal | undefined;
+}): Promise<void> => {
+  const { job, deps, project, label, entries, reader, groupManifests, lockfiles, included, changed, signal } = params;
+  for (const lockfilePath of lockfiles) {
     const manifests = groupManifests.filter(
       (m) => m.detected.lockfilePath === lockfilePath && manifestNeedsLockfile(m.detected),
     );
-    const packageManager = manifests[0]?.detected.packageManager;
+    const [firstManifest] = manifests;
+    const packageManager = firstManifest?.detected.packageManager;
     const sandboxManager = toSandboxPackageManager(packageManager);
-    if (!packageManager || !sandboxManager || !deps.sandbox) {
-      throw new Refusal(`${lockfilePath} cannot be regenerated.`);
+    if (!firstManifest || !packageManager || !sandboxManager || !deps.sandbox) {
+      throw new RefusalError(`${lockfilePath} cannot be regenerated.`);
     }
-    const paths = workspaceFilePaths(snapshot.entries, lockfilePath, sandboxManager);
-    if (paths.length > MAX_SANDBOX_FILES)
-      throw new Refusal("The workspace has too many manifests for lockfile regeneration.");
+    const paths = workspaceFilePaths(entries, lockfilePath, sandboxManager);
+    if (paths.length > MAX_SANDBOX_FILES) {
+      throw new RefusalError("The workspace has too many manifests for lockfile regeneration.");
+    }
     const small = await reader.readMany(
       paths.filter((p) => p !== lockfilePath),
       MAX_MANIFEST_BYTES,
     );
     const lockText = await reader.read(lockfilePath, MAX_LOCKFILE_BYTES);
-    if (lockText === null) throw new Refusal(`${lockfilePath} could not be read (larger than 20 MiB?).`);
+    if (lockText === null) {
+      throw new RefusalError(`${lockfilePath} could not be read (larger than 20 MiB?).`);
+    }
     const files = paths.flatMap((path) => {
       const content = changed.get(path) ?? (path === lockfilePath ? lockText : small.get(path));
-      return content === undefined ? [] : [{ path, contentBase64: Buffer.from(content, "utf8").toString("base64") }];
+      return content === undefined ? [] : [{ path, contentBase64: Buffer.from(content, "utf-8").toString("base64") }];
     });
     const lockUpdates = included.filter((u) => u.manifest.detected.lockfilePath === lockfilePath);
     const upgrade = [
       ...new Map(
         lockUpdates.map((u) => [
           `${u.name}@${u.selection.targetVersion}`,
-          { name: u.name, version: u.selection.targetVersion! },
+          { name: u.name, version: u.selection.targetVersion },
         ]),
       ).values(),
     ];
@@ -530,7 +594,7 @@ async function runUpdate(
       validateLockfile(result, {
         packageManager,
         expectLockfile: lockfilePath,
-        inputFormatVersion: manifests[0]!.lockfileFormatVersion,
+        inputFormatVersion: firstManifest.lockfileFormatVersion,
         importers: manifests.map((manifest) => {
           const manifestPlanned = new Map(lockUpdates.filter((u) => u.manifest === manifest).map((u) => [u.name, u]));
           return {
@@ -540,63 +604,55 @@ async function runUpdate(
               name: d.dependency.name,
               declared: manifestPlanned.get(d.dependency.name)?.selection.newDeclared ?? d.dependency.declared,
             })),
-            expected: [...manifestPlanned.values()].map((u) => ({ name: u.name, version: u.selection.targetVersion! })),
+            expected: [...manifestPlanned.values()].map((u) => ({ name: u.name, version: u.selection.targetVersion })),
           };
         }),
       });
     } catch (error) {
       if (error instanceof SandboxLockError) {
         // The tool's output goes to the job log only, never into the PR or the SSE message.
-        if (error.stderrTail) await jobLog(job, `sandbox ${error.code}: ${error.stderrTail.slice(-2048)}`);
+        if (error.stderrTail) {
+          await jobLog(job, `sandbox ${error.code}: ${error.stderrTail.slice(-2048)}`);
+        }
         log.warn(
-          { queue: DEPS_QUEUE_NAMES.update, jobId: job.id, projectId: project.id, groupKey, code: error.code },
+          {
+            queue: DEPS_QUEUE_NAMES.update,
+            jobId: job.id,
+            projectId: project.id,
+            groupKey: job.data.groupKey,
+            code: error.code,
+          },
           `${label}: sandbox ${error.code}`,
         );
-        throw new Refusal(error.message);
+        throw new RefusalError(error.message);
       }
       throw error;
     }
-    if (result.text !== lockText) changed.set(lockfilePath, result.text);
+    if (result.text !== lockText) {
+      changed.set(lockfilePath, result.text);
+    }
   }
+};
 
-  // Only files whose content differs from the default branch are committed (the bot writes only what it planned).
-  const files = [...changed]
-    .filter(([path, content]) => reader.sha(path) !== gitBlobSha(content))
-    .map(([path, content]) => ({ path, content }))
-    .toSorted((a, b) => (a.path < b.path ? -1 : 1));
-  if (files.length === 0) return closeEmptyGroup(deps, github, octokit, project, prRow, now);
-
-  const prUpdates: PrUpdate[] = included.map((u) => ({
-    ecosystem: u.ecosystem,
-    name: u.name,
-    manifestPath: u.manifestPath,
-    fromVersion: u.selection.currentVersion,
-    toVersion: u.selection.targetVersion!,
-    level: u.selection.level,
-    releasedAt: u.selection.targetReleasedAt,
-    sourceRepoUrl: u.sourceRepoUrl,
-  }));
-  // Every planned target, including no-op ones, so the scan sees the PR as current.
-  const targets = buildTargets(
-    group.updates.map((u) => ({
-      ecosystem: u.ecosystem,
-      name: u.name,
-      manifestPath: u.manifestPath,
-      fromVersion: u.selection.currentVersion,
-      toVersion: u.selection.targetVersion!,
-      level: u.selection.level,
-      releasedAt: u.selection.targetReleasedAt,
-      sourceRepoUrl: u.sourceRepoUrl,
-    })),
-  );
-  const prefix = project.commitPrefix.replace(/[\r\n]+/g, " ");
-  // Names stay verbatim (`@types/node`): commit messages and PR titles don't notify; the PR body uses code spans.
-  const message = buildCommitMessage(prefix, prUpdates);
-
-  // Step 6: the bot branch.
-  const branch = depsBranchName(groupKey);
+const ensureBotBranchCommit = async (params: {
+  deps: DepsUpdateDeps;
+  github: NonNullable<DepsUpdateDeps["github"]>;
+  octokit: Octokit;
+  project: ProjectRow;
+  prRow: PrRow;
+  repo: SnapshotResult["repository"];
+  baseCommitSha: string;
+  branch: string;
+  files: { path: string; content: string }[];
+  message: string;
+  intent: Awaited<ReturnType<PrismaClient["dependencyBranchWriteIntent"]["findUnique"]>>;
+}): Promise<
+  | { status: "edited"; outcome: DepsUpdateOutcome }
+  | { status: "ok"; headSha: string; recovered: boolean; committed: boolean }
+> => {
+  const { deps, github, octokit, project, prRow, repo, baseCommitSha, branch, files, message, intent } = params;
+  const { groupKey } = { groupKey: prRow?.groupKey ?? branch.slice("repopulse/deps/".length) };
   const intentWhere = { projectId_groupKey: { projectId: project.id, groupKey } };
-  const intent = await prisma.dependencyBranchWriteIntent.findUnique({ where: intentWhere });
   let state = await github.inspectBranch(
     octokit,
     repo.owner,
@@ -611,40 +667,150 @@ async function runUpdate(
   }
   if (state.status === "edited") {
     if (!prRow) {
-      throw new Refusal(
+      throw new RefusalError(
         `The branch ${branch} already exists and was not created by RepoPulse. Delete it to let RepoPulse open the pull request.`,
       );
     }
-    return markEdited(deps, project, prRow, branch);
+    return { status: "edited", outcome: await markEdited(deps, project, prRow, branch) };
   }
 
-  let headSha: string;
-  const recovered = state.status === "owned" && !!intent && state.headSha !== prRow?.headSha;
-  let committed = recovered;
+  const recovered = state.status === "owned" && Boolean(intent) && state.headSha !== prRow?.headSha;
   if (state.status === "owned" && (await github.treeHasContent(octokit, repo.owner, repo.name, state.headSha, files))) {
-    headSha = state.headSha;
-  } else {
-    const commit = await github.commitFiles(octokit, {
-      owner: repo.owner,
-      repo: repo.name,
-      baseSha: baseCommitSha,
-      branch,
-      files,
-      message,
-      force: state.status === "owned",
-      onPrepared: async (commitSha) => {
-        const previousHeadSha = state.status === "owned" ? state.headSha : null;
-        await prisma.dependencyBranchWriteIntent.upsert({
-          where: intentWhere,
-          create: { projectId: project.id, groupKey, commitSha, previousHeadSha },
-          update: { commitSha, previousHeadSha },
-          select: { projectId: true },
-        });
-      },
-    });
-    headSha = commit.commitSha;
-    committed = true;
+    return { status: "ok", headSha: state.headSha, recovered, committed: recovered };
   }
+  const commit = await github.commitFiles(octokit, {
+    owner: repo.owner,
+    repo: repo.name,
+    baseSha: baseCommitSha,
+    branch,
+    files,
+    message,
+    force: state.status === "owned",
+    onPrepared: async (commitSha) => {
+      const previousHeadSha = state.status === "owned" ? state.headSha : null;
+      await deps.prisma.dependencyBranchWriteIntent.upsert({
+        where: intentWhere,
+        create: { projectId: project.id, groupKey, commitSha, previousHeadSha },
+        update: { commitSha, previousHeadSha },
+        select: { projectId: true },
+      });
+    },
+  });
+  return { status: "ok", headSha: commit.commitSha, recovered, committed: true };
+};
+
+const toPrUpdate = (u: GroupItem): PrUpdate => ({
+  ecosystem: u.ecosystem,
+  name: u.name,
+  manifestPath: u.manifestPath,
+  fromVersion: u.selection.currentVersion,
+  toVersion: u.selection.targetVersion,
+  level: u.selection.level,
+  releasedAt: u.selection.targetReleasedAt,
+  sourceRepoUrl: u.sourceRepoUrl,
+});
+
+const persistPrRecord = async (params: {
+  prisma: PrismaClient;
+  projectId: string;
+  groupKey: string;
+  branch: string;
+  pr: { number: number; htmlUrl: string; created: boolean };
+  prRow: PrRow;
+  headSha: string;
+  targets: string[];
+  unchangedPr: boolean;
+  hasIntent: boolean;
+  committed: boolean;
+  at: Date;
+}): Promise<string> => {
+  const { prisma, projectId, groupKey, branch, pr, prRow, headSha, targets, unchangedPr, hasIntent, committed, at } =
+    params;
+  let prId: string;
+  if (unchangedPr && prRow) {
+    prId = prRow.id;
+  } else {
+    const upsertedPr = await prisma.dependencyPullRequest.upsert({
+      where: { projectId_groupKey: { projectId, groupKey } },
+      create: {
+        projectId,
+        groupKey,
+        branch,
+        number: pr.number,
+        htmlUrl: pr.htmlUrl,
+        state: "OPEN",
+        headSha,
+        targets,
+        openedAt: at,
+      },
+      update: {
+        branch,
+        number: pr.number,
+        htmlUrl: pr.htmlUrl,
+        state: "OPEN",
+        headSha,
+        targets,
+        closedAt: null,
+        ...(pr.created ? { openedAt: at } : {}),
+      },
+      select: { id: true },
+    });
+    prId = upsertedPr.id;
+  }
+  if (hasIntent || committed) {
+    await prisma.dependencyBranchWriteIntent.deleteMany({
+      where: { projectId, groupKey, OR: [{ commitSha: headSha }, { previousHeadSha: headSha }] },
+    });
+  }
+  return prId;
+};
+
+const finalizeUpdatePr = async (params: {
+  job: Job<DepsUpdateJobData>;
+  deps: DepsUpdateDeps;
+  github: NonNullable<DepsUpdateDeps["github"]>;
+  octokit: Octokit;
+  project: ProjectRow;
+  prRow: PrRow;
+  repo: SnapshotResult["repository"];
+  branch: string;
+  headSha: string;
+  recovered: boolean;
+  committed: boolean;
+  hasIntent: boolean;
+  prefix: string;
+  prUpdates: PrUpdate[];
+  targets: string[];
+  skipped: SkippedUpdate[];
+  files: { path: string; content: string }[];
+  includedCount: number;
+  label: string;
+  now: () => Date;
+}): Promise<DepsUpdateOutcome> => {
+  const {
+    job,
+    deps,
+    github,
+    octokit,
+    project,
+    prRow,
+    repo,
+    branch,
+    headSha,
+    recovered,
+    committed,
+    hasIntent,
+    prefix,
+    prUpdates,
+    targets,
+    skipped,
+    files,
+    includedCount,
+    label,
+    now,
+  } = params;
+  const { prisma } = deps;
+  const { groupKey } = job.data;
 
   // Step 7: the pull request.
   const appBaseUrl = deps.appBaseUrl ?? resolveAppBaseUrl();
@@ -668,40 +834,20 @@ async function runUpdate(
     prRow?.state === "OPEN" &&
     prRow.headSha === headSha &&
     sameTargets(prRow.targets, targets);
-  const prId = unchangedPr
-    ? prRow.id
-    : (
-        await prisma.dependencyPullRequest.upsert({
-          where: { projectId_groupKey: { projectId: project.id, groupKey } },
-          create: {
-            projectId: project.id,
-            groupKey,
-            branch,
-            number: pr.number,
-            htmlUrl: pr.htmlUrl,
-            state: "OPEN",
-            headSha,
-            targets,
-            openedAt: at,
-          },
-          update: {
-            branch,
-            number: pr.number,
-            htmlUrl: pr.htmlUrl,
-            state: "OPEN",
-            headSha,
-            targets,
-            closedAt: null,
-            ...(pr.created ? { openedAt: at } : {}),
-          },
-          select: { id: true },
-        })
-      ).id;
-  if (intent || committed) {
-    await prisma.dependencyBranchWriteIntent.deleteMany({
-      where: { projectId: project.id, groupKey, OR: [{ commitSha: headSha }, { previousHeadSha: headSha }] },
-    });
-  }
+  const prId = await persistPrRecord({
+    prisma,
+    projectId: project.id,
+    groupKey,
+    branch,
+    pr,
+    prRow,
+    headSha,
+    targets,
+    unchangedPr,
+    hasIntent,
+    committed,
+    at,
+  });
   await publish(deps.redis, project.userId, {
     type: "DEPS_PULL_REQUEST_UPDATED",
     projectId: project.id,
@@ -713,10 +859,18 @@ async function runUpdate(
   });
   const previousTargets = prRow?.state === "OPEN" ? prRow.targets.toSorted().join("\n") : null;
   const newVersions = previousTargets !== targets.join("\n");
-  if (opened) await notifyPullRequestEvent(deps, project, prId, "opened", headSha);
-  else if (committed && newVersions) await notifyPullRequestEvent(deps, project, prId, "updated", headSha);
+  if (opened) {
+    await notifyPullRequestEvent(deps, project, prId, "opened", headSha);
+  } else if (committed && newVersions) {
+    await notifyPullRequestEvent(deps, project, prId, "updated", headSha);
+  }
 
-  const status = opened ? "OPENED" : committed ? "UPDATED" : "UNCHANGED";
+  let status: "OPENED" | "UPDATED" | "UNCHANGED" = "UNCHANGED";
+  if (opened) {
+    status = "OPENED";
+  } else if (committed) {
+    status = "UPDATED";
+  }
   log.info(
     {
       queue: DEPS_QUEUE_NAMES.update,
@@ -726,20 +880,156 @@ async function runUpdate(
       prNumber: pr.number,
       status,
       files: files.length,
-      updates: included.length,
+      updates: includedCount,
     },
-    `${label}: PR #${pr.number} ${status.toLowerCase()} (${files.length} file(s), ${included.length} update(s))`,
+    `${label}: PR #${pr.number} ${status.toLowerCase()} (${files.length} file(s), ${includedCount} update(s))`,
   );
   return { status, number: pr.number, headSha, files: files.map((f) => f.path) };
-}
+};
+
+const runUpdate = async (
+  job: Job<DepsUpdateJobData>,
+  deps: DepsUpdateDeps,
+  project: ProjectRow,
+  prRow: PrRow,
+  signal: AbortSignal | undefined,
+  now: () => Date,
+): Promise<DepsUpdateOutcome> => {
+  const { prisma } = deps;
+  const github = deps.github ?? defaultGitHubApi;
+  const { groupKey } = job.data;
+  const label = `${project.fullName} [${groupKey}]`;
+
+  // Step 1: server-side checks, on every job.
+  const accessCheck = await verifyUpdateAccess({ job, deps, github, project, prRow, now });
+  if (accessCheck.status === "outcome") {
+    return accessCheck.outcome;
+  }
+  const { octokit } = accessCheck;
+
+  // Step 2: default-branch head + tree, the group recomputed from stored rows and fresh registry data.
+  const { snapshot, baseCommitSha } = await loadUpdateSnapshot({ deps, github, octokit, project, signal });
+  const repo = snapshot.repository;
+  const reader = createSnapshotReader(
+    snapshot.entries,
+    async (refs, maxBytes) =>
+      await github.readBlobs(octokit, repo.owner, repo.name, refs, { maxBytes, ...(signal ? { signal } : {}) }),
+    deps.blobCache,
+  );
+  const analysis = await analyzeProject({
+    entries: snapshot.entries,
+    manifestPaths: project.manifestPaths,
+    reader,
+    lockCache: deps.lockCache ?? null,
+  });
+
+  const group = await planGroupUpdates({ deps, project, groupKey, analysis, signal, now });
+  if (!group || group.updates.length === 0) {
+    return await closeEmptyGroup(deps, github, octokit, project, prRow, now);
+  }
+  if (prRow?.state !== "OPEN" && !group.hasPrSlot) {
+    return { status: "SKIPPED", reason: "NO_PR_SLOT" };
+  }
+
+  const groupManifests = [...new Map(group.updates.map((u) => [u.manifest.detected.path, u.manifest])).values()];
+  const capability = groupCapability(
+    groupManifests.map((m) => m.detected),
+    { lockfileRegeneration: deps.sandbox !== null },
+  );
+  if (!capability.canCreatePr) {
+    throw new RefusalError(capability.reason ?? "This group cannot get an update pull request.");
+  }
+
+  // Steps 3–4: span edits (hashed requirements get every sha256 of the target), verified by the rewriters.
+  const { changed, included, skipped } = await buildManifestEdits(reader, group.updates);
+  if (included.length === 0) {
+    return await closeEmptyGroup(deps, github, octokit, project, prRow, now);
+  }
+
+  // Step 5: lockfiles, regenerated in the sandbox and validated here.
+  await regenerateLockfiles({
+    job,
+    deps,
+    project,
+    label,
+    entries: snapshot.entries,
+    reader,
+    groupManifests,
+    lockfiles: capability.lockfiles,
+    included,
+    changed,
+    signal,
+  });
+
+  // Only files whose content differs from the default branch are committed (the bot writes only what it planned).
+  const files = [...changed]
+    .filter(([path, content]) => reader.sha(path) !== gitBlobSha(content))
+    .map(([path, content]) => ({ path, content }))
+    .toSorted((a, b) => (a.path < b.path ? -1 : 1));
+  if (files.length === 0) {
+    return await closeEmptyGroup(deps, github, octokit, project, prRow, now);
+  }
+
+  const prUpdates = included.map(toPrUpdate);
+  // Every planned target, including no-op ones, so the scan sees the PR as current.
+  const targets = buildTargets(group.updates.map(toPrUpdate));
+  const prefix = project.commitPrefix.replaceAll(/[\r\n]+/gu, " ");
+  // Names stay verbatim (`@types/node`): commit messages and PR titles don't notify; the PR body uses code spans.
+  const message = buildCommitMessage(prefix, prUpdates);
+
+  // Step 6: the bot branch.
+  const branch = depsBranchName(groupKey);
+  const intent = await prisma.dependencyBranchWriteIntent.findUnique({
+    where: { projectId_groupKey: { projectId: project.id, groupKey } },
+  });
+  const branchResult = await ensureBotBranchCommit({
+    deps,
+    github,
+    octokit,
+    project,
+    prRow,
+    repo,
+    baseCommitSha,
+    branch,
+    files,
+    message,
+    intent,
+  });
+  if (branchResult.status === "edited") {
+    return branchResult.outcome;
+  }
+
+  return await finalizeUpdatePr({
+    job,
+    deps,
+    github,
+    octokit,
+    project,
+    prRow,
+    repo,
+    branch,
+    headSha: branchResult.headSha,
+    recovered: branchResult.recovered,
+    committed: branchResult.committed,
+    hasIntent: Boolean(intent),
+    prefix,
+    prUpdates,
+    targets,
+    skipped,
+    files,
+    includedCount: included.length,
+    label,
+    now,
+  });
+};
 
 /** Someone else pushed to the bot branch: `EDITED` (notified once), and the bot never touches the PR again. */
-async function markEdited(
+const markEdited = async (
   deps: DepsUpdateDeps,
   project: ProjectRow,
   prRow: NonNullable<PrRow>,
   branch: string,
-): Promise<DepsUpdateOutcome> {
+): Promise<DepsUpdateOutcome> => {
   if (prRow.state !== "EDITED") {
     await deps.prisma.$transaction(async (tx) => {
       await tx.dependencyPullRequest.update({
@@ -767,21 +1057,23 @@ async function markEdited(
     `${project.fullName} [${prRow.groupKey}]: someone else pushed to ${branch}; hands off`,
   );
   return { status: "EDITED", number: prRow.number };
-}
+};
 
 /**
  * Empty group: close the open PR with a comment (`CLOSED`), or do nothing when there is none. A PR whose branch
  * someone else pushed to is left open and flagged `EDITED` instead (hands off).
  */
-async function closeEmptyGroup(
+const closeEmptyGroup = async (
   deps: DepsUpdateDeps,
   github: NonNullable<DepsUpdateDeps["github"]>,
   octokit: Octokit,
   project: ProjectRow,
   prRow: PrRow,
   now: () => Date,
-): Promise<DepsUpdateOutcome> {
-  if (prRow?.state !== "OPEN") return { status: "NOTHING_TO_DO" };
+): Promise<DepsUpdateOutcome> => {
+  if (prRow?.state !== "OPEN") {
+    return { status: "NOTHING_TO_DO" };
+  }
   const intent = await deps.prisma.dependencyBranchWriteIntent.findUnique({
     where: { projectId_groupKey: { projectId: project.id, groupKey: prRow.groupKey } },
   });
@@ -793,7 +1085,7 @@ async function closeEmptyGroup(
     intent?.commitSha ?? prRow.headSha,
   );
   if (branch.status === "edited" && branch.headSha !== prRow.headSha && branch.headSha !== intent?.previousHeadSha) {
-    return markEdited(deps, project, prRow, prRow.branch);
+    return await markEdited(deps, project, prRow, prRow.branch);
   }
   await github.closePullRequest(octokit, {
     owner: project.owner,
@@ -825,4 +1117,4 @@ async function closeEmptyGroup(
     `${project.fullName} [${prRow.groupKey}]: group is empty; closed PR #${prRow.number}`,
   );
   return { status: "CLOSED", number: prRow.number };
-}
+};

@@ -2,7 +2,8 @@ import { ArrowLeftIcon, ExternalLinkIcon, GitBranchIcon, LockIcon, TriangleExcla
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
+import type { ReactNode } from "react";
 
 import { AppStatusBanner } from "@/components/dependencies/app-status-banner";
 import { CheckNowButton } from "@/components/dependencies/check-now-button";
@@ -16,53 +17,51 @@ import { RepoAvatar } from "@/components/feed/repo-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dependencyListHrefFrom } from "@/lib/dependency-list-filters";
-import { PACKAGE_MANAGER_LABELS, updateModeLabel, type LevelCounts } from "@/lib/dependency-settings";
+import { PACKAGE_MANAGER_LABELS, updateModeLabel } from "@/lib/dependency-settings";
+import type { LevelCounts } from "@/lib/dependency-settings";
 import { repositorySettingsHref } from "@/lib/repo-list-filters";
 import { toRoute } from "@/lib/route";
 import { loadGitHubToken } from "@/server/action-result";
-import {
-  isDepsEnabled,
-  lockfileRegenerationAvailable,
-  readDepsWorkerStatus,
-  type DepsWorkerStatus,
-} from "@/server/deps-status";
-import {
-  getAppRepoStatus,
-  getDependencyProject,
-  planPullRequests,
-  type AppRepoStatus,
-  type DependencyProjectDetail,
-  type PrOwnerView,
-} from "@/server/queries/dependencies";
+import { isDepsEnabled, lockfileRegenerationAvailable, readDepsWorkerStatus } from "@/server/deps-status";
+import type { DepsWorkerStatus } from "@/server/deps-status";
+import { getAppRepoStatus, getDependencyProject, planPullRequests } from "@/server/queries/dependencies";
+import type { AppRepoStatus, DependencyProjectDetail, PrOwnerView } from "@/server/queries/dependencies";
 import { parseRepoSegment } from "@/server/queries/repository-settings";
 import { requireUser } from "@/server/session";
 
-export async function generateMetadata({ params }: PageProps<"/dependencies/[owner]/[name]">): Promise<Metadata> {
+export const generateMetadata = async ({ params }: PageProps<"/dependencies/[owner]/[name]">): Promise<Metadata> => {
   const { owner, name } = await params;
   const slug = `${parseRepoSegment(owner) ?? owner}/${parseRepoSegment(name) ?? name}`;
   return { title: `${slug} · Dependencies · RepoPulse` };
-}
+};
 
-function countOutdatedLevels(updates: DependencyProjectDetail["updates"]): LevelCounts {
+const countOutdatedLevels = (updates: DependencyProjectDetail["updates"]): LevelCounts => {
   const outdated: LevelCounts = { major: 0, minor: 0, patch: 0, other: 0 };
   for (const row of updates) {
-    if (row.status !== "OUTDATED") continue;
-    if (row.level === "MAJOR") outdated.major++;
-    else if (row.level === "MINOR") outdated.minor++;
-    else if (row.level === "PATCH") outdated.patch++;
-    else outdated.other++;
+    if (row.status !== "OUTDATED") {
+      continue;
+    }
+    if (row.level === "MAJOR") {
+      outdated.major += 1;
+    } else if (row.level === "MINOR") {
+      outdated.minor += 1;
+    } else if (row.level === "PATCH") {
+      outdated.patch += 1;
+    } else {
+      outdated.other += 1;
+    }
   }
   return outdated;
-}
+};
 
-function canonicalProjectHref(fullName: string, rawFrom: string | string[] | undefined): Route {
+const canonicalProjectHref = (fullName: string, rawFrom: string | string[] | undefined): Route => {
   const from = Array.isArray(rawFrom) ? rawFrom[0] : rawFrom;
   const [canonicalOwner = "", canonicalName = ""] = fullName.split("/");
   const path = `/dependencies/${encodeURIComponent(canonicalOwner)}/${encodeURIComponent(canonicalName)}`;
-  return toRoute(from ? `${path}?from=${encodeURIComponent(from)}` : path);
-}
+  return toRoute(from !== undefined && from.length > 0 ? `${path}?from=${encodeURIComponent(from)}` : path);
+};
 
-function Section({
+const Section = ({
   id,
   title,
   description,
@@ -72,32 +71,38 @@ function Section({
   title: string;
   description?: ReactNode;
   children: ReactNode;
-}) {
-  return (
-    <section id={id} className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className="font-medium">
-        {title}
-      </h2>
-      {description ? <div className="mt-0.5 text-sm text-muted-foreground">{description}</div> : null}
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
+}) => (
+  <section id={id} className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5" aria-labelledby={`${id}-title`}>
+    <h2 id={`${id}-title`} className="font-medium">
+      {title}
+    </h2>
+    {description !== undefined && description !== null ? (
+      <div className="mt-0.5 text-sm text-muted-foreground">{description}</div>
+    ) : null}
+    <div className="mt-4">{children}</div>
+  </section>
+);
 
 /** Why the PR modes can't be chosen in Settings, or `null` (the action re-checks installation and write access). */
-function prModeReason(app: AppRepoStatus, prOwner: PrOwnerView): string | null {
-  if (prOwner.kind === "other") return `PRs are managed by another RepoPulse user (${prOwner.ownerName}).`;
-  if (app.state === "not_configured") return "the administrator has not set up the RepoPulse GitHub App.";
-  if (app.state === "not_installed") return "install the GitHub App first.";
+const prModeReason = (app: AppRepoStatus, prOwner: PrOwnerView): string | null => {
+  if (prOwner.kind === "other") {
+    return `PRs are managed by another RepoPulse user (${prOwner.ownerName}).`;
+  }
+  if (app.state === "not_configured") {
+    return "the administrator has not set up the RepoPulse GitHub App.";
+  }
+  if (app.state === "not_installed") {
+    return "install the GitHub App first.";
+  }
   return null;
-}
+};
 
-async function DepsWorkerBanner({ workerPromise }: { workerPromise: Promise<DepsWorkerStatus> }) {
+const DepsWorkerBanner = async ({ workerPromise }: { workerPromise: Promise<DepsWorkerStatus> }) => {
   const worker = await workerPromise;
   return worker.state === "missing" ? <DepsWorkerMissingNotice /> : null;
-}
+};
 
-async function ProjectAppStatusBanner({
+const ProjectAppStatusBanner = async ({
   appPromise,
   prOwner,
   fullName,
@@ -105,12 +110,12 @@ async function ProjectAppStatusBanner({
   appPromise: Promise<AppRepoStatus>;
   prOwner: PrOwnerView;
   fullName: string;
-}) {
+}) => {
   const app = await appPromise;
   return <AppStatusBanner status={app} prOwner={prOwner} fullName={fullName} />;
-}
+};
 
-async function ProjectPullRequestsContent({
+const ProjectPullRequestsContent = async ({
   project,
   appPromise,
   workerPromise,
@@ -118,19 +123,19 @@ async function ProjectPullRequestsContent({
   project: DependencyProjectDetail;
   appPromise: Promise<AppRepoStatus>;
   workerPromise: Promise<DepsWorkerStatus>;
-}) {
+}) => {
   const [app, worker] = await Promise.all([appPromise, workerPromise]);
   const plans = planPullRequests(project, app, { lockfileRegeneration: lockfileRegenerationAvailable(worker) });
   return <PullRequestsSection projectId={project.id} plans={plans} history={project.pullRequests} />;
-}
+};
 
-async function ProjectSettingsFormContent({
+const ProjectSettingsFormContent = async ({
   project,
   appPromise,
 }: {
   project: DependencyProjectDetail;
   appPromise: Promise<AppRepoStatus>;
-}) {
+}) => {
   const app = await appPromise;
   const { ignoreRules: _ignored, ...settingsValues } = project.settings;
   return (
@@ -142,21 +147,25 @@ async function ProjectSettingsFormContent({
       detectedManifests={project.manifests.map((m) => m.path)}
     />
   );
-}
+};
 
-function ScanStatusValue({
+const ScanStatusValue = ({
   scanStatus,
   lastScannedAt,
 }: {
   scanStatus: DependencyProjectDetail["scanStatus"];
   lastScannedAt: DependencyProjectDetail["lastScannedAt"];
-}) {
-  if (scanStatus === "SCANNING") return "Re-checking…";
-  if (scanStatus === "QUEUED") return "Check queued…";
+}) => {
+  if (scanStatus === "SCANNING") {
+    return "Re-checking…";
+  }
+  if (scanStatus === "QUEUED") {
+    return "Check queued…";
+  }
   return lastScannedAt ? <RelativeTime date={lastScannedAt} /> : "never";
-}
+};
 
-function ProjectHeader({ project, busy }: { project: DependencyProjectDetail; busy: boolean }) {
+const ProjectHeader = ({ project, busy }: { project: DependencyProjectDetail; busy: boolean }) => {
   const packageManagers = [...new Set(project.manifests.map((m) => m.packageManager))].toSorted();
 
   return (
@@ -218,29 +227,27 @@ function ProjectHeader({ project, busy }: { project: DependencyProjectDetail; bu
       </div>
     </header>
   );
-}
+};
 
-function ScanErrorAlert({ scanError }: { scanError: string | null }) {
-  return (
-    <p
-      role="alert"
-      className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
-    >
-      <TriangleExclamationPointIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>
-        <span className="font-medium">The last check failed.</span> {scanError ?? "Try “Check now” again later."}
-      </span>
-    </p>
-  );
-}
+const ScanErrorAlert = ({ scanError }: { scanError: string | null }) => (
+  <p
+    role="alert"
+    className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+  >
+    <TriangleExclamationPointIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+    <span>
+      <span className="font-medium">The last check failed.</span> {scanError ?? "Try “Check now” again later."}
+    </span>
+  </p>
+);
 
-function ManifestsTable({
+const ManifestsTable = ({
   manifests,
   lastScannedAt,
 }: {
   manifests: DependencyProjectDetail["manifests"];
   lastScannedAt: DependencyProjectDetail["lastScannedAt"];
-}) {
+}) => {
   if (manifests.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -277,7 +284,7 @@ function ManifestsTable({
               </td>
               <td className="p-2 text-xs">{PACKAGE_MANAGER_LABELS[manifest.packageManager]}</td>
               <td className="p-2">
-                {manifest.lockfilePath ? (
+                {manifest.lockfilePath !== null && manifest.lockfilePath.length > 0 ? (
                   <code className="font-mono text-xs">{manifest.lockfilePath}</code>
                 ) : (
                   <span className="text-xs text-muted-foreground">—</span>
@@ -290,17 +297,14 @@ function ManifestsTable({
       </table>
     </div>
   );
-}
+};
 
 /**
  * A dependency project: header with the App status, outdated table, planned and
  * past pull requests, settings, detected manifests and the danger zone. Only the signed-in user's
  * own project; anything else is `notFound()`.
  */
-export default async function DependencyProjectPage({
-  params,
-  searchParams,
-}: PageProps<"/dependencies/[owner]/[name]">) {
+const DependencyProjectPage = async ({ params, searchParams }: PageProps<"/dependencies/[owner]/[name]">) => {
   const [{ owner, name }, query, user] = await Promise.all([params, searchParams, requireUser()]);
   const backHref = dependencyListHrefFrom(query.from);
 
@@ -320,7 +324,9 @@ export default async function DependencyProjectPage({
   }
 
   const project = await getDependencyProject(user.id, owner, name);
-  if (!project) notFound();
+  if (!project) {
+    notFound();
+  }
 
   // Canonical casing: /dependencies/Vercel/Next.js → /dependencies/vercel/next.js.
   if (`${parseRepoSegment(owner)}/${parseRepoSegment(name)}` !== project.fullName) {
@@ -328,8 +334,11 @@ export default async function DependencyProjectPage({
   }
 
   // Start slow external / Redis status queries eagerly so primary page chrome streams immediately.
-  const appPromise = getAppRepoStatus(project.owner, project.name, project.githubRepoId, () =>
-    loadGitHubToken(user, "DependencyProjectPage"),
+  const appPromise = getAppRepoStatus(
+    project.owner,
+    project.name,
+    project.githubRepoId,
+    async () => await loadGitHubToken(user, "DependencyProjectPage"),
   );
   const workerPromise = readDepsWorkerStatus();
   const outdated = countOutdatedLevels(project.updates);
@@ -416,4 +425,6 @@ export default async function DependencyProjectPage({
       </section>
     </div>
   );
-}
+};
+
+export default DependencyProjectPage;

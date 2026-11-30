@@ -2,9 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { JOB_NAMES, REPO_POLL_PRIORITY } from "@repopulse/queue";
 
-class UnauthorizedError extends Error {}
-class ForbiddenError extends Error {}
-class RealtimeUnavailableError extends Error {}
+const makeErrorClass = (name: string) =>
+  class extends Error {
+    override name = name;
+  };
+
+const UnauthorizedError = makeErrorClass("UnauthorizedError");
+const ForbiddenError = makeErrorClass("ForbiddenError");
+const RealtimeUnavailableError = makeErrorClass("RealtimeUnavailableError");
 
 const currentUser = { id: "u1" };
 
@@ -24,26 +29,26 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@repopulse/db", () => ({ prisma }));
 vi.mock("@repopulse/github", () => ({
-  GitHubRateLimitError: class extends Error {},
-  GitHubRepositoryNotFoundError: class extends Error {},
-  InvalidRepositoryInputError: class extends Error {},
+  GitHubRateLimitError: makeErrorClass("GitHubRateLimitError"),
+  GitHubRepositoryNotFoundError: makeErrorClass("GitHubRepositoryNotFoundError"),
+  InvalidRepositoryInputError: makeErrorClass("InvalidRepositoryInputError"),
 }));
 vi.mock("@/server/realtime", () => ({
   RealtimeUnavailableError,
   getRepoPollQueue: () => ({ add: queueAdd, getDeduplicationJobId: queueGetDeduplicationJobId, getJob: queueGetJob }),
   publishToUser,
-  withRedisTimeout: <T>(op: Promise<T>) => op,
+  withRedisTimeout: async <T>(op: Promise<T>) => await op,
 }));
 
 const { triggerManualRepoSyncAction } = await import("./sync");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  queueGetDeduplicationJobId.mockResolvedValue(null);
-  queueGetJob.mockResolvedValue(null);
-});
-
 describe("triggerManualRepoSyncAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queueGetDeduplicationJobId.mockResolvedValue(null);
+    queueGetJob.mockResolvedValue(null);
+  });
+
   it("returns NOT_FOUND when user is not subscribed to the repository", async () => {
     prisma.userSubscription.findUnique.mockResolvedValueOnce(null);
     const result = await triggerManualRepoSyncAction({ repositoryId: "repo1" });
@@ -70,7 +75,7 @@ describe("triggerManualRepoSyncAction", () => {
     });
 
     const result = await triggerManualRepoSyncAction({ repositoryId: "repo1" });
-    expect(result).toEqual({ ok: true, data: { status: "QUEUED", fullName: "acme/web" } });
+    expect(result).toStrictEqual({ ok: true, data: { status: "QUEUED", fullName: "acme/web" } });
     expect(queueAdd).toHaveBeenCalledWith(
       JOB_NAMES.poll,
       { repositoryId: "repo1", trigger: "manual", requestedByUserId: "u1" },
@@ -99,7 +104,7 @@ describe("triggerManualRepoSyncAction", () => {
       });
 
       const result = await triggerManualRepoSyncAction({ repositoryId: "repo1" });
-      expect(result).toEqual({ ok: true, data: { status: "QUEUED", fullName: "acme/web" } });
+      expect(result).toStrictEqual({ ok: true, data: { status: "QUEUED", fullName: "acme/web" } });
       expect(updateData).toHaveBeenCalledWith({
         repositoryId: "repo1",
         trigger: "manual",
@@ -124,7 +129,7 @@ describe("triggerManualRepoSyncAction", () => {
     });
 
     await triggerManualRepoSyncAction({ repositoryId: "repo1" });
-    expect(updateData).toHaveBeenCalledTimes(1);
+    expect(updateData).toHaveBeenCalledOnce();
     expect(changePriority).not.toHaveBeenCalled();
   });
 
@@ -153,6 +158,6 @@ describe("triggerManualRepoSyncAction", () => {
     queueGetDeduplicationJobId.mockRejectedValueOnce(new RealtimeUnavailableError("Redis unavailable"));
 
     const result = await triggerManualRepoSyncAction({ repositoryId: "repo1" });
-    expect(result).toEqual({ ok: false, error: { code: "UNAVAILABLE", message: "Redis unavailable" } });
+    expect(result).toStrictEqual({ ok: false, error: { code: "UNAVAILABLE", message: "Redis unavailable" } });
   });
 });

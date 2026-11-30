@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { createOctokit } from "./client.js";
@@ -24,20 +26,26 @@ interface Call {
   body: Record<string, unknown> | undefined;
 }
 
-function json(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
-  return new Response(JSON.stringify(body), {
+const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
+  Response.json(body, {
     status: init.status ?? 200,
     headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
   });
-}
 
 const notFound = () => json({ message: "Not Found" }, { status: 404 });
 
+const urlOf = (input: string | URL | Request): URL => {
+  if (typeof input === "string") {
+    return new URL(input);
+  }
+  return input instanceof URL ? input : new URL(input.url);
+};
+
 /** A fake GitHub keyed by "METHOD /path" (path decoded); unknown routes answer 404. */
-function fakeGitHub(routes: Record<string, (call: Call) => Response | Promise<Response>>) {
+const fakeGitHub = (routes: Record<string, (call: Call) => Response | Promise<Response>>) => {
   const calls: Call[] = [];
   const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const url = urlOf(input);
     const call: Call = {
       method: init?.method ?? "GET",
       path: decodeURIComponent(url.pathname),
@@ -46,13 +54,13 @@ function fakeGitHub(routes: Record<string, (call: Call) => Response | Promise<Re
     };
     calls.push(call);
     const handler = routes[`${call.method} ${call.path}`];
-    return handler ? handler(call) : notFound();
+    return handler ? await handler(call) : notFound();
   });
   return {
     octokit: createOctokit({ accessToken: "ghs_test", fetch: fetch as unknown as typeof globalThis.fetch }),
     calls,
   };
-}
+};
 
 const R = "/repos/acme/widget";
 
@@ -70,33 +78,33 @@ describe("gitBlobSha / treeMatchesFiles", () => {
       { path: "package.json", type: "blob", sha: gitBlobSha("{}\n") },
       { path: "apps", type: "tree", sha: "t" },
     ];
-    expect(treeMatchesFiles(tree, [{ path: "package.json", content: "{}\n" }])).toBe(true);
-    expect(treeMatchesFiles(tree, [{ path: "package.json", content: "{ }\n" }])).toBe(false);
-    expect(treeMatchesFiles(tree, [{ path: "missing.json", content: "{}\n" }])).toBe(false);
+    expect(treeMatchesFiles(tree, [{ path: "package.json", content: "{}\n" }])).toBeTruthy();
+    expect(treeMatchesFiles(tree, [{ path: "package.json", content: "{ }\n" }])).toBeFalsy();
+    expect(treeMatchesFiles(tree, [{ path: "missing.json", content: "{}\n" }])).toBeFalsy();
   });
 });
 
-describe("readBlobs", () => {
+describe(readBlobs, () => {
   it("decodes base64, keeps order, flags oversize blobs and bounds concurrency", async () => {
     let inFlight = 0;
     let maxInFlight = 0;
     const blobs: Record<string, string> = { a: "alpha", b: "x".repeat(50), c: "gamma", d: "delta", e: "epsilon" };
-    const routes: Record<string, () => Promise<Response>> = {};
-    for (const [sha, content] of Object.entries(blobs)) {
-      routes[`GET ${R}/git/blobs/${sha}`] = async () => {
-        inFlight++;
-        maxInFlight = Math.max(maxInFlight, inFlight);
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve, 5);
-        });
-        inFlight--;
-        // GitHub wraps base64 at 60 columns.
-        const base64 = Buffer.from(content)
-          .toString("base64")
-          .replace(/(.{60})/g, "$1\n");
-        return json({ sha, size: Buffer.byteLength(content), encoding: "base64", content: base64 });
-      };
-    }
+    const routes = Object.fromEntries(
+      Object.entries(blobs).map(([sha, content]) => [
+        `GET ${R}/git/blobs/${sha}`,
+        async () => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await delay(5);
+          inFlight -= 1;
+          // GitHub wraps base64 at 60 columns.
+          const base64 = Buffer.from(content)
+            .toString("base64")
+            .replaceAll(/(?<chunk>.{60})/gu, "$<chunk>\n");
+          return json({ sha, size: Buffer.byteLength(content), encoding: "base64", content: base64 });
+        },
+      ]),
+    );
     const { octokit, calls } = fakeGitHub(routes);
     const result = await readBlobs(
       octokit,
@@ -105,30 +113,31 @@ describe("readBlobs", () => {
       [
         { path: "a.txt", sha: "a" },
         { path: "b.txt", sha: "b" },
-        { path: "big.txt", sha: "z", size: 1_000 },
+        { path: "big.txt", sha: "z", size: 1000 },
         { path: "c.txt", sha: "c" },
         { path: "d.txt", sha: "d" },
         { path: "e.txt", sha: "e" },
       ],
       { maxBytes: 20, concurrency: 2 },
     );
-    expect(result.map((r) => r.path)).toEqual(["a.txt", "b.txt", "big.txt", "c.txt", "d.txt", "e.txt"]);
-    expect(result[0]).toEqual({ path: "a.txt", sha: "a", size: 5, content: "alpha", oversize: false });
-    expect(result[1]).toMatchObject({ content: null, oversize: true, size: 50 });
-    expect(result[2]).toMatchObject({ content: null, oversize: true, size: 1_000 });
-    expect(result[5]?.content).toBe("epsilon");
-    expect(calls.some((c) => c.path.endsWith("/z"))).toBe(false);
+    expect(result.map((r) => r.path)).toStrictEqual(["a.txt", "b.txt", "big.txt", "c.txt", "d.txt", "e.txt"]);
+    expect([result[0], result[1], result[2], result[5]]).toMatchObject([
+      { path: "a.txt", sha: "a", size: 5, content: "alpha", oversize: false },
+      { content: null, oversize: true, size: 50 },
+      { content: null, oversize: true, size: 1000 },
+      { content: "epsilon" },
+    ]);
+    expect(calls.some((c) => c.path.endsWith("/z"))).toBeFalsy();
     expect(maxInFlight).toBe(2);
   });
 
-  it("maps secondary rate limits (numeric and HTTP-date retry-after) and rethrows non-rate-limit 403", async () => {
+  it("maps secondary rate limits (numeric and HTTP-date retry-after)", async () => {
     const { octokit } = fakeGitHub({
       [`GET ${R}/git/blobs/a`]: () =>
         json(
           { message: "You have exceeded a secondary rate limit" },
           { status: 403, headers: { "retry-after": "60" } },
         ),
-      [`GET ${R}/git/blobs/b`]: () => json({ message: "Resource not accessible by integration" }, { status: 403 }),
       [`GET ${R}/git/blobs/c`]: () =>
         json(
           { message: "Secondary rate limit" },
@@ -136,19 +145,24 @@ describe("readBlobs", () => {
         ),
     });
     const error = await readBlobs(octokit, "acme", "widget", [{ path: "a", sha: "a" }], { maxBytes: 10 }).catch(
-      (e: unknown) => e,
+      (error_: unknown) => error_,
     );
     expect(error).toBeInstanceOf(GitHubRateLimitError);
-    expect((error as GitHubRateLimitError).resetAt!.getTime()).toBeGreaterThan(Date.now() + 50_000);
+    expect((error as GitHubRateLimitError).resetAt?.getTime()).toBeGreaterThan(Date.now() + 50_000);
 
     const httpDateErr = await readBlobs(octokit, "acme", "widget", [{ path: "c", sha: "c" }], { maxBytes: 10 }).catch(
-      (e: unknown) => e,
+      (error_: unknown) => error_,
     );
     expect(httpDateErr).toBeInstanceOf(GitHubRateLimitError);
-    expect((httpDateErr as GitHubRateLimitError).resetAt).toEqual(new Date("Wed, 21 Oct 2026 07:28:00 GMT"));
+    expect((httpDateErr as GitHubRateLimitError).resetAt).toStrictEqual(new Date("Wed, 21 Oct 2026 07:28:00 GMT"));
+  });
 
+  it("rethrows non-rate-limit 403 errors", async () => {
+    const { octokit } = fakeGitHub({
+      [`GET ${R}/git/blobs/b`]: () => json({ message: "Resource not accessible by integration" }, { status: 403 }),
+    });
     const permErr = await readBlobs(octokit, "acme", "widget", [{ path: "b", sha: "b" }], { maxBytes: 10 }).catch(
-      (e: unknown) => e,
+      (error_: unknown) => error_,
     );
     expect(permErr).not.toBeInstanceOf(GitHubRateLimitError);
     expect(permErr).toMatchObject({ status: 403 });
@@ -156,10 +170,10 @@ describe("readBlobs", () => {
 
   it("handles empty entries, non-base64 encoding, and post-fetch oversize blobs without known size", async () => {
     const { octokit, calls } = fakeGitHub({
-      [`GET ${R}/git/blobs/utf8`]: () => json({ sha: "utf8", encoding: "utf-8", content: "hello" }),
+      [`GET ${R}/git/blobs/plain-utf8`]: () => json({ sha: "plain-utf8", encoding: "utf-8", content: "hello" }),
       [`GET ${R}/git/blobs/oversize`]: () => json({ sha: "oversize", encoding: "utf-8", content: "x".repeat(50) }),
     });
-    await expect(readBlobs(octokit, "acme", "widget", [], { maxBytes: 10 })).resolves.toEqual([]);
+    await expect(readBlobs(octokit, "acme", "widget", [], { maxBytes: 10 })).resolves.toStrictEqual([]);
     expect(calls).toHaveLength(0);
 
     await expect(
@@ -168,25 +182,25 @@ describe("readBlobs", () => {
         "acme",
         "widget",
         [
-          { path: "u.txt", sha: "utf8" },
+          { path: "u.txt", sha: "plain-utf8" },
           { path: "o.txt", sha: "oversize" },
         ],
         { maxBytes: 10 },
       ),
-    ).resolves.toEqual([
-      { path: "u.txt", sha: "utf8", size: 5, content: "hello", oversize: false },
+    ).resolves.toStrictEqual([
+      { path: "u.txt", sha: "plain-utf8", size: 5, content: "hello", oversize: false },
       { path: "o.txt", sha: "oversize", size: 50, content: null, oversize: true },
     ]);
   });
 
-  it("batches >25 blobs via GraphQL, handles oversize/binary fallback, and surfaces GraphQL rate limits", async () => {
+  it("batches >25 blobs via GraphQL and handles oversize/binary fallback", async () => {
     const entries = Array.from({ length: 28 }, (_, i) => ({ path: `f${i}.txt`, sha: `sha${i}` }));
     entries.push({ path: "dup.txt", sha: "sha0" });
-    const graphqlCalls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    const graphqlCalls: { query: string; variables: Record<string, unknown> }[] = [];
     const restCalls: string[] = [];
 
     const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      const url = urlOf(input);
       if (url.pathname === "/graphql") {
         const body = JSON.parse(typeof init?.body === "string" ? init.body : "") as {
           query: string;
@@ -195,7 +209,9 @@ describe("readBlobs", () => {
         graphqlCalls.push(body);
         const repository: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(body.variables)) {
-          if (!key.startsWith("sha")) continue;
+          if (!key.startsWith("sha")) {
+            continue;
+          }
           const idx = key.slice(3);
           const sha = String(value);
           if (sha === "sha1") {
@@ -220,14 +236,18 @@ describe("readBlobs", () => {
 
     // 28 unique SHAs -> 2 GraphQL chunks (25 + 3), 0 REST calls except the 1 binary blob.
     expect(graphqlCalls).toHaveLength(2);
-    expect(restCalls).toEqual([`${R}/git/blobs/sha1`]);
+    expect(restCalls).toStrictEqual([`${R}/git/blobs/sha1`]);
     expect(result).toHaveLength(29);
-    expect(result[0]).toEqual({ path: "f0.txt", sha: "sha0", size: 12, content: "content:sha0", oversize: false });
-    expect(result[1]).toEqual({ path: "f1.txt", sha: "sha1", size: 4, content: "bin\0", oversize: false });
-    expect(result[2]).toEqual({ path: "f2.txt", sha: "sha2", size: 50, content: null, oversize: true });
-    expect(result[27]).toEqual({ path: "f27.txt", sha: "sha27", size: 13, content: "content:sha27", oversize: false });
-    expect(result[28]).toEqual({ path: "dup.txt", sha: "sha0", size: 12, content: "content:sha0", oversize: false });
+    expect([result[0], result[1], result[2], result[27], result[28]]).toStrictEqual([
+      { path: "f0.txt", sha: "sha0", size: 12, content: "content:sha0", oversize: false },
+      { path: "f1.txt", sha: "sha1", size: 4, content: "bin\0", oversize: false },
+      { path: "f2.txt", sha: "sha2", size: 50, content: null, oversize: true },
+      { path: "f27.txt", sha: "sha27", size: 13, content: "content:sha27", oversize: false },
+      { path: "dup.txt", sha: "sha0", size: 12, content: "content:sha0", oversize: false },
+    ]);
+  });
 
+  it("surfaces GraphQL rate limits", async () => {
     const rateLimitFetch = vi.fn(async () =>
       json(
         { errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] },
@@ -241,7 +261,7 @@ describe("readBlobs", () => {
     await expect(
       readBlobs(rateOctokit, "acme", "widget", [{ path: "a.txt", sha: "sha0" }], { maxBytes: 20 }),
     ).rejects.toBeInstanceOf(GitHubRateLimitError);
-    expect(rateLimitFetch).toHaveBeenCalledTimes(1);
+    expect(rateLimitFetch).toHaveBeenCalledOnce();
   });
 });
 
@@ -263,60 +283,69 @@ describe("branches", () => {
     await expect(getBranchHead(octokit, "acme", "widget", "repopulse/deps/empty")).resolves.toBeNull();
   });
 
-  it("tells owned, edited and missing branches apart", async () => {
+  it("tells owned, edited and missing branches apart via inspectBranch", async () => {
     const { octokit } = fakeGitHub(routes);
-    await expect(inspectBranch(octokit, "acme", "widget", "repopulse/deps/npm", "head1")).resolves.toEqual({
+    await expect(inspectBranch(octokit, "acme", "widget", "repopulse/deps/npm", "head1")).resolves.toStrictEqual({
       status: "owned",
       headSha: "head1",
     });
-    await expect(inspectBranch(octokit, "acme", "widget", "repopulse/deps/npm", "old")).resolves.toEqual({
+    await expect(inspectBranch(octokit, "acme", "widget", "repopulse/deps/npm", "old")).resolves.toStrictEqual({
       status: "edited",
       headSha: "head1",
     });
     await expect(inspectBranch(octokit, "acme", "widget", "repopulse/deps/npm", null)).resolves.toMatchObject({
       status: "edited",
     });
-    await expect(inspectBranch(octokit, "acme", "widget", "nope", "head1")).resolves.toEqual({ status: "missing" });
-    await expect(branchIsBotOwned(octokit, "acme", "widget", "repopulse/deps/npm", "head1")).resolves.toBe(true);
-    await expect(branchIsBotOwned(octokit, "acme", "widget", "repopulse/deps/npm", "other")).resolves.toBe(false);
-    await expect(branchIsBotOwned(octokit, "acme", "widget", "nope", "head1")).resolves.toBe(false);
+    await expect(inspectBranch(octokit, "acme", "widget", "nope", "head1")).resolves.toStrictEqual({
+      status: "missing",
+    });
   });
 
-  it("checks whether the branch tree already holds the content", async () => {
+  it("reports bot ownership via branchIsBotOwned", async () => {
+    const { octokit } = fakeGitHub(routes);
+    await expect(branchIsBotOwned(octokit, "acme", "widget", "repopulse/deps/npm", "head1")).resolves.toBeTruthy();
+    await expect(branchIsBotOwned(octokit, "acme", "widget", "repopulse/deps/npm", "other")).resolves.toBeFalsy();
+    await expect(branchIsBotOwned(octokit, "acme", "widget", "nope", "head1")).resolves.toBeFalsy();
+  });
+
+  it("short-circuits treeHasContent for empty files and checks matching tree content", async () => {
     const { octokit, calls } = fakeGitHub({
       [`GET ${R}/git/trees/head1`]: () =>
         json({ tree: [{ path: "requirements.txt", type: "blob", sha: gitBlobSha("django==5.2\n") }] }),
-      [`GET ${R}/git/trees/emptyrepo`]: () => json({ message: "Git Repository is empty." }, { status: 409 }),
     });
-    await expect(treeHasContent(octokit, "acme", "widget", "head1", [])).resolves.toBe(true);
+    await expect(treeHasContent(octokit, "acme", "widget", "head1", [])).resolves.toBeTruthy();
     expect(calls).toHaveLength(0);
     await expect(
       treeHasContent(octokit, "acme", "widget", "head1", [{ path: "requirements.txt", content: "django==5.2\n" }]),
-    ).resolves.toBe(true);
+    ).resolves.toBeTruthy();
     await expect(
       treeHasContent(octokit, "acme", "widget", "head1", [{ path: "requirements.txt", content: "django==5.3\n" }]),
-    ).resolves.toBe(false);
+    ).resolves.toBeFalsy();
+    expect(calls[0]?.url.searchParams.get("recursive")).toBe("1");
+  });
+
+  it("returns false from treeHasContent when the commit or repo is missing or empty", async () => {
+    const { octokit } = fakeGitHub({
+      [`GET ${R}/git/trees/emptyrepo`]: () => json({ message: "Git Repository is empty." }, { status: 409 }),
+    });
     await expect(
       treeHasContent(octokit, "acme", "widget", "gone", [{ path: "requirements.txt", content: "x" }]),
-    ).resolves.toBe(false);
+    ).resolves.toBeFalsy();
     await expect(
       treeHasContent(octokit, "acme", "widget", "emptyrepo", [{ path: "requirements.txt", content: "x" }]),
-    ).resolves.toBe(false);
-    expect(calls[0]?.url.searchParams.get("recursive")).toBe("1");
+    ).resolves.toBeFalsy();
   });
 });
 
-describe("commitFiles", () => {
-  function gitRoutes(refRoutes: Record<string, (call: Call) => Response>) {
-    return {
-      [`GET ${R}/git/commits/base1`]: () => json({ sha: "base1", tree: { sha: "basetree" } }),
-      [`POST ${R}/git/blobs`]: (call: Call) =>
-        json({ sha: gitBlobSha(Buffer.from(String(call.body?.content), "base64")) }, { status: 201 }),
-      [`POST ${R}/git/trees`]: () => json({ sha: "newtree" }, { status: 201 }),
-      [`POST ${R}/git/commits`]: () => json({ sha: "newcommit" }, { status: 201 }),
-      ...refRoutes,
-    };
-  }
+describe(commitFiles, () => {
+  const gitRoutes = (refRoutes: Record<string, (call: Call) => Response>) => ({
+    [`GET ${R}/git/commits/base1`]: () => json({ sha: "base1", tree: { sha: "basetree" } }),
+    [`POST ${R}/git/blobs`]: (call: Call) =>
+      json({ sha: gitBlobSha(Buffer.from(String(call.body?.content), "base64")) }, { status: 201 }),
+    [`POST ${R}/git/trees`]: () => json({ sha: "newtree" }, { status: 201 }),
+    [`POST ${R}/git/commits`]: () => json({ sha: "newcommit" }, { status: 201 }),
+    ...refRoutes,
+  });
   const params = {
     owner: "acme",
     repo: "widget",
@@ -333,30 +362,28 @@ describe("commitFiles", () => {
     const { octokit, calls } = fakeGitHub(
       gitRoutes({ [`POST ${R}/git/refs`]: () => json({ ref: "x" }, { status: 201 }) }),
     );
-    await expect(commitFiles(octokit, { ...params, force: false })).resolves.toEqual({
-      commitSha: "newcommit",
-      treeSha: "newtree",
-    });
+    const result = await commitFiles(octokit, { ...params, force: false });
 
     const blobs = calls.filter((c) => c.path === `${R}/git/blobs`);
-    expect(blobs.map((c) => Buffer.from(String(c.body?.content), "base64").toString("utf8"))).toEqual(
+    expect(blobs.map((c) => Buffer.from(String(c.body?.content), "base64").toString("utf-8"))).toStrictEqual(
       params.files.map((f) => f.content),
     );
-    expect(blobs.every((c) => c.body?.encoding === "base64")).toBe(true);
+    expect(blobs.every((c) => c.body?.encoding === "base64")).toBeTruthy();
 
     const tree = calls.find((c) => c.path === `${R}/git/trees`);
-    expect(tree?.body).toEqual({
+    expect(tree?.body).toStrictEqual({
       base_tree: "basetree",
       tree: params.files.map((f) => ({ path: f.path, mode: "100644", type: "blob", sha: gitBlobSha(f.content) })),
     });
 
     const commit = calls.find((c) => c.method === "POST" && c.path === `${R}/git/commits`);
-    expect(commit?.body).toEqual({ message: params.message, tree: "newtree", parents: ["base1"] });
-    expect(commit?.body).not.toHaveProperty("author");
-    expect(commit?.body).not.toHaveProperty("committer");
+    expect(commit?.body).toStrictEqual({ message: params.message, tree: "newtree", parents: ["base1"] });
 
     const ref = calls.find((c) => c.path === `${R}/git/refs`);
-    expect(ref?.body).toEqual({ ref: "refs/heads/repopulse/deps/npm", sha: "newcommit" });
+    expect({ result, refBody: ref?.body }).toStrictEqual({
+      result: { commitSha: "newcommit", treeSha: "newtree" },
+      refBody: { ref: "refs/heads/repopulse/deps/npm", sha: "newcommit" },
+    });
   });
 
   it("force-updates an existing branch", async () => {
@@ -365,7 +392,7 @@ describe("commitFiles", () => {
     );
     await commitFiles(octokit, { ...params, force: true });
     const patch = calls.find((c) => c.method === "PATCH");
-    expect(patch?.body).toEqual({ sha: "newcommit", force: true });
+    expect(patch?.body).toStrictEqual({ sha: "newcommit", force: true });
   });
 
   it("awaits durable commit preparation before writing the ref", async () => {
@@ -373,7 +400,7 @@ describe("commitFiles", () => {
     const { octokit } = fakeGitHub(
       gitRoutes({
         [`POST ${R}/git/refs`]: () => {
-          expect(persisted).toBe(true);
+          expect(persisted).toBeTruthy();
           return json({ ref: "x" }, { status: 201 });
         },
       }),
@@ -400,7 +427,7 @@ describe("commitFiles", () => {
         },
       }),
     ).rejects.toThrow("Database unavailable");
-    expect(calls.some((call) => call.path.includes("/git/refs"))).toBe(false);
+    expect(calls.some((call) => call.path.includes("/git/refs"))).toBeFalsy();
   });
 
   it("creates the branch when a force update finds it deleted", async () => {
@@ -416,11 +443,11 @@ describe("commitFiles", () => {
     expect(calls.at(-1)?.path).toBe(`${R}/git/refs`);
   });
 
-  it("surfaces ref races as RefUpdateConflictError and supports executable file mode", async () => {
+  it("surfaces ref races as RefUpdateConflictError", async () => {
     const created = fakeGitHub(
       gitRoutes({ [`POST ${R}/git/refs`]: () => json({ message: "Reference already exists" }, { status: 422 }) }),
     );
-    const error = await commitFiles(created.octokit, { ...params, force: false }).catch((e: unknown) => e);
+    const error = await commitFiles(created.octokit, { ...params, force: false }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(RefUpdateConflictError);
     expect((error as RefUpdateConflictError).status).toBe(422);
     expect((error as RefUpdateConflictError).ref).toBe("refs/heads/repopulse/deps/npm");
@@ -446,7 +473,9 @@ describe("commitFiles", () => {
       name: "RefUpdateConflictError",
       status: 422,
     });
+  });
 
+  it("supports executable file mode", async () => {
     const execMode = fakeGitHub(gitRoutes({ [`POST ${R}/git/refs`]: () => json({ ref: "x" }, { status: 201 }) }));
     await commitFiles(execMode.octokit, {
       ...params,
@@ -459,7 +488,7 @@ describe("commitFiles", () => {
 
   it("refuses an empty change", async () => {
     const { octokit } = fakeGitHub({});
-    await expect(commitFiles(octokit, { ...params, files: [], force: false })).rejects.toThrow(/at least one file/);
+    await expect(commitFiles(octokit, { ...params, files: [], force: false })).rejects.toThrow(/at least one file/u);
   });
 });
 
@@ -486,13 +515,13 @@ describe("pull requests", () => {
       [`GET ${R}/pulls/12`]: () => json(pr(12)),
       [`PATCH ${R}/pulls/12`]: () => json(pr(12)),
     });
-    await expect(upsertPullRequest(octokit, { ...input, existingNumber: 12 })).resolves.toEqual({
+    await expect(upsertPullRequest(octokit, { ...input, existingNumber: 12 })).resolves.toStrictEqual({
       number: 12,
       htmlUrl: "https://github.com/acme/widget/pull/12",
       state: "open",
       created: false,
     });
-    expect(calls.at(-1)?.body).toEqual({ title: "Update react", body: "Body" });
+    expect(calls.at(-1)?.body).toStrictEqual({ title: "Update react", body: "Body" });
   });
 
   it("finds an open PR by head, else opens one", async () => {
@@ -513,7 +542,7 @@ describe("pull requests", () => {
       number: 15,
       created: true,
     });
-    expect(fresh.calls.at(-1)?.body).toEqual({
+    expect(fresh.calls.at(-1)?.body).toStrictEqual({
       head: "repopulse/deps/npm",
       base: "main",
       title: "Update react",
@@ -524,7 +553,11 @@ describe("pull requests", () => {
   it("updates the PR another run opened concurrently, or rethrows 422 when none is open", async () => {
     let listed = 0;
     const { octokit } = fakeGitHub({
-      [`GET ${R}/pulls`]: () => json(listed++ === 0 ? [] : [pr(9)]),
+      [`GET ${R}/pulls`]: () => {
+        const isFirst = listed === 0;
+        listed += 1;
+        return json(isFirst ? [] : [pr(9)]);
+      },
       [`POST ${R}/pulls`]: () =>
         json({ message: "A pull request already exists for acme:repopulse/deps/npm." }, { status: 422 }),
       [`PATCH ${R}/pulls/9`]: () => json(pr(9)),
@@ -570,13 +603,16 @@ describe("pull requests", () => {
       number: 12,
       comment: "All updates were applied.",
     });
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`POST ${R}/issues/12/comments`, `PATCH ${R}/pulls/12`]);
-    expect(calls[0]?.body).toEqual({ body: "All updates were applied." });
-    expect(calls[1]?.body).toEqual({ state: "closed" });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toStrictEqual([
+      `POST ${R}/issues/12/comments`,
+      `PATCH ${R}/pulls/12`,
+    ]);
+    expect(calls[0]?.body).toStrictEqual({ body: "All updates were applied." });
+    expect(calls[1]?.body).toStrictEqual({ state: "closed" });
 
     calls.length = 0;
     await closePullRequest(octokit, { owner: "acme", repo: "widget", number: 12 });
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`PATCH ${R}/pulls/12`]);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toStrictEqual([`PATCH ${R}/pulls/12`]);
   });
 
   it("reads the PR state, including merged_at fallback when merged is undefined", async () => {
@@ -584,7 +620,7 @@ describe("pull requests", () => {
       [`GET ${R}/pulls/12`]: () => json({ ...pr(12, "closed"), merged: true, merged_at: "2026-11-01T00:00:00Z" }),
       [`GET ${R}/pulls/14`]: () => json({ ...pr(14, "closed"), merged: undefined, merged_at: "2026-11-01T00:00:00Z" }),
     });
-    await expect(getPullRequestState(octokit, "acme", "widget", 12)).resolves.toEqual({
+    await expect(getPullRequestState(octokit, "acme", "widget", 12)).resolves.toStrictEqual({
       state: "closed",
       merged: true,
       headSha: "head1",
@@ -608,15 +644,22 @@ describe("pull requests", () => {
     const signals: boolean[] = [];
     const fetch = vi.fn(async (reqInput: string | URL | Request, init?: RequestInit) => {
       signals.push(Boolean(init?.signal));
-      if (init?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const url = new URL(
-        typeof reqInput === "string" ? reqInput : reqInput instanceof URL ? reqInput.href : reqInput.url,
-      );
-      if (url.pathname.includes("/git/ref/")) return json({ ref: "refs/heads/main", object: { sha: "h1" } });
-      if (url.pathname.includes("/git/trees/"))
+      if (init?.signal?.aborted === true) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      const url = urlOf(reqInput);
+      if (url.pathname.includes("/git/ref/")) {
+        return json({ ref: "refs/heads/main", object: { sha: "h1" } });
+      }
+      if (url.pathname.includes("/git/trees/")) {
         return json({ tree: [{ path: "a.txt", type: "blob", sha: gitBlobSha("hi") }] });
-      if (url.pathname.includes("/pulls/1")) return json(pr(1));
-      if (url.pathname.includes("/pulls")) return json([pr(1)]);
+      }
+      if (url.pathname.includes("/pulls/1")) {
+        return json(pr(1));
+      }
+      if (url.pathname.includes("/pulls")) {
+        return json([pr(1)]);
+      }
       return json({ id: 1 });
     });
     const octokit = createOctokit({ accessToken: "ghs_test", fetch: fetch as unknown as typeof globalThis.fetch });
@@ -627,7 +670,7 @@ describe("pull requests", () => {
     });
     await getPullRequestState(octokit, "acme", "widget", 1, { signal: controller.signal });
     await closePullRequest(octokit, { owner: "acme", repo: "widget", number: 1, signal: controller.signal });
-    expect(signals).toEqual([true, true, true, true]);
+    expect(signals).toStrictEqual([true, true, true, true]);
 
     controller.abort();
     await expect(getBranchHead(octokit, "acme", "widget", "main", { signal: controller.signal })).rejects.toMatchObject(

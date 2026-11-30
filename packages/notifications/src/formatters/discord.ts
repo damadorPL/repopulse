@@ -2,11 +2,11 @@ import { releaseKindLabel, releaseSummary, truncateText } from "../markdown.js";
 import type { MessageContext, SemverType } from "../types.js";
 
 export const DISCORD_COLORS: Record<SemverType, number> = {
-  MAJOR: 0xef4444,
-  MINOR: 0x3b82f6,
-  PATCH: 0x10b981,
-  PRERELEASE: 0xf59e0b,
-  OTHER: 0x6b7280,
+  MAJOR: 0xef_44_44,
+  MINOR: 0x3b_82_f6,
+  PATCH: 0x10_b9_81,
+  PRERELEASE: 0xf5_9e_0b,
+  OTHER: 0x6b_72_80,
 };
 
 /** Discord allows 4096 characters per embed description; the summary is cut well before that. */
@@ -18,20 +18,20 @@ const FIELD_VALUE_LIMIT = 1024;
 export interface DiscordWebhookPayload {
   username: string;
   allowed_mentions: { parse: string[] };
-  embeds: Array<{
+  embeds: {
     title: string;
     url: string;
     color: number;
     description: string;
     author?: { name: string; url: string; icon_url?: string };
-    fields: Array<{ name: string; value: string; inline: boolean }>;
+    fields: { name: string; value: string; inline: boolean }[];
     footer: { text: string };
     timestamp: string;
-  }>;
+  }[];
 }
 
 /** Discord Rich Embed. `allowed_mentions` stops release notes from pinging `@everyone` or roles. */
-export function formatDiscordPayload(ctx: MessageContext): DiscordWebhookPayload {
+export const formatDiscordPayload = (ctx: MessageContext): DiscordWebhookPayload => {
   const { release, repository, rule } = ctx;
   const link = `\n\n[Read in RepoPulse](${ctx.readerUrl})`;
   const summary = truncateText(releaseSummary(release), DISCORD_SUMMARY_LIMIT);
@@ -41,7 +41,9 @@ export function formatDiscordPayload(ctx: MessageContext): DiscordWebhookPayload
     { name: "Version", value: truncateText(release.tagName, FIELD_VALUE_LIMIT), inline: true },
     { name: "Type", value: releaseKindLabel(release), inline: true },
   ];
-  if (rule.tag) fields.push({ name: "Tag", value: truncateText(rule.tag.name, FIELD_VALUE_LIMIT), inline: true });
+  if (rule.tag !== null && rule.tag !== undefined) {
+    fields.push({ name: "Tag", value: truncateText(rule.tag.name, FIELD_VALUE_LIMIT), inline: true });
+  }
 
   return {
     username: "RepoPulse",
@@ -60,12 +62,14 @@ export function formatDiscordPayload(ctx: MessageContext): DiscordWebhookPayload
         author: {
           name: truncateText(repository.fullName, TITLE_LIMIT),
           url: repository.htmlUrl,
-          ...(repository.avatarUrl ? { icon_url: repository.avatarUrl } : {}),
+          ...(repository.avatarUrl !== null && repository.avatarUrl !== undefined && repository.avatarUrl !== ""
+            ? { icon_url: repository.avatarUrl }
+            : {}),
         },
         fields,
-        footer: { text: ctx.test ? "RepoPulse · test notification" : "RepoPulse" },
+        footer: { text: ctx.test === true ? "RepoPulse · test notification" : "RepoPulse" },
         timestamp: release.publishedAt.toISOString(),
       },
     ],
   };
-}
+};

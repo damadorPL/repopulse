@@ -69,25 +69,19 @@ export class LockJobError extends Error {
  * that starts with a letter or digit (never `-`, `.` or `_`) and uses only URL-safe characters. ≤ 214 chars.
  */
 const NPM_NAME_PART = "[A-Za-z0-9][A-Za-z0-9._~-]*";
-const NPM_NAME = new RegExp(`^(?:@${NPM_NAME_PART}/)?${NPM_NAME_PART}$`);
+const NPM_NAME = new RegExp(`^(?:@${NPM_NAME_PART}/)?${NPM_NAME_PART}$`, "u");
 
-export function isValidNpmName(name: string): boolean {
-  return name.length <= 214 && NPM_NAME.test(name);
-}
+export const isValidNpmName = (name: string): boolean => name.length <= 214 && NPM_NAME.test(name);
 
 /** PEP 508 distribution name: letters / digits, with `.`, `_`, `-` only between them. */
-const PYTHON_NAME = /^(?:[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9])$/;
+const PYTHON_NAME = /^(?:[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9])$/u;
 
-export function isValidPythonName(name: string): boolean {
-  return name.length <= 214 && PYTHON_NAME.test(name);
-}
+export const isValidPythonName = (name: string): boolean => name.length <= 214 && PYTHON_NAME.test(name);
 
 /** A version token (npm semver or PEP 440 public / local version). Starts with a digit or `v`, no spaces. */
-const VERSION = /^v?[0-9][A-Za-z0-9.+!_-]*$/;
+const VERSION = /^v?[0-9][A-Za-z0-9.+!_-]*$/u;
 
-export function isValidVersion(version: string): boolean {
-  return version.length <= 128 && VERSION.test(version);
-}
+export const isValidVersion = (version: string): boolean => version.length <= 128 && VERSION.test(version);
 
 export interface Upgrade {
   name: string;
@@ -95,22 +89,28 @@ export interface Upgrade {
 }
 
 /** Validate every upgrade for the ecosystem of `pm` and drop duplicates (first one wins). */
-export function validateUpgrades(pm: SandboxPackageManager, upgrades: readonly Upgrade[]): Upgrade[] {
+export const validateUpgrades = (pm: SandboxPackageManager, upgrades: readonly Upgrade[]): Upgrade[] => {
   const python = pm === "UV" || pm === "POETRY";
   const seen = new Set<string>();
   const out: Upgrade[] = [];
   for (const upgrade of upgrades) {
     const validName = python ? isValidPythonName(upgrade.name) : isValidNpmName(upgrade.name);
-    if (!validName) throw new LockJobError("BAD_REQUEST", "invalid package name in upgrade list");
-    if (!isValidVersion(upgrade.version)) throw new LockJobError("BAD_REQUEST", "invalid version in upgrade list");
+    if (!validName) {
+      throw new LockJobError("BAD_REQUEST", "invalid package name in upgrade list");
+    }
+    if (!isValidVersion(upgrade.version)) {
+      throw new LockJobError("BAD_REQUEST", "invalid version in upgrade list");
+    }
     // PEP 503 normalization for Python names, exact match for npm.
-    const key = python ? upgrade.name.toLowerCase().replace(/[-_.]+/g, "-") : upgrade.name;
-    if (seen.has(key)) continue;
+    const key = python ? upgrade.name.toLowerCase().replaceAll(/[-_.]+/gu, "-") : upgrade.name;
+    if (seen.has(key)) {
+      continue;
+    }
     seen.add(key);
     out.push({ name: upgrade.name, version: upgrade.version });
   }
   return out;
-}
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Commands
@@ -138,7 +138,7 @@ export interface CommandInput {
  * The command(s) to run in the workdir. Names must already be validated ({@link validateUpgrades}); this
  * function validates them again so it is safe on its own.
  */
-export function buildCommands(input: CommandInput, ctx: CommandContext): CommandStep[] {
+export const buildCommands = (input: CommandInput, ctx: CommandContext): CommandStep[] => {
   const upgrades = validateUpgrades(input.packageManager, input.upgrade);
   const names = upgrades.map((u) => u.name);
   const needsNames = input.lockfileOnly && input.packageManager !== "UV";
@@ -151,7 +151,9 @@ export function buildCommands(input: CommandInput, ctx: CommandContext): Command
       const flags = ["--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"];
       // `npm update` keeps package.json ranges (it saves only with `--save`) and updates the lockfile in place.
       // Never add `--no-save`: with npm it also stops package-lock.json from being written.
-      if (input.lockfileOnly) return [{ command: "npm", args: ["update", ...flags, ...names] }];
+      if (input.lockfileOnly) {
+        return [{ command: "npm", args: ["update", ...flags, ...names] }];
+      }
       return [{ command: "npm", args: ["install", ...flags] }];
     }
     case "PNPM": {
@@ -169,7 +171,9 @@ export function buildCommands(input: CommandInput, ctx: CommandContext): Command
       // `--no-env-file`: Bun would otherwise load `.env*` files from the tree.
       const flags = ["--lockfile-only", "--ignore-scripts", "--no-env-file"];
       const install: CommandStep = { command: "bun", args: ["install", ...flags] };
-      if (!input.lockfileOnly) return [install];
+      if (!input.lockfileOnly) {
+        return [install];
+      }
       // `bun update <name>` bumps within the range but also rewrites the package.json range (and the specifier in
       // bun.lock); `--no-save` would skip the lockfile too. So: update, restore the manifests, then install, which
       // keeps the newer locked versions (they still satisfy the original ranges) and restores the specifiers.
@@ -182,98 +186,134 @@ export function buildCommands(input: CommandInput, ctx: CommandContext): Command
     case "UV": {
       // One `--upgrade-package name==version` per planned upgrade; the rest of uv.lock stays as locked.
       const args = ["lock"];
-      for (const u of upgrades) args.push("--upgrade-package", `${u.name}==${u.version}`);
+      for (const u of upgrades) {
+        args.push("--upgrade-package", `${u.name}==${u.version}`);
+      }
       return [{ command: "uv", args }];
     }
     case "POETRY": {
       // Global options first. `--no-plugins` also skips `[tool.poetry.requires-plugins]` project plugins.
       const global = ["--no-plugins", "--no-interaction", "--no-ansi"];
       // Poetry 2 `lock` keeps unrelated locked versions; `update --lock <names>` refreshes only those packages.
-      if (input.lockfileOnly) return [{ command: "poetry", args: [...global, "update", "--lock", ...names] }];
+      if (input.lockfileOnly) {
+        return [{ command: "poetry", args: [...global, "update", "--lock", ...names] }];
+      }
       return [{ command: "poetry", args: [...global, "lock"] }];
     }
+    default: {
+      const exhaustive: never = input.packageManager;
+      throw new Error(`Unsupported package manager: ${String(exhaustive)}`);
+    }
   }
-}
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tool versions
 // ---------------------------------------------------------------------------------------------------------------
 
 /** Major of a version string such as `12.2.1`, `v1.4.3` or `0.13.1`; `null` when unparsable. */
-function majorOf(version: string): number | null {
-  const match = /^v?(\d+)(?:\.|$)/.exec(version.trim());
-  return match ? Number(match[1]) : null;
-}
+const majorOf = (version: string): number | null => {
+  const match = /^v?(?<major>\d+)(?:\.|$)/u.exec(version.trim());
+  return match?.groups?.major === undefined ? null : Number(match.groups.major);
+};
 
 /**
  * Whether a semver range admits the given major (coarse: only the leading comparator of each `||` alternative and
  * an optional `<N` upper bound are looked at). Unparsable ranges are accepted; the post-run format check still
  * protects the lockfile.
  */
-export function rangeAllowsMajor(range: string, major: number): boolean {
-  return range.split("||").some((raw) => {
+export const rangeAllowsMajor = (range: string, major: number): boolean =>
+  range.split("||").some((raw) => {
     const alt = raw.trim();
-    if (alt === "" || alt === "*" || /^[xX]$/.test(alt) || alt === "latest") return true;
-    const lower = /^>=?\s*v?(\d+)/.exec(alt);
-    if (lower) {
-      if (Number(lower[1]) > major) return false;
-      const upper = /<(=?)\s*v?(\d+)((?:\.\d+)*)/.exec(alt);
-      if (!upper) return true;
-      const bound = Number(upper[2]);
+    if (alt === "" || alt === "*" || /^[xX]$/u.test(alt) || alt === "latest") {
+      return true;
+    }
+    const lower = /^>=?\s*v?(?<major>\d+)/u.exec(alt);
+    if (lower?.groups?.major !== undefined) {
+      if (Number(lower.groups.major) > major) {
+        return false;
+      }
+      const upper = /<(?<eq>=?)\s*v?(?<major>\d+)(?<rest>(?:\.\d+)*)/u.exec(alt);
+      if (upper?.groups?.major === undefined) {
+        return true;
+      }
+      const bound = Number(upper.groups.major);
       // `<=N`, `<N.1` admit major N; `<N` / `<N.0.0` do not.
-      const inclusive = upper[1] === "=" || /[1-9]/.test(upper[3] ?? "");
+      const inclusive = upper.groups.eq === "=" || /[1-9]/u.test(upper.groups.rest ?? "");
       return inclusive ? major <= bound : major < bound;
     }
-    const exact = /^(?:[\^~=]|~>)?\s*v?(\d+)/.exec(alt);
-    if (exact) return Number(exact[1]) === major;
+    const exact = /^(?:[\^~=]|~>)?\s*v?(?<major>\d+)/u.exec(alt);
+    if (exact?.groups?.major !== undefined) {
+      return Number(exact.groups.major) === major;
+    }
     return true;
   });
-}
 
 /** The lockfile format version, `null` when it can't be read. */
-export function lockfileFormat(pm: SandboxPackageManager, content: string): string | null {
+export const lockfileFormat = (pm: SandboxPackageManager, content: string): string | null => {
   const head = content.slice(0, 64 * 1024);
   let match: RegExpExecArray | null;
   switch (pm) {
-    case "NPM":
-      match = /"lockfileVersion"\s*:\s*(\d+)/.exec(head);
+    case "NPM": {
+      match = /"lockfileVersion"\s*:\s*(?<version>\d+)/u.exec(head);
       break;
-    case "PNPM": {
-      const matches = [...content.matchAll(/^lockfileVersion:[ \t]*['"]?([0-9][0-9.]*)['"]?[ \t]*$/gm)];
-      if (matches.length === 0) return null;
-      const first = matches[0]![1]!;
-      return matches.every((m) => m[1] === first) ? first : null;
     }
-    case "BUN":
-      match = /"lockfileVersion"\s*:\s*(\d+)/.exec(head);
+    case "PNPM": {
+      const matches = [...content.matchAll(/^lockfileVersion:[ \t]*['"]?(?<version>[0-9][0-9.]*)['"]?[ \t]*$/gmu)];
+      const first = matches[0]?.groups?.version;
+      if (first === undefined) {
+        return null;
+      }
+      return matches.every((m) => m.groups?.version === first) ? first : null;
+    }
+    case "BUN": {
+      match = /"lockfileVersion"\s*:\s*(?<version>\d+)/u.exec(head);
       break;
-    case "UV":
-      match = /^version\s*=\s*(\d+)\s*$/m.exec(head);
+    }
+    case "UV": {
+      match = /^version\s*=\s*(?<version>\d+)\s*$/mu.exec(head);
       break;
-    case "POETRY":
+    }
+    case "POETRY": {
       // `[metadata]` is at the end of poetry.lock: search the whole file.
-      match = /^lock-version\s*=\s*["']([0-9][0-9.]*)["']\s*$/m.exec(content);
+      match = /^lock-version\s*=\s*["'](?<version>[0-9][0-9.]*)["']\s*$/mu.exec(content);
       break;
+    }
+    default: {
+      const exhaustive: never = pm;
+      throw new Error(`Unsupported package manager: ${String(exhaustive)}`);
+    }
   }
-  return match?.[1] ?? null;
-}
+  return match?.groups?.version ?? null;
+};
 
 /** Throws `UNSUPPORTED_TOOL_VERSION` when the pinned tools would write the lockfile in another format. */
-function checkLockfileFormat(pm: SandboxPackageManager, content: string): void {
+const checkLockfileFormat = (pm: SandboxPackageManager, content: string): void => {
   const format = lockfileFormat(pm, content);
-  if (format === null) throw new LockJobError("UNSUPPORTED_TOOL_VERSION", "unrecognized lockfile format");
+  if (format === null) {
+    throw new LockJobError("UNSUPPORTED_TOOL_VERSION", "unrecognized lockfile format");
+  }
   const ok = (() => {
     switch (pm) {
-      case "NPM":
+      case "NPM": {
         return (NPM_LOCKFILE_VERSIONS as readonly string[]).includes(format);
-      case "PNPM":
+      }
+      case "PNPM": {
         return majorOf(format) === PNPM_LOCKFILE_MAJOR;
-      case "BUN":
+      }
+      case "BUN": {
         return (BUN_LOCKFILE_VERSIONS as readonly string[]).includes(format);
-      case "UV":
+      }
+      case "UV": {
         return format === UV_LOCKFILE_VERSION;
-      case "POETRY":
+      }
+      case "POETRY": {
         return majorOf(format) === POETRY_LOCK_MAJOR;
+      }
+      default: {
+        const exhaustive: never = pm;
+        throw new Error(`Unsupported package manager: ${String(exhaustive)}`);
+      }
     }
   })();
   if (!ok) {
@@ -282,43 +322,55 @@ function checkLockfileFormat(pm: SandboxPackageManager, content: string): void {
       `lockfile format ${format} is not supported by the sandbox's ${TOOL_FOR[pm]}`,
     );
   }
-}
+};
 
 interface PackageManagerSpec {
   name: string;
   version: string;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** `packageManager` (`pnpm@10.12.1+sha512…`) and `devEngines.packageManager` entries of a package.json. */
-export function declaredPackageManagers(packageJson: string): PackageManagerSpec[] {
+export const declaredPackageManagers = (packageJson: string): PackageManagerSpec[] => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(packageJson);
   } catch {
     throw new LockJobError("BAD_REQUEST", "package.json is not valid JSON");
   }
-  if (!isRecord(parsed)) return [];
+  if (!isRecord(parsed)) {
+    return [];
+  }
   const out: PackageManagerSpec[] = [];
   if (typeof parsed.packageManager === "string") {
-    const match = /^(@?[^@\s]+)@([^+\s]+)/.exec(parsed.packageManager.trim());
-    if (match?.[1] !== undefined && match[2] !== undefined) out.push({ name: match[1], version: match[2] });
+    const match = /^(?<name>@?[^@\s]+)@(?<version>[^+\s]+)/u.exec(parsed.packageManager.trim());
+    if (match?.groups?.name !== undefined && match.groups.version !== undefined) {
+      out.push({ name: match.groups.name, version: match.groups.version });
+    }
   }
-  const devEngines = parsed.devEngines;
+  const { devEngines } = parsed;
   if (isRecord(devEngines)) {
     const pmField = devEngines.packageManager;
-    const entries = Array.isArray(pmField) ? pmField : pmField ? [pmField] : [];
+    let entries: unknown[] = [];
+    if (Array.isArray(pmField)) {
+      entries = pmField;
+    } else if (isRecord(pmField)) {
+      entries = [pmField];
+    }
     for (const entry of entries) {
-      if (!isRecord(entry)) continue;
+      if (!isRecord(entry)) {
+        continue;
+      }
       const { name, version } = entry;
-      if (typeof name === "string") out.push({ name, version: typeof version === "string" ? version : "*" });
+      if (typeof name === "string") {
+        out.push({ name, version: typeof version === "string" ? version : "*" });
+      }
     }
   }
   return out;
-}
+};
 
 export interface ToolCheckInput {
   packageManager: SandboxPackageManager;
@@ -332,7 +384,7 @@ export interface ToolCheckInput {
  * Refuse with `UNSUPPORTED_TOOL_VERSION` when the tool is missing, when the project pins another major of the tool
  * (`packageManager` / `devEngines.packageManager`), or when its lockfile has a format the pinned tool would change.
  */
-export function checkToolVersions(input: ToolCheckInput, tools: ToolVersions): void {
+export const checkToolVersions = (input: ToolCheckInput, tools: ToolVersions): void => {
   const tool = TOOL_FOR[input.packageManager];
   const installed = tools[tool];
   const installedMajor = installed === MISSING ? null : majorOf(installed);
@@ -358,5 +410,7 @@ export function checkToolVersions(input: ToolCheckInput, tools: ToolVersions): v
     }
   }
 
-  if (input.lockfile !== undefined) checkLockfileFormat(input.packageManager, input.lockfile);
-}
+  if (input.lockfile !== undefined) {
+    checkLockfileFormat(input.packageManager, input.lockfile);
+  }
+};

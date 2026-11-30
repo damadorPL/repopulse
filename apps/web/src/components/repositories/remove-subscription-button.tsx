@@ -14,7 +14,7 @@ import { removeSubscriptionAction } from "@/server/actions/repositories";
  * "Stop tracking" with a confirmation dialog. `redirectTo` navigates away after removal (the
  * settings page of the repository no longer exists then); `withLabel` shows a full button.
  */
-export function RemoveSubscriptionButton({
+export const RemoveSubscriptionButton = ({
   subscriptionId,
   fullName,
   redirectTo,
@@ -24,12 +24,12 @@ export function RemoveSubscriptionButton({
   fullName: string;
   redirectTo?: Route;
   withLabel?: boolean;
-}) {
+}) => {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  function remove() {
+  const remove = () => {
     startTransition(async () => {
       const result = await removeSubscriptionAction({ subscriptionId });
       if (!result.ok) {
@@ -38,9 +38,11 @@ export function RemoveSubscriptionButton({
       }
       setOpen(false);
       toast.success(`Stopped tracking ${fullName}`);
-      if (redirectTo) router.push(redirectTo);
+      if (redirectTo !== undefined && redirectTo.length > 0) {
+        router.push(redirectTo);
+      }
     });
-  }
+  };
 
   const trigger = withLabel ? (
     <Button variant="destructive" size="sm">
@@ -71,4 +73,4 @@ export function RemoveSubscriptionButton({
       onConfirm={remove}
     />
   );
-}
+};

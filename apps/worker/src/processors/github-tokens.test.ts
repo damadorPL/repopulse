@@ -4,29 +4,29 @@ import { MAX_TOKEN_CANDIDATES, tokenCandidates } from "./github-tokens.js";
 
 vi.mock("@repopulse/db", () => ({
   decryptToken: (value: string) => {
-    if (value === "corrupt") throw new Error("bad key");
+    if (value === "corrupt") {
+      throw new Error("bad key");
+    }
     return `plain:${value}`;
   },
 }));
 
-function fakePrisma(rows: Array<[string, string]>) {
-  return {
-    userSubscription: {
-      findMany: vi.fn(async () =>
-        rows.map(([userId, enc]) => ({
-          userId,
-          user: { githubAccessTokenEncrypted: enc },
-        })),
-      ),
-    },
-  };
-}
+const fakePrisma = (rows: [string, string][]) => ({
+  userSubscription: {
+    findMany: vi.fn(async () =>
+      rows.map(([userId, enc]) => ({
+        userId,
+        user: { githubAccessTokenEncrypted: enc },
+      })),
+    ),
+  },
+});
 
-describe("tokenCandidates", () => {
+describe(tokenCandidates, () => {
   it("returns only the anonymous candidate when no subscriber has a token", async () => {
     const prisma = fakePrisma([]);
     const res = await tokenCandidates(prisma as never, "repo1", undefined);
-    expect(res).toEqual([{ userId: null, token: undefined }]);
+    expect(res).toStrictEqual([{ userId: null, token: undefined }]);
     expect(prisma.userSubscription.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: MAX_TOKEN_CANDIDATES + 1 }),
     );
@@ -40,7 +40,7 @@ describe("tokenCandidates", () => {
       ["u4", "t4"],
     ]);
     const res = await tokenCandidates(prisma as never, "repo1", undefined);
-    expect(res).toEqual([
+    expect(res).toStrictEqual([
       { userId: "u1", token: "plain:t1" },
       { userId: "u2", token: "plain:t2" },
       { userId: "u3", token: "plain:t3" },
@@ -56,7 +56,7 @@ describe("tokenCandidates", () => {
       ["u4", "t4"],
     ]);
     const res = await tokenCandidates(prisma as never, "repo1", undefined);
-    expect(res).toEqual([
+    expect(res).toStrictEqual([
       { userId: "u1", token: "plain:t1" },
       { userId: "u3", token: "plain:t3" },
       { userId: "u4", token: "plain:t4" },
@@ -71,7 +71,7 @@ describe("tokenCandidates", () => {
       ["u3", "t3"],
     ]);
     const res = await tokenCandidates(prisma as never, "repo1", "u3");
-    expect(res).toEqual([
+    expect(res).toStrictEqual([
       { userId: "u3", token: "plain:t3" },
       { userId: "u1", token: "plain:t1" },
       { userId: "u2", token: "plain:t2" },

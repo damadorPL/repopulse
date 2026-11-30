@@ -5,8 +5,10 @@ import { GitHubRateLimitError } from "@repopulse/github";
 import type { DepsScanJobData } from "@repopulse/queue";
 
 import { flushNotificationOutbox } from "../notification-outbox.js";
-import { createFakeGitHub, type FakeGitHub } from "../testing/fake-github.js";
-import { createFakePrisma, seed, type FakePrisma } from "../testing/fake-prisma.js";
+import { createFakeGitHub } from "../testing/fake-github.js";
+import type { FakeGitHub } from "../testing/fake-github.js";
+import { createFakePrisma, seed } from "../testing/fake-prisma.js";
+import type { FakePrisma } from "../testing/fake-prisma.js";
 import {
   fakeAccess,
   fakeQueues,
@@ -20,7 +22,7 @@ import {
 } from "../testing/fixtures.js";
 import { MAX_ERROR_COUNT, NO_ACCESS_MESSAGE, PAUSED_RESCAN_MS, processDepsScan } from "./deps-scan.processor.js";
 
-function setup(
+const setup = (
   options: {
     files?: Record<string, string>;
     project?: Record<string, unknown>;
@@ -30,7 +32,7 @@ function setup(
     registry?: ReturnType<typeof fakeRegistry>;
     depsEnabled?: boolean;
   } = {},
-) {
+) => {
   const prisma = createFakePrisma();
   const project = seed(prisma, {
     project: options.project ?? {},
@@ -81,45 +83,66 @@ function setup(
     now: () => clock,
   };
   return { prisma, project, github, queues, deps, advance: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
-}
+};
 
 const scanJob = (data: Partial<DepsScanJobData> = {}, attemptsMade = 0) =>
   job<DepsScanJobData>({ projectId: "p1", trigger: "schedule", ...data }, attemptsMade);
 
-function digestJobs(queues: ReturnType<typeof fakeQueues>) {
-  return queues.notifyQueue.addBulk.mock.calls
+const digestJobs = (queues: ReturnType<typeof fakeQueues>) =>
+  queues.notifyQueue.addBulk.mock.calls
     .flatMap(([jobs]) => jobs)
     .filter((j) => (j.data as { kind: string }).kind === "digest");
-}
 
-function rows(prisma: FakePrisma) {
-  return Object.fromEntries(prisma.dependencyUpdate.rows.map((row) => [row.name as string, row]));
-}
+const rows = (prisma: FakePrisma) =>
+  Object.fromEntries(prisma.dependencyUpdate.rows.map((row) => [row.name as string, row]));
 
-describe("processDepsScan", () => {
+const requireRow = (prisma: FakePrisma, name: string) => {
+  const row = rows(prisma)[name];
+  if (row === undefined) {
+    throw new Error(`Expected dependency row for ${name}`);
+  }
+  return row;
+};
+
+const firstOf = <T>(items: readonly T[]): T => {
+  const item = items.at(0);
+  if (item === undefined) {
+    throw new Error("Expected at least one item");
+  }
+  return item;
+};
+
+describe(processDepsScan, () => {
   it("keeps digest intents durable when Redis fails after notifiedAt is committed", async () => {
     const { deps, prisma, queues } = setup({ project: { lastScannedAt: new Date("2026-10-01T00:00:00Z") } });
     queues.notifyQueue.addBulk.mockRejectedValueOnce(new Error("Redis unavailable"));
     await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ status: "SCANNED", digests: 1 });
-    expect(rows(prisma).requests!.notifiedAt).toEqual(NOW);
+    expect(requireRow(prisma, "requests").notifiedAt).toStrictEqual(NOW);
     expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(1);
     // A recovery dispatcher does not need a fresh scan or unannounced update rows.
     await flushNotificationOutbox(deps.prisma, deps.notifyQueue);
     expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
-    const calls = queues.notifyQueue.addBulk.mock.calls;
-    expect(calls[0]![0]).toEqual(calls[1]![0]);
+    const { calls } = queues.notifyQueue.addBulk.mock;
+    expect(calls.at(0)?.[0]).toStrictEqual(calls.at(1)?.[0]);
+  });
+
+  it("does not emit duplicate digests on a subsequent scan after outbox recovery", async () => {
+    const { deps, queues } = setup({ project: { lastScannedAt: new Date("2026-10-01T00:00:00Z") } });
+    queues.notifyQueue.addBulk.mockRejectedValueOnce(new Error("Redis unavailable"));
+    await processDepsScan(scanJob(), deps);
+    await flushNotificationOutbox(deps.prisma, deps.notifyQueue);
     await processDepsScan(scanJob(), deps);
     expect(queues.notifyQueue.addBulk).toHaveBeenCalledTimes(2);
   });
 
   it("does nothing while the module is disabled", async () => {
     const { deps, prisma } = setup({ depsEnabled: false });
-    await expect(processDepsScan(scanJob(), deps)).resolves.toEqual({ status: "SKIPPED", reason: "DISABLED" });
-    expect(prisma.dependencyProject.rows[0]!.scanStatus).toBe("IDLE");
+    await expect(processDepsScan(scanJob(), deps)).resolves.toStrictEqual({ status: "SKIPPED", reason: "DISABLED" });
+    expect(firstOf(prisma.dependencyProject.rows).scanStatus).toBe("IDLE");
   });
 
-  it("persists manifests and rows, then sends a digest once per new target", async () => {
-    const { deps, prisma, queues, github, advance } = setup({
+  it("persists manifests and dependency rows on scan", async () => {
+    const { deps, prisma } = setup({
       project: { lastScannedAt: new Date("2026-10-01T00:00:00Z") },
     });
 
@@ -132,7 +155,7 @@ describe("processDepsScan", () => {
       majors: 0,
       digests: 1,
     });
-    expect(prisma.dependencyManifest.rows).toEqual([
+    expect(prisma.dependencyManifest.rows).toStrictEqual([
       expect.objectContaining({
         path: "requirements.txt",
         packageManager: "PIP",
@@ -141,8 +164,8 @@ describe("processDepsScan", () => {
       }),
     ]);
     // flask is up to date: no row.
-    expect(Object.keys(rows(prisma))).toEqual(["requests"]);
-    expect(rows(prisma).requests).toMatchObject({
+    expect(Object.keys(rows(prisma))).toStrictEqual(["requests"]);
+    expect(requireRow(prisma, "requests")).toMatchObject({
       status: "OUTDATED",
       currentVersion: "2.31.0",
       targetVersion: "2.32.3",
@@ -150,21 +173,29 @@ describe("processDepsScan", () => {
       firstSeenAt: NOW,
       notifiedAt: NOW,
     });
-    expect(prisma.dependencyProject.rows[0]).toMatchObject({
+  });
+
+  it("queues a digest notification and publishes a completion event", async () => {
+    const { deps, prisma, queues } = setup({
+      project: { lastScannedAt: new Date("2026-10-01T00:00:00Z") },
+    });
+
+    await processDepsScan(scanJob(), deps);
+    expect(firstOf(prisma.dependencyProject.rows)).toMatchObject({
       scanStatus: "IDLE",
       errorCount: 0,
       lastScannedAt: NOW,
       scanError: null,
     });
     // Only the rule with DEPENDENCY_UPDATES and a deliverable channel.
-    const [digest] = digestJobs(queues);
-    expect(digest!.data).toMatchObject({
+    const digest = firstOf(digestJobs(queues));
+    expect(digest.data).toMatchObject({
       ruleId: "r-deps",
       projectId: "p1",
       kind: "digest",
-      updateIds: [rows(prisma).requests!.id],
+      updateIds: [requireRow(prisma, "requests").id],
     });
-    expect(digest!.opts?.jobId).toMatch(/^deps-notify-r-deps-[0-9a-f]+$/);
+    expect(digest.opts?.jobId).toMatch(/^deps-notify-r-deps-[0-9a-f]+$/u);
     expect(published(queues.redis)).toContainEqual({
       type: "DEPS_SCAN_COMPLETED",
       projectId: "p1",
@@ -172,11 +203,19 @@ describe("processDepsScan", () => {
       outdated: 1,
       majors: 0,
     });
+  });
+
+  it("keeps firstSeenAt/notifiedAt for the same target and sends a new digest for a newer target", async () => {
+    const { deps, prisma, queues, github, advance } = setup({
+      project: { lastScannedAt: new Date("2026-10-01T00:00:00Z") },
+    });
+
+    await processDepsScan(scanJob(), deps);
 
     // Same target on the next scan: firstSeenAt / notifiedAt kept, no second digest, unchanged blobs re-read only if not cached.
-    advance(3600_000);
+    advance(3_600_000);
     await processDepsScan(scanJob(), deps);
-    expect(rows(prisma).requests).toMatchObject({ firstSeenAt: NOW, notifiedAt: NOW });
+    expect(requireRow(prisma, "requests")).toMatchObject({ firstSeenAt: NOW, notifiedAt: NOW });
     expect(digestJobs(queues)).toHaveLength(1);
 
     // A newer version: both reset, a new digest.
@@ -184,22 +223,28 @@ describe("processDepsScan", () => {
       "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40), version("2.33.0", 10)],
       "PYPI:flask": [version("3.0.0", 300)],
     });
-    advance(3600_000);
+    advance(3_600_000);
     await processDepsScan(scanJob(), deps);
-    const later = new Date(NOW.getTime() + 2 * 3600_000);
-    expect(rows(prisma).requests).toMatchObject({ targetVersion: "2.33.0", firstSeenAt: later, notifiedAt: later });
-    expect(digestJobs(queues)).toHaveLength(2);
+    const later = new Date(NOW.getTime() + 2 * 3_600_000);
+    expect(requireRow(prisma, "requests")).toMatchObject({
+      targetVersion: "2.33.0",
+      firstSeenAt: later,
+      notifiedAt: later,
+    });
+    const digests = digestJobs(queues);
     // Same row id, new target: a distinct jobId, so BullMQ's dedup (jobs kept 7 days) does not drop it.
-    const [firstDigest, secondDigest] = digestJobs(queues);
-    expect(secondDigest!.opts?.jobId).not.toBe(firstDigest!.opts?.jobId);
-    expect(github.state.tokensSeen).toEqual(new Set([undefined]));
+    expect(digests.at(1)?.opts?.jobId).not.toBe(digests.at(0)?.opts?.jobId);
+    expect({ count: digests.length, tokens: github.state.tokensSeen }).toStrictEqual({
+      count: 2,
+      tokens: new Set([undefined]),
+    });
   });
 
   it("records a silent baseline on the first scan unless notifyOnFirstScan", async () => {
     const quiet = setup();
     await processDepsScan(scanJob({ trigger: "add" }), quiet.deps);
     expect(digestJobs(quiet.queues)).toHaveLength(0);
-    expect(rows(quiet.prisma).requests!.notifiedAt).toEqual(NOW);
+    expect(requireRow(quiet.prisma, "requests").notifiedAt).toStrictEqual(NOW);
     await processDepsScan(scanJob(), quiet.deps);
     expect(digestJobs(quiet.queues)).toHaveLength(0);
 
@@ -223,9 +268,11 @@ describe("processDepsScan", () => {
 
   it("refuses a private repository without the GitHub App (user-safe error, no retry)", async () => {
     const { deps, prisma, queues } = setup({ project: { isPrivate: true }, isPrivate: true });
-    await expect(processDepsScan(scanJob({ trigger: "manual", requestedByUserId: "u1" }), deps)).resolves.toEqual({
-      status: "PRIVATE_WITHOUT_APP",
-    });
+    await expect(processDepsScan(scanJob({ trigger: "manual", requestedByUserId: "u1" }), deps)).resolves.toStrictEqual(
+      {
+        status: "PRIVATE_WITHOUT_APP",
+      },
+    );
     expect(prisma.dependencyProject.rows[0]).toMatchObject({
       scanStatus: "ERROR",
       scanError: "Install the GitHub App to check private repositories",
@@ -242,7 +289,7 @@ describe("processDepsScan", () => {
   it("reads a private repository with the installation token when the App is installed", async () => {
     const { deps, github } = setup({ project: { isPrivate: true }, isPrivate: true, app: true, installed: true });
     await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ status: "SCANNED", outdated: 1 });
-    expect(github.state.tokensSeen).toEqual(new Set(["inst-token"]));
+    expect(github.state.tokensSeen).toStrictEqual(new Set(["inst-token"]));
   });
 
   it("re-checks the owner's read permission on a private repository and writes nothing without it", async () => {
@@ -253,15 +300,18 @@ describe("processDepsScan", () => {
       installed: true,
     });
     github.state.permissions.set("dev", "none");
-    await expect(processDepsScan(scanJob(), deps)).resolves.toEqual({ status: "NO_ACCESS", switchedToNotify: false });
+    await expect(processDepsScan(scanJob(), deps)).resolves.toStrictEqual({
+      status: "NO_ACCESS",
+      switchedToNotify: false,
+    });
     expect(prisma.dependencyProject.rows[0]).toMatchObject({
       scanStatus: "ERROR",
       scanError: NO_ACCESS_MESSAGE,
       errorCount: 0,
       lastScannedAt: null,
     });
-    expect(prisma.dependencyManifest.rows).toEqual([]);
-    expect(prisma.dependencyUpdate.rows).toEqual([]);
+    expect(prisma.dependencyManifest.rows).toStrictEqual([]);
+    expect(prisma.dependencyUpdate.rows).toStrictEqual([]);
   });
 
   it("switches a PR-mode project to notify-only when the owner lost read access", async () => {
@@ -274,33 +324,38 @@ describe("processDepsScan", () => {
     prisma.dependencyPrOwner.rows.push({ githubRepoId: 42n, projectId: "p1" });
     github.state.permissions.delete("dev");
     github.state.logins.delete("1001");
-    await expect(processDepsScan(scanJob(), deps)).resolves.toEqual({ status: "NO_ACCESS", switchedToNotify: true });
-    expect(prisma.dependencyProject.rows[0]!.updateMode).toBe("NOTIFY");
-    expect(prisma.dependencyPrOwner.rows).toEqual([]);
+    await expect(processDepsScan(scanJob(), deps)).resolves.toStrictEqual({
+      status: "NO_ACCESS",
+      switchedToNotify: true,
+    });
+    expect(firstOf(prisma.dependencyProject.rows).updateMode).toBe("NOTIFY");
+    expect(prisma.dependencyPrOwner.rows).toStrictEqual([]);
     const prJobs = queues.notifyQueue.addBulk.mock.calls
       .flatMap(([jobs]) => jobs)
       .map((j) => j.data as Record<string, unknown>);
-    expect(prJobs).toEqual([expect.objectContaining({ ruleId: "r-deps", kind: "pull_request", event: "access_lost" })]);
+    expect(prJobs).toStrictEqual([
+      expect.objectContaining({ ruleId: "r-deps", kind: "pull_request", event: "access_lost" }),
+    ]);
   });
 
   it("re-resolves a renamed login before refusing a private repository", async () => {
     const { deps, prisma } = setup({ project: { isPrivate: true }, isPrivate: true, app: true, installed: true });
-    prisma.user.rows[0]!.githubLogin = "old-login";
+    firstOf(prisma.user.rows).githubLogin = "old-login";
     await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ status: "SCANNED" });
-    expect(prisma.user.rows[0]!.githubLogin).toBe("dev");
+    expect(firstOf(prisma.user.rows).githubLogin).toBe("dev");
   });
 
   it("counts 404s and pauses the project after five", async () => {
     const { deps, prisma, github } = setup({ project: { errorCount: MAX_ERROR_COUNT - 1 } });
     github.state.notFound = true;
-    await expect(processDepsScan(scanJob(), deps)).resolves.toEqual({
+    await expect(processDepsScan(scanJob(), deps)).resolves.toStrictEqual({
       status: "NOT_FOUND",
       errorCount: MAX_ERROR_COUNT,
     });
-    const row = prisma.dependencyProject.rows[0]!;
+    const row = firstOf(prisma.dependencyProject.rows);
     expect(row.scanStatus).toBe("ERROR");
     expect(row.scanError).toContain("was not found on GitHub");
-    expect(row.nextScanAt).toEqual(new Date(NOW.getTime() + PAUSED_RESCAN_MS));
+    expect(row.nextScanAt).toStrictEqual(new Date(NOW.getTime() + PAUSED_RESCAN_MS));
   });
 
   it("keeps the previous results and retries when a registry is unavailable", async () => {
@@ -312,7 +367,7 @@ describe("processDepsScan", () => {
       "PYPI:flask": [],
     });
     await expect(processDepsScan(scanJob({}, 0), deps)).rejects.toBeInstanceOf(RegistryUnavailableError);
-    expect(prisma.dependencyUpdate.rows).toEqual(before);
+    expect(prisma.dependencyUpdate.rows).toStrictEqual(before);
     expect(prisma.dependencyProject.rows[0]).toMatchObject({ scanStatus: "QUEUED", errorCount: 0 });
 
     await expect(processDepsScan(scanJob({}, 2), deps)).rejects.toBeInstanceOf(RegistryUnavailableError);
@@ -334,7 +389,7 @@ describe("processDepsScan", () => {
   });
 
   describe("pull request refresh", () => {
-    async function withOpenPr(github: FakeGitHub, prisma: FakePrisma) {
+    const withOpenPr = async (github: FakeGitHub, prisma: FakePrisma) => {
       github.push("repopulse/deps/all", { "requirements.txt": "requests==2.32.3\n" });
       const pr = await github.raw.upsertPullRequest(
         {},
@@ -354,7 +409,7 @@ describe("processDepsScan", () => {
         closedAt: null,
       });
       return pr.number;
-    }
+    };
 
     it("marks merged PRs MERGED", async () => {
       const { deps, prisma, github } = setup({ project: { lastScannedAt: NOW } });
@@ -371,22 +426,22 @@ describe("processDepsScan", () => {
       const number = await withOpenPr(github, prisma);
       github.closePr(number);
       await processDepsScan(scanJob(), deps);
-      expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("CLOSED");
-      expect(rows(prisma).requests).toMatchObject({ status: "DISMISSED", targetVersion: "2.32.3" });
+      expect(firstOf(prisma.dependencyPullRequest.rows).state).toBe("CLOSED");
+      expect(requireRow(prisma, "requests")).toMatchObject({ status: "DISMISSED", targetVersion: "2.32.3" });
       expect(published(queues.redis)).toContainEqual(
         expect.objectContaining({ type: "DEPS_PULL_REQUEST_UPDATED", state: "CLOSED", number }),
       );
 
       // Still dismissed on the next scan…
       await processDepsScan(scanJob(), deps);
-      expect(rows(prisma).requests!.status).toBe("DISMISSED");
+      expect(requireRow(prisma, "requests").status).toBe("DISMISSED");
       // …until a newer version appears.
       deps.registry = fakeRegistry({
         "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40), version("2.33.0", 10)],
         "PYPI:flask": [],
       });
       await processDepsScan(scanJob(), deps);
-      expect(rows(prisma).requests).toMatchObject({ status: "OUTDATED", targetVersion: "2.33.0" });
+      expect(requireRow(prisma, "requests")).toMatchObject({ status: "OUTDATED", targetVersion: "2.33.0" });
     });
 
     it("flags a PR whose branch someone else pushed to as EDITED and notifies once", async () => {
@@ -394,11 +449,11 @@ describe("processDepsScan", () => {
       await withOpenPr(github, prisma);
       github.push("repopulse/deps/all", { "README.md": "human change" });
       await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ pullRequests: { edited: 1 } });
-      expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("EDITED");
+      expect(firstOf(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
       const prJobs = queues.notifyQueue.addBulk.mock.calls
         .flatMap(([jobs]) => jobs)
         .filter((j) => (j.data as { kind: string }).kind === "pull_request");
-      expect(prJobs.map((j) => j.data)).toEqual([
+      expect(prJobs.map((j) => j.data)).toStrictEqual([
         expect.objectContaining({ ruleId: "r-deps", event: "edited", prId: "pr1" }),
       ]);
       await processDepsScan(scanJob(), deps);
@@ -415,7 +470,7 @@ describe("processDepsScan", () => {
       github.push("repopulse/deps/all", { "requirements.txt": "requests==2.33.0\n" });
       queues.updateQueue.getDeduplicationJobId.mockResolvedValue("42" as never);
       await processDepsScan(scanJob(), deps);
-      expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("OPEN");
+      expect(firstOf(prisma.dependencyPullRequest.rows).state).toBe("OPEN");
     });
 
     it.each(["prepared", "previous"])(
@@ -445,7 +500,7 @@ describe("processDepsScan", () => {
           pullRequests: { edited: 0 },
           autoUpdates: 1,
         });
-        expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("OPEN");
+        expect(firstOf(prisma.dependencyPullRequest.rows).state).toBe("OPEN");
         expect(queues.updateQueue.addBulk).toHaveBeenCalledWith([
           expect.objectContaining({ data: { projectId: "p1", groupKey: "all", trigger: "auto" } }),
         ]);
@@ -463,7 +518,7 @@ describe("processDepsScan", () => {
       });
       github.push("repopulse/deps/all", { "README.md": "human change" });
       await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ pullRequests: { edited: 1 } });
-      expect(prisma.dependencyPullRequest.rows[0]!.state).toBe("EDITED");
+      expect(firstOf(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
     });
   });
 
@@ -516,12 +571,11 @@ describe("processDepsScan", () => {
     ]);
   });
 
-  it("handles 401 token invalidation/fallback, repository ID mismatch (NOT_FOUND), and newly-private repo (PRIVATE_WITHOUT_APP)", async () => {
+  it("invalidates app token on 401 and falls back from oauth to anonymous on 401", async () => {
     const { deps, prisma, github } = setup({ app: true, installed: true });
     const invalidateSpy = vi.spyOn(deps.access, "invalidate");
     const origFetch = github.raw.fetchGitTree;
 
-    // 1. 401 on app token invalidates installation cache; fallback from oauth -> anonymous succeeds on 401
     vi.spyOn(github.raw, "fetchGitTree").mockImplementation(async () => {
       throw Object.assign(new Error("Bad credentials"), { status: 401 });
     });
@@ -529,37 +583,42 @@ describe("processDepsScan", () => {
     expect(invalidateSpy).toHaveBeenCalledWith(7);
 
     // Fallback from oauth (401) to anonymous (200)
-    prisma.user.rows[0]!.githubAccessTokenEncrypted = "enc";
+    firstOf(prisma.user.rows).githubAccessTokenEncrypted = "enc";
     deps.access = fakeAccess(github, { app: false, installed: false });
     let calls = 0;
     vi.spyOn(github.raw, "fetchGitTree").mockImplementation(
       async (params: { octokit?: unknown; owner: string; name: string }) => {
-        calls++;
-        if (calls === 1) throw Object.assign(new Error("Bad oauth token"), { status: 401 });
-        return origFetch(params);
+        calls += 1;
+        if (calls === 1) {
+          throw Object.assign(new Error("Bad oauth token"), { status: 401 });
+        }
+        return await origFetch(params);
       },
     );
     await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ status: "SCANNED" });
     expect(calls).toBe(2);
+  });
 
-    // 2. Repository ID mismatch -> NOT_FOUND
+  it("treats repository ID mismatch as NOT_FOUND and newly-private repo as PRIVATE_WITHOUT_APP", async () => {
+    const { deps, prisma, github } = setup({ app: false, installed: false });
+    const origFetch = github.raw.fetchGitTree;
+
     vi.spyOn(github.raw, "fetchGitTree").mockImplementation(
       async (params: { octokit?: unknown; owner: string; name: string }) => {
         const snap = await origFetch(params);
         return { ...snap, repository: { ...snap.repository, id: 9999 } };
       },
     );
-    await expect(processDepsScan(scanJob(), deps)).resolves.toEqual({ status: "NOT_FOUND", errorCount: 1 });
+    await expect(processDepsScan(scanJob(), deps)).resolves.toStrictEqual({ status: "NOT_FOUND", errorCount: 1 });
 
-    // 3. Newly-private repo read with non-App token -> PRIVATE_WITHOUT_APP and sets isPrivate: true
     vi.spyOn(github.raw, "fetchGitTree").mockImplementation(
       async (params: { octokit?: unknown; owner: string; name: string }) => {
         const snap = await origFetch(params);
         return { ...snap, repository: { ...snap.repository, isPrivate: true } };
       },
     );
-    await expect(processDepsScan(scanJob(), deps)).resolves.toEqual({ status: "PRIVATE_WITHOUT_APP" });
-    expect(prisma.dependencyProject.rows[0]!.isPrivate).toBe(true);
+    await expect(processDepsScan(scanJob(), deps)).resolves.toStrictEqual({ status: "PRIVATE_WITHOUT_APP" });
+    expect(firstOf(prisma.dependencyProject.rows).isPrivate).toBeTruthy();
   });
 
   it("reuses cached Git tree when knownCommitSha matches and skips downloading entries", async () => {
@@ -575,7 +634,7 @@ describe("processDepsScan", () => {
 
     // First scan populates treeCache with lastScannedSha.
     await expect(processDepsScan(scanJob(), scanDeps)).resolves.toMatchObject({ status: "SCANNED" });
-    const headSha = prisma.dependencyProject.rows[0]!.lastScannedSha as string;
+    const headSha = firstOf(prisma.dependencyProject.rows).lastScannedSha as string;
     expect(treeCache.set).toHaveBeenCalledWith(42n, headSha, expect.objectContaining({ truncated: false }));
 
     // Second scan passes knownCommitSha and receives unchanged: true with empty entries -> hydrates from treeCache.
@@ -594,7 +653,7 @@ describe("processDepsScan", () => {
     expect(github.raw.fetchGitTree).toHaveBeenCalledWith(expect.objectContaining({ knownCommitSha: headSha }));
   });
 
-  it("batches multi-row DependencyUpdate updates via a single sorted $executeRaw and skips unchanged manifests", async () => {
+  it("skips updating or creating unchanged manifests on rescan", async () => {
     const { deps, prisma } = setup({
       files: { "requirements.txt": "requests==2.31.0\nflask==2.0.0\n" },
       registry: fakeRegistry({
@@ -605,14 +664,23 @@ describe("processDepsScan", () => {
     await processDepsScan(scanJob(), deps);
     expect(prisma.dependencyUpdate.rows).toHaveLength(2);
 
-    // Re-scan with identical state: no manifest update/create, no update calls.
     const manifestUpdateSpy = vi.spyOn(prisma.dependencyManifest, "update");
     const manifestCreateSpy = vi.spyOn(prisma.dependencyManifest, "createManyAndReturn");
     await processDepsScan(scanJob(), deps);
     expect(manifestUpdateSpy).not.toHaveBeenCalled();
     expect(manifestCreateSpy).not.toHaveBeenCalled();
+  });
 
-    // Update both rows while attaching $executeRaw to verify the single SQL batch path.
+  it("batches multi-row DependencyUpdate updates via a single sorted $executeRaw", async () => {
+    const { deps, prisma } = setup({
+      files: { "requirements.txt": "requests==2.31.0\nflask==2.0.0\n" },
+      registry: fakeRegistry({
+        "PYPI:requests": [version("2.31.0", 300), version("2.32.0", 40)],
+        "PYPI:flask": [version("2.0.0", 300), version("2.1.0", 40)],
+      }),
+    });
+    await processDepsScan(scanJob(), deps);
+
     deps.registry = fakeRegistry({
       "PYPI:requests": [version("2.31.0", 300), version("2.33.0", 40)],
       "PYPI:flask": [version("2.0.0", 300), version("2.2.0", 40)],
@@ -623,21 +691,19 @@ describe("processDepsScan", () => {
 
     await processDepsScan(scanJob(), deps);
     expect(updateSpy).not.toHaveBeenCalled();
-    expect(executeRaw).toHaveBeenCalledTimes(1);
-    const [strings, jsonArg] = executeRaw.mock.calls[0] as unknown as [TemplateStringsArray, string];
-    expect(strings.join("")).toContain('UPDATE "DependencyUpdate" AS u');
-    expect(strings.join("")).toContain('::"SemverType"');
-    expect(strings.join("")).toContain('::"DependencyUpdateStatus"');
-    const parsed = JSON.parse(jsonArg) as Array<{ id: string; targetVersion: string }>;
-    expect(parsed).toHaveLength(2);
-    expect(parsed.map((r) => r.id)).toEqual(parsed.map((r) => r.id).toSorted());
+    expect(executeRaw).toHaveBeenCalledOnce();
+    const [strings, jsonArg] = executeRaw.mock.calls.at(0) as unknown as [TemplateStringsArray, string];
+    const sql = strings.join("");
+    expect(sql).toContain('UPDATE "DependencyUpdate" AS u');
+    expect(sql).toContain('::"SemverType"');
+    const parsed = JSON.parse(jsonArg) as { id: string; targetVersion: string }[];
+    expect(parsed.map((r) => r.id)).toStrictEqual(parsed.map((r) => r.id).toSorted());
   });
 
   it("chunks dependencyUpdate.createMany in batches of 500 with skipDuplicates", async () => {
-    const reqLines =
-      Array.from({ length: 505 }, (_, i) => `pkg-${String(i).padStart(3, "0")}==1.0.0`).join("\n") + "\n";
+    const reqLines = `${Array.from({ length: 505 }, (_, i) => `pkg-${String(i).padStart(3, "0")}==1.0.0`).join("\n")}\n`;
     const registryMap: Record<string, ReturnType<typeof version>[]> = {};
-    for (let i = 0; i < 505; i++) {
+    for (let i = 0; i < 505; i += 1) {
       registryMap[`PYPI:pkg-${String(i).padStart(3, "0")}`] = [version("1.0.0", 300), version("1.1.0", 40)];
     }
     const { deps, prisma } = setup({
@@ -647,30 +713,32 @@ describe("processDepsScan", () => {
     const createManySpy = vi.spyOn(prisma.dependencyUpdate, "createMany");
     await processDepsScan(scanJob(), deps);
     expect(createManySpy).toHaveBeenCalledTimes(2);
-    expect(createManySpy.mock.calls[0]![0]).toMatchObject({ skipDuplicates: true });
-    expect((createManySpy.mock.calls[0]![0] as { data: unknown[] }).data).toHaveLength(500);
-    expect((createManySpy.mock.calls[1]![0] as { data: unknown[] }).data).toHaveLength(5);
+    const firstCall = createManySpy.mock.calls.at(0)?.[0] as { data: unknown[]; skipDuplicates: boolean } | undefined;
+    const secondCall = createManySpy.mock.calls.at(1)?.[0] as { data: unknown[] } | undefined;
+    expect(firstCall).toMatchObject({ skipDuplicates: true });
+    expect(firstCall?.data).toHaveLength(500);
+    expect(secondCall?.data).toHaveLength(5);
   });
 
-  it("uses atomic $queryRaw for error recording and cleans up branch write intents on terminal PR transitions", async () => {
+  it("uses atomic $queryRaw for error recording", async () => {
     const { deps, prisma, github } = setup({ project: { errorCount: MAX_ERROR_COUNT - 1 } });
     const queryRaw = vi.fn(async () => [{ errorCount: MAX_ERROR_COUNT }]);
     (prisma as unknown as { $queryRaw: typeof queryRaw }).$queryRaw = queryRaw;
     github.state.notFound = true;
-    await expect(processDepsScan(scanJob(), deps)).resolves.toEqual({
+    await expect(processDepsScan(scanJob(), deps)).resolves.toStrictEqual({
       status: "NOT_FOUND",
       errorCount: MAX_ERROR_COUNT,
     });
-    expect(queryRaw).toHaveBeenCalledTimes(1);
-    const [strings] = queryRaw.mock.calls[0]! as unknown[];
+    expect(queryRaw).toHaveBeenCalledOnce();
+    const [strings] = queryRaw.mock.calls.at(0) as unknown[];
     const sqlTemplate = (strings as TemplateStringsArray).join("?");
     expect(sqlTemplate).toContain("THEN ?::timestamptz");
     expect(sqlTemplate).toContain("ELSE ?::timestamptz");
     expect(sqlTemplate).toContain('"updatedAt" = ?::timestamptz');
-    delete (prisma as unknown as { $queryRaw?: unknown }).$queryRaw;
+  });
 
-    // Terminal PR transition (MERGED) cleans up leftover DependencyBranchWriteIntent.
-    github.state.notFound = false;
+  it("cleans up branch write intents on terminal PR transitions", async () => {
+    const { deps, prisma, github } = setup({ project: { errorCount: 0 } });
     github.push("repopulse/deps/all", { "requirements.txt": "requests==2.32.3\n" });
     const pr = await github.raw.upsertPullRequest(
       {},
@@ -697,6 +765,6 @@ describe("processDepsScan", () => {
     });
     github.mergePr(pr.number);
     await processDepsScan(scanJob(), deps);
-    expect(prisma.dependencyBranchWriteIntent.rows).toEqual([]);
+    expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
   });
 });

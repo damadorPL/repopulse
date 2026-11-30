@@ -1,12 +1,13 @@
-import { loadDepsEnabled, type Prisma, type PrismaClient } from "@repopulse/db";
-import { DEPS_JOB_NAMES, depsNotifyJobId, type DepsNotifyJobData } from "@repopulse/queue";
+import { loadDepsEnabled } from "@repopulse/db";
+import type { Prisma, PrismaClient } from "@repopulse/db";
+import { DEPS_JOB_NAMES, depsNotifyJobId } from "@repopulse/queue";
+import type { DepsNotifyJobData } from "@repopulse/queue";
 
 import { createLogger } from "./logger.js";
 import type { NotifyQueue } from "./processors/notify-jobs.js";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const log = createLogger("deps-notification-outbox");
 type OutboxClient = Pick<PrismaClient, "dependencyNotificationOutbox">;
@@ -16,26 +17,30 @@ export const MAX_FLUSH_BATCHES = 20;
 
 type PrNotificationEvent = Extract<DepsNotifyJobData, { kind: "pull_request" }>["event"];
 
-function parsePrEvent(value: unknown): PrNotificationEvent | null {
+const parsePrEvent = (value: unknown): PrNotificationEvent | null => {
   switch (value) {
     case "opened":
     case "updated":
     case "edited":
-    case "access_lost":
+    case "access_lost": {
       return value;
-    default:
+    }
+    default: {
       return null;
+    }
   }
-}
+};
 
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
-}
+const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
 /** Strict runtime validation matching `DepsNotifyJobData` so one corrupt row never blocks the outbox. */
-function parseDepsNotifyJobData(payload: unknown): DepsNotifyJobData | null {
-  if (!isRecord(payload)) return null;
-  if (!isNonEmptyString(payload.ruleId) || !isNonEmptyString(payload.projectId)) return null;
+const parseDepsNotifyJobData = (payload: unknown): DepsNotifyJobData | null => {
+  if (!isRecord(payload)) {
+    return null;
+  }
+  if (!isNonEmptyString(payload.ruleId) || !isNonEmptyString(payload.projectId)) {
+    return null;
+  }
 
   if (payload.kind === "digest") {
     if (
@@ -70,9 +75,9 @@ function parseDepsNotifyJobData(payload: unknown): DepsNotifyJobData | null {
   }
 
   return null;
-}
+};
 
-function toOutboxJsonPayload(data: DepsNotifyJobData): Prisma.InputJsonObject {
+const toOutboxJsonPayload = (data: DepsNotifyJobData): Prisma.InputJsonObject => {
   if (data.kind === "digest") {
     return {
       ruleId: data.ruleId,
@@ -90,13 +95,15 @@ function toOutboxJsonPayload(data: DepsNotifyJobData): Prisma.InputJsonObject {
     event: data.event,
     dedupKey: data.dedupKey,
   };
-}
+};
 
 let inFlightFlush: Promise<number> | null = null;
 
 /** Call inside the same transaction that marks the updates notified so intents are persisted atomically. */
-export async function storeNotificationIntents(prisma: OutboxClient, jobs: DepsNotifyJobData[]): Promise<void> {
-  if (jobs.length === 0) return;
+export const storeNotificationIntents = async (prisma: OutboxClient, jobs: DepsNotifyJobData[]): Promise<void> => {
+  if (jobs.length === 0) {
+    return;
+  }
   await prisma.dependencyNotificationOutbox.createMany({
     data: jobs.map((data) => ({
       id: depsNotifyJobId(data),
@@ -105,20 +112,21 @@ export async function storeNotificationIntents(prisma: OutboxClient, jobs: DepsN
     })),
     skipDuplicates: true,
   });
-}
+};
 
-async function drainNotificationOutbox(prisma: OutboxClient, queue: NotifyQueue): Promise<number> {
+const drainNotificationOutbox = async (prisma: OutboxClient, queue: NotifyQueue): Promise<number> => {
   let totalFlushed = 0;
-  for (let batch = 0; batch < MAX_FLUSH_BATCHES; batch++) {
+  for (let batch = 0; batch < MAX_FLUSH_BATCHES; batch += 1) {
     const rows = await prisma.dependencyNotificationOutbox.findMany({
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: OUTBOX_BATCH_SIZE,
       select: { id: true, payload: true },
     });
-    if (rows.length === 0) break;
+    if (rows.length === 0) {
+      break;
+    }
 
-    const validJobs: Array<{ name: typeof DEPS_JOB_NAMES.notify; data: DepsNotifyJobData; opts: { jobId: string } }> =
-      [];
+    const validJobs: { name: typeof DEPS_JOB_NAMES.notify; data: DepsNotifyJobData; opts: { jobId: string } }[] = [];
     const validIds: string[] = [];
     const corruptIds: string[] = [];
     for (const row of rows) {
@@ -145,44 +153,53 @@ async function drainNotificationOutbox(prisma: OutboxClient, queue: NotifyQueue)
       totalFlushed += validJobs.length;
     }
 
-    if (rows.length < OUTBOX_BATCH_SIZE) break;
+    if (rows.length < OUTBOX_BATCH_SIZE) {
+      break;
+    }
   }
   return totalFlushed;
-}
+};
 
 /**
  * Drains durable outbox intents in batches up to {@link MAX_FLUSH_BATCHES} with an in-process single-flight guard
  * so concurrent scans and the periodic recovery timer never flush overlapping batches.
  */
-export function flushNotificationOutbox(prisma: OutboxClient, queue: NotifyQueue): Promise<number> {
-  if (inFlightFlush) return inFlightFlush;
+export const flushNotificationOutbox = async (prisma: OutboxClient, queue: NotifyQueue): Promise<number> => {
+  if (inFlightFlush) {
+    return await inFlightFlush;
+  }
   inFlightFlush = drainNotificationOutbox(prisma, queue).finally(() => {
     inFlightFlush = null;
   });
-  return inFlightFlush;
-}
+  return await inFlightFlush;
+};
 
 /** Periodic recovery is independent of scans, including after a worker restart. */
-export function startNotificationOutbox(
+export const startNotificationOutbox = (
   prisma: PrismaClient,
   queue: NotifyQueue,
-  loadEnabled: () => Promise<boolean> = () => loadDepsEnabled(prisma),
-): () => Promise<void> {
+  loadEnabled: () => Promise<boolean> = async () => await loadDepsEnabled(prisma),
+): (() => Promise<void>) => {
   let stopped = false;
   let running: Promise<void> | undefined;
-  const tick = () => {
-    if (stopped || running) return;
-    running = (async () => {
-      if (await loadEnabled()) await flushNotificationOutbox(prisma, queue);
-    })()
-      .catch((error: unknown) => {
-        log.error("could not flush notification intents; retrying on the next tick", error);
-      })
-      .finally(() => {
-        running = undefined;
-      });
+  const runTick = async (): Promise<void> => {
+    try {
+      if (await loadEnabled()) {
+        await flushNotificationOutbox(prisma, queue);
+      }
+    } catch (error: unknown) {
+      log.error("could not flush notification intents; retrying on the next tick", error);
+    } finally {
+      running = undefined;
+    }
   };
-  const timer = setInterval(tick, 5_000);
+  const tick = () => {
+    if (stopped || running !== undefined) {
+      return;
+    }
+    running = runTick();
+  };
+  const timer = setInterval(tick, 5000);
   timer.unref();
   tick();
   return async () => {
@@ -190,4 +207,4 @@ export function startNotificationOutbox(
     clearInterval(timer);
     await running;
   };
-}
+};

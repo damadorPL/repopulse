@@ -1,4 +1,3 @@
-import { EventEmitter } from "node:events";
 import { existsSync, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -6,7 +5,8 @@ import { PassThrough } from "node:stream";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { lockRequestSchema, type LockRequest } from "@repopulse/deps/sandbox-contract";
+import { lockRequestSchema } from "@repopulse/deps/sandbox-contract";
+import type { LockRequest } from "@repopulse/deps/sandbox-contract";
 
 import type { ToolVersions } from "./commands.js";
 import {
@@ -20,14 +20,11 @@ import {
   runLock,
   sanitizeOutput,
   TailBuffer,
-  type RunLockOptions,
-  type SpawnedProcess,
-  type SpawnFn,
-  type SpawnOptions,
 } from "./run-lock.js";
+import type { RunLockOptions, SpawnedProcess, SpawnFn, SpawnOptions } from "./run-lock.js";
 
 const TOOLS: ToolVersions = { npm: "12.2.3", pnpm: "12.21.0", bun: "1.4.5", uv: "0.13.9", poetry: "2.5.2" };
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+const b64 = (text: string) => Buffer.from(text, "utf-8").toString("base64");
 const file = (p: string, content: string) => ({ path: p, contentBase64: b64(content) });
 const parse = (req: LockRequest) => lockRequestSchema.parse(req);
 
@@ -46,40 +43,62 @@ interface FakeCall {
 
 type FakeBehavior = (call: FakeCall, child: FakeChild) => void | Promise<void>;
 
-class FakeChild extends EventEmitter implements SpawnedProcess {
-  readonly pid = 424242;
+class FakeChild implements SpawnedProcess {
+  readonly pid = 424_242;
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   killed = false;
+  private readonly closeListeners: ((code: number | null, signal: NodeJS.Signals | null) => void)[] = [];
+
+  on(event: "close", listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+  on(event: "error", listener: (err: Error) => void): this;
+  on(
+    event: "close" | "error",
+    listener: ((code: number | null, signal: NodeJS.Signals | null) => void) | ((err: Error) => void),
+  ): this {
+    if (event === "close") {
+      this.closeListeners.push(listener as (code: number | null, signal: NodeJS.Signals | null) => void);
+    }
+    return this;
+  }
+
   kill(): boolean {
     this.killed = true;
     return true;
   }
+
   exit(code: number | null, signal: NodeJS.Signals | null = null): void {
     this.stdout.end();
     this.stderr.end();
     setImmediate(() => {
-      this.emit("close", code, signal);
+      for (const listener of this.closeListeners) {
+        listener(code, signal);
+      }
     });
   }
 }
 
-function fakeSpawn(behavior: FakeBehavior): { spawn: SpawnFn; calls: FakeCall[] } {
+const fakeSpawn = (behavior: FakeBehavior): { spawn: SpawnFn; calls: FakeCall[] } => {
   const calls: FakeCall[] = [];
   const spawn: SpawnFn = (command, args, spawnOptions) => {
     const call = { command, args, options: spawnOptions };
     calls.push(call);
     const child = new FakeChild();
-    setImmediate(() => {
-      Promise.resolve(behavior(call, child)).catch((err: unknown) => {
-        child.stderr.write(String(err));
+    const runBehavior = async (): Promise<void> => {
+      try {
+        await behavior(call, child);
+      } catch (error: unknown) {
+        child.stderr.write(String(error));
         child.exit(1);
-      });
+      }
+    };
+    setImmediate(() => {
+      void runBehavior();
     });
     return child;
   };
   return { spawn, calls };
-}
+};
 
 /** A behavior that writes `content` to `<cwd>/<name>` and exits 0. */
 const writes =
@@ -91,30 +110,40 @@ const writes =
   };
 
 let tmpRoot: string;
-const killTree = vi.fn((child: SpawnedProcess) => void child.kill("SIGKILL"));
+const defaultKillTree = (child: SpawnedProcess): void => {
+  child.kill("SIGKILL");
+};
+const killTree = vi.fn(defaultKillTree);
 
-function options(extra: Partial<RunLockOptions> = {}): RunLockOptions {
-  return { tmpRoot, proxy: "http://deps-egress:3128", tools: TOOLS, timeoutMs: 10_000, killTree, ...extra };
-}
-
-beforeEach(async () => {
-  tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "deps-sandbox-test-"));
-  killTree.mockClear();
+const options = (extra: Partial<RunLockOptions> = {}): RunLockOptions => ({
+  tmpRoot,
+  proxy: "http://deps-egress:3128",
+  tools: TOOLS,
+  timeoutMs: 10_000,
+  killTree,
+  ...extra,
 });
 
-afterEach(async () => {
-  await fs.rm(tmpRoot, { recursive: true, force: true });
-});
+const setupTempRootHooks = (): void => {
+  beforeEach(async () => {
+    tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "deps-sandbox-test-"));
+    killTree.mockClear();
+  });
 
-async function expectNoJobDirs(): Promise<void> {
-  await expect(fs.readdir(tmpRoot)).resolves.toEqual([]);
-}
+  afterEach(async () => {
+    await fs.rm(tmpRoot, { recursive: true, force: true });
+  });
+};
+
+const expectNoJobDirs = async (): Promise<void> => {
+  await expect(fs.readdir(tmpRoot)).resolves.toStrictEqual([]);
+};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pure helpers
 // ---------------------------------------------------------------------------------------------------------------
 
-describe("prepareFiles", () => {
+describe(prepareFiles, () => {
   it("strips risky config anywhere in the tree and installed / VCS directories", () => {
     const prepared = prepareFiles([
       file("package.json", PKG),
@@ -132,9 +161,9 @@ describe("prepareFiles", () => {
       file(".git/config", "[core]\n"),
       file(".poetry/plugins/x.py", "import os\n"),
     ]);
-    expect(prepared.files.map((f) => f.path)).toEqual(["package.json"]);
+    expect(prepared.files.map((f) => f.path)).toStrictEqual(["package.json"]);
     expect(prepared.stripped).toHaveLength(13);
-    expect(prepared.registries).toEqual([]);
+    expect(prepared.registries).toStrictEqual([]);
   });
 
   it("reports custom registries in stripped config and keeps default ones", () => {
@@ -146,7 +175,11 @@ describe("prepareFiles", () => {
       file("pip.conf", "[global]\nindex-url = https://pypi.acme.dev/simple\n"),
       file(".yarnrc.yml", 'npmRegistryServer: "https://registry.yarnpkg.com"\n'),
     ]);
-    expect(prepared.registries).toEqual(["a/.npmrc: registry", "bunfig.toml: install.registry", "pip.conf: index-url"]);
+    expect(prepared.registries).toStrictEqual([
+      "a/.npmrc: registry",
+      "bunfig.toml: install.registry",
+      "pip.conf: index-url",
+    ]);
   });
 
   it("reports custom indexes in pyproject.toml and pnpm-workspace.yaml", () => {
@@ -154,39 +187,55 @@ describe("prepareFiles", () => {
       file("pyproject.toml", '[project]\nname = "x"\n\n[[tool.uv.index]]\nname = "acme"\nurl = "https://acme"\n'),
       file("pnpm-workspace.yaml", "packages:\n  - apps/*\nregistry: https://npm.acme.dev/\n"),
     ]);
-    expect(prepared.registries).toEqual(["pyproject.toml: [tool.uv.index]", "pnpm-workspace.yaml: registry"]);
+    expect(prepared.registries).toStrictEqual(["pyproject.toml: [tool.uv.index]", "pnpm-workspace.yaml: registry"]);
   });
 
   it("rejects invalid base64 and duplicate paths", () => {
-    expect(() => prepareFiles([{ path: "a", contentBase64: "!!!" }])).toThrow(/base64/);
-    expect(() => prepareFiles([file("a", "1"), file("a", "2")])).toThrow(/duplicate/);
+    expect(() => prepareFiles([{ path: "a", contentBase64: "!!!" }])).toThrow(/base64/u);
+    expect(() => prepareFiles([file("a", "1"), file("a", "2")])).toThrow(/duplicate/u);
   });
 });
 
-describe("findPyprojectRegistries", () => {
-  it("finds uv and Poetry indexes in all their forms", () => {
-    expect(findPyprojectRegistries('[tool.uv.index]\nurl = "x"\n')).toEqual(["[tool.uv.index]"]);
-    expect(findPyprojectRegistries('[[tool.poetry.source]]\nname = "x"\n')).toEqual(["[[tool.poetry.source]]"]);
-    expect(findPyprojectRegistries('[ tool . "uv" ]\nindex-url = "https://pypi.acme.dev/simple"\n')).toEqual([
-      "tool.uv.index-url",
-    ]);
-    expect(findPyprojectRegistries('[tool]\nuv = { index = [{ url = "https://x" }] }\n')).toEqual([
-      "tool.uv (inline table)",
-    ]);
-    expect(findPyprojectRegistries('[tool.uv.pip]\nextra-index-url = ["https://x/simple"]\n')).toEqual([
-      "tool.uv.pip.extra-index-url",
-    ]);
-    expect(
-      findPyprojectRegistries(
-        '[tool.uv]\nextra-index-url = ["https://pypi.org/simple", "https://pypi.acme.dev/simple"]\n',
-      ),
-    ).toEqual(["tool.uv.extra-index-url"]);
-    expect(findPyprojectRegistries('[tool.uv]\ndefault-index = "https://pypi.acme.dev/simple"\n')).toEqual([
-      "tool.uv.default-index",
-    ]);
-    expect(findPyprojectRegistries('[tool.uv.sources]\ninternal-pkg = { index = "acme" }\n')).toEqual([
-      "[tool.uv.sources]",
-    ]);
+describe(findPyprojectRegistries, () => {
+  it.each([
+    { label: "[tool.uv.index]", text: '[tool.uv.index]\nurl = "x"\n', expected: ["[tool.uv.index]"] },
+    {
+      label: "[[tool.poetry.source]]",
+      text: '[[tool.poetry.source]]\nname = "x"\n',
+      expected: ["[[tool.poetry.source]]"],
+    },
+    {
+      label: "quoted [tool.uv] index-url",
+      text: '[ tool . "uv" ]\nindex-url = "https://pypi.acme.dev/simple"\n',
+      expected: ["tool.uv.index-url"],
+    },
+    {
+      label: "inline table tool.uv",
+      text: '[tool]\nuv = { index = [{ url = "https://x" }] }\n',
+      expected: ["tool.uv (inline table)"],
+    },
+    {
+      label: "tool.uv.pip.extra-index-url",
+      text: '[tool.uv.pip]\nextra-index-url = ["https://x/simple"]\n',
+      expected: ["tool.uv.pip.extra-index-url"],
+    },
+    {
+      label: "mixed default and custom extra-index-url",
+      text: '[tool.uv]\nextra-index-url = ["https://pypi.org/simple", "https://pypi.acme.dev/simple"]\n',
+      expected: ["tool.uv.extra-index-url"],
+    },
+    {
+      label: "default-index",
+      text: '[tool.uv]\ndefault-index = "https://pypi.acme.dev/simple"\n',
+      expected: ["tool.uv.default-index"],
+    },
+    {
+      label: "[tool.uv.sources]",
+      text: '[tool.uv.sources]\ninternal-pkg = { index = "acme" }\n',
+      expected: ["[tool.uv.sources]"],
+    },
+  ])("finds uv and Poetry indexes ($label)", ({ text, expected }) => {
+    expect(findPyprojectRegistries(text)).toStrictEqual(expected);
   });
 
   it("ignores defaults, comments and multi-line strings", () => {
@@ -203,35 +252,46 @@ describe("findPyprojectRegistries", () => {
       "[tool.uv.sources]",
       "foo = { workspace = true }",
     ].join("\n");
-    expect(findPyprojectRegistries(text)).toEqual([]);
+    expect(findPyprojectRegistries(text)).toStrictEqual([]);
   });
 });
 
-describe("findConfigRegistries", () => {
-  it("handles .yarnrc, bunfig.toml, pnpm-workspace.yaml, uv.toml and poetry.toml", () => {
-    expect(findConfigRegistries(".yarnrc", 'registry "https://npm.acme.dev"\n')).toEqual(["registry"]);
-    expect(findConfigRegistries("bunfig.toml", '[install.scopes."@acme"]\nurl = "https://npm.acme.dev"\n')).toEqual([
-      "install.scopes",
-    ]);
-    expect(findConfigRegistries("bunfig.toml", '[install]\nscopes = { "@acme" = "https://npm.acme.dev" }\n')).toEqual([
-      "install.scopes",
-    ]);
-    expect(findConfigRegistries("uv.toml", '[[index]]\nurl = "https://x"\n')).toEqual(["[[index]]"]);
-    expect(findConfigRegistries("uv.toml", '[sources]\ninternal-pkg = { index = "acme" }\n')).toEqual(["sources"]);
-    expect(findConfigRegistries("uv.toml", 'extra_index_url = ["https://pypi.acme.dev/simple"]\n')).toEqual([
-      "index-url",
-    ]);
-    expect(findConfigRegistries("poetry.toml", "[repositories.acme]\nurl = 'x'\n")).toEqual(["repositories"]);
-    expect(findConfigRegistries(".npmrc", "; registry=https://evil\n")).toEqual([]);
-    expect(findPnpmWorkspaceRegistries('"@acme:registry": "https://npm.acme.dev"\n')).toEqual(["registries"]);
-    expect(findPnpmWorkspaceRegistries('"registry": "https://npm.acme.dev"\n')).toEqual(["registry"]);
+describe(findConfigRegistries, () => {
+  it.each([
+    { basename: ".yarnrc", text: 'registry "https://npm.acme.dev"\n', expected: ["registry"] },
+    {
+      basename: "bunfig.toml",
+      text: '[install.scopes."@acme"]\nurl = "https://npm.acme.dev"\n',
+      expected: ["install.scopes"],
+    },
+    {
+      basename: "bunfig.toml",
+      text: '[install]\nscopes = { "@acme" = "https://npm.acme.dev" }\n',
+      expected: ["install.scopes"],
+    },
+    { basename: "uv.toml", text: '[[index]]\nurl = "https://x"\n', expected: ["[[index]]"] },
+    { basename: "uv.toml", text: '[sources]\ninternal-pkg = { index = "acme" }\n', expected: ["sources"] },
+    {
+      basename: "uv.toml",
+      text: 'extra_index_url = ["https://pypi.acme.dev/simple"]\n',
+      expected: ["index-url"],
+    },
+    { basename: "poetry.toml", text: "[repositories.acme]\nurl = 'x'\n", expected: ["repositories"] },
+    { basename: ".npmrc", text: "; registry=https://evil\n", expected: [] },
+  ])("handles $basename config", ({ basename, text, expected }) => {
+    expect(findConfigRegistries(basename, text)).toStrictEqual(expected);
+  });
+
+  it("handles pnpm-workspace.yaml registries", () => {
+    expect(findPnpmWorkspaceRegistries('"@acme:registry": "https://npm.acme.dev"\n')).toStrictEqual(["registries"]);
+    expect(findPnpmWorkspaceRegistries('"registry": "https://npm.acme.dev"\n')).toStrictEqual(["registry"]);
   });
 });
 
-describe("sanitizeOutput", () => {
+describe(sanitizeOutput, () => {
   it("strips ANSI and control characters and redacts credentials", () => {
     const raw = [
-      "\u001b[31mERR!\u001b[0m 404 Not Found - GET https://user:hunter2@npm.acme.dev/x",
+      "\u001B[31mERR!\u001B[0m 404 Not Found - GET https://user:hunter2@npm.acme.dev/x",
       "//npm.acme.dev/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123456789",
       "Authorization: Bearer abc.def.ghi-123456",
       "token: ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -241,13 +301,17 @@ describe("sanitizeOutput", () => {
     ].join("\n");
     const out = sanitizeOutput(raw, "/tmp/lock-abc");
     // oxlint-disable-next-line no-control-regex -- verify terminal control characters were stripped.
-    expect(out).not.toMatch(/\u001b|\u0007/);
-    expect(out).not.toContain("hunter2");
-    expect(out).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");
-    expect(out).not.toContain("abc.def.ghi");
-    expect(out).not.toContain("ghp_");
-    expect(out).not.toContain("s3cr3tvalue");
-    expect(out).not.toContain("deadbeef");
+    expect(out).not.toMatch(/\u001B|\u0007/u);
+    for (const leaked of [
+      "hunter2",
+      "abcdefghijklmnopqrstuvwxyz0123456789",
+      "abc.def.ghi",
+      "ghp_",
+      "s3cr3tvalue",
+      "deadbeef",
+    ]) {
+      expect(out).not.toContain(leaked);
+    }
     expect(out).toContain("https://***@npm.acme.dev/x");
     expect(out).toContain("ERR! 404 Not Found");
   });
@@ -259,15 +323,16 @@ describe("sanitizeOutput", () => {
     const long = Array.from({ length: 500 }, (_, i) => `line ${i} ünïcode`).join("\n");
     const out = sanitizeOutput(long, undefined, 2048);
     expect(Buffer.byteLength(out)).toBeLessThanOrEqual(2048);
-    expect(out.endsWith("line 499 ünïcode")).toBe(true);
+    expect(out.endsWith("line 499 ünïcode")).toBeTruthy();
     expect(out).not.toContain("�");
   });
 });
 
-describe("TailBuffer", () => {
+describe(TailBuffer, () => {
   it("keeps the newest bytes up to the limit", () => {
     const buf = new TailBuffer(10);
     buf.push("0123456");
+    // oxlint-disable-next-line unicorn/prefer-single-call -- TailBuffer.push accepts a single chunk.
     buf.push("789abc");
     expect(buf.toString()).toBe("3456789abc");
     buf.push("x".repeat(25));
@@ -276,13 +341,13 @@ describe("TailBuffer", () => {
   });
 });
 
-describe("buildSandboxEnv", () => {
+describe(buildSandboxEnv, () => {
   it("builds the env from scratch: no inherited secrets, caches inside the job dir", () => {
     vi.stubEnv("GITHUB_TOKEN", "should-not-leak");
     vi.stubEnv("DEPS_SANDBOX_TOKEN", "should-not-leak");
     const env = buildSandboxEnv("/tmp/lock-1", { proxy: "http://deps-egress:3128", path: "/usr/bin" });
     expect(Object.values(env)).not.toContain("should-not-leak");
-    expect(Object.keys(env).filter((k) => /TOKEN/i.test(k))).toEqual([]);
+    expect(Object.keys(env).filter((k) => /TOKEN/iu.test(k))).toStrictEqual([]);
     expect(env).toMatchObject({
       HOME: path.join("/tmp/lock-1", "home"),
       PATH: "/usr/bin",
@@ -296,26 +361,27 @@ describe("buildSandboxEnv", () => {
     });
     expect(buildSandboxEnv("/tmp/lock-1", { proxy: null, pnpmPmOnFail: "warn" }).pnpm_config_pm_on_fail).toBe("warn");
     for (const [key, value] of Object.entries(env)) {
-      if (/_DIR$|^npm_config_cache$|^TMPDIR$|^XDG_/.test(key))
-        expect(value.startsWith(path.join("/tmp/lock-1"))).toBe(true);
+      if (/_DIR$|^npm_config_cache$|^TMPDIR$|^XDG_/u.test(key)) {
+        expect(value.startsWith(path.join("/tmp/lock-1"))).toBeTruthy();
+      }
     }
     expect(buildSandboxEnv("/tmp/lock-1", { proxy: null }).HTTPS_PROXY).toBeUndefined();
   });
 
   it("hasPnpmPackageManagerDependencies detects packageManagerDependencies only in the boot document", () => {
-    expect(hasPnpmPackageManagerDependencies("lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies: {}\n")).toBe(
-      false,
-    );
+    expect(
+      hasPnpmPackageManagerDependencies("lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies: {}\n"),
+    ).toBeFalsy();
     expect(
       hasPnpmPackageManagerDependencies(
         "---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    packageManagerDependencies:\n      pnpm:\n        specifier: 12.16.1\n---\nlockfileVersion: '9.0'\n",
       ),
-    ).toBe(true);
+    ).toBeTruthy();
     expect(
       hasPnpmPackageManagerDependencies(
         "---\nlockfileVersion: '9.0'\nimporters:\n  .: {}\n---\nlockfileVersion: '9.0'\n  packageManagerDependencies:\n    pnpm: 12.16.1\n",
       ),
-    ).toBe(false);
+    ).toBeFalsy();
   });
 });
 
@@ -323,7 +389,9 @@ describe("buildSandboxEnv", () => {
 // runLock with fake processes
 // ---------------------------------------------------------------------------------------------------------------
 
-describe("runLock", () => {
+describe(runLock, () => {
+  setupTempRootHooks();
+
   it("runs the command in the workdir with the minimal env and returns the lockfile", async () => {
     const { spawn, calls } = fakeSpawn(writes("package-lock.json", NPM_LOCK));
     const result = await runLock(
@@ -336,13 +404,22 @@ describe("runLock", () => {
       }),
       options({ spawn }),
     );
-    expect(result).toEqual({ ok: true, lockfile: { path: "package-lock.json", contentBase64: b64(NPM_LOCK) } });
+    expect(result).toStrictEqual({ ok: true, lockfile: { path: "package-lock.json", contentBase64: b64(NPM_LOCK) } });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.command).toBe("npm");
-    expect(calls[0]!.args).toContain("--ignore-scripts");
-    expect(calls[0]!.options.env.HTTPS_PROXY).toBe("http://deps-egress:3128");
-    expect(calls[0]!.options.env.HOME?.startsWith(tmpRoot)).toBe(true);
-    expect(killTree).toHaveBeenCalled(); // stragglers in the process group are reaped
+    const [firstCall] = calls;
+    expect(firstCall).toMatchObject({
+      command: "npm",
+      args: expect.arrayContaining(["--ignore-scripts"]),
+      options: {
+        env: {
+          HTTPS_PROXY: "http://deps-egress:3128",
+          HOME: expect.stringContaining(tmpRoot),
+        },
+      },
+    });
+    expect(firstCall?.options.env.HOME?.startsWith(tmpRoot)).toBeTruthy();
+    // stragglers in the process group are reaped
+    expect(killTree).toHaveBeenCalledWith(expect.anything());
     await expectNoJobDirs();
   });
 
@@ -371,13 +448,14 @@ describe("runLock", () => {
       }),
       options({ spawn }),
     );
-    expect(result.ok).toBe(true);
-    expect(seen).toEqual(["package.json"]);
-    expect(calls[0]!.options.cwd.endsWith(path.join("repo", "apps", "web"))).toBe(true);
-    expect(calls[0]!.args).toEqual(
+    expect(result.ok).toBeTruthy();
+    expect(seen).toStrictEqual(["package.json"]);
+    const [firstCall] = calls;
+    expect(firstCall?.options.cwd.endsWith(path.join("repo", "apps", "web"))).toBeTruthy();
+    expect(firstCall?.args).toStrictEqual(
       expect.arrayContaining(["--ignore-scripts", "--ignore-pnpmfile", "--lockfile-only"]),
     );
-    expect(calls[0]!.options.env.pnpm_config_pm_on_fail).toBe("ignore");
+    expect(firstCall?.options.env.pnpm_config_pm_on_fail).toBe("ignore");
   });
 
   it("sets pnpm_config_pm_on_fail=warn when input pnpm-lock.yaml has packageManagerDependencies and ignore otherwise", async () => {
@@ -409,9 +487,9 @@ describe("runLock", () => {
       }),
       options({ spawn: multiRun.spawn }),
     );
-    expect(multiRes.ok).toBe(true);
-    expect(multiRun.calls[0]!.options.env.pnpm_config_pm_on_fail).toBe("warn");
-    expect(multiRun.calls[0]!.options.env.pnpm_config_ignore_scripts).toBe("true");
+    expect(multiRes.ok).toBeTruthy();
+    expect(multiRun.calls[0]?.options.env.pnpm_config_pm_on_fail).toBe("warn");
+    expect(multiRun.calls[0]?.options.env.pnpm_config_ignore_scripts).toBe("true");
 
     const singleRun = fakeSpawn(writes("pnpm-lock.yaml", singleDoc));
     const singleRes = await runLock(
@@ -424,13 +502,13 @@ describe("runLock", () => {
       }),
       options({ spawn: singleRun.spawn }),
     );
-    expect(singleRes.ok).toBe(true);
-    expect(singleRun.calls[0]!.options.env.pnpm_config_pm_on_fail).toBe("ignore");
+    expect(singleRes.ok).toBeTruthy();
+    expect(singleRun.calls[0]?.options.env.pnpm_config_pm_on_fail).toBe("ignore");
   });
 
   it("returns COMMAND_FAILED with a sanitized tail", async () => {
     const { spawn } = fakeSpawn((_call, child) => {
-      child.stderr.write("\u001b[31mERR_PNPM_FETCH_404\u001b[0m GET https://u:p4ss@npm.acme.dev/x\n");
+      child.stderr.write("\u001B[31mERR_PNPM_FETCH_404\u001B[0m GET https://u:p4ss@npm.acme.dev/x\n");
       child.exit(1);
     });
     const result = await runLock(
@@ -443,7 +521,7 @@ describe("runLock", () => {
       }),
       options({ spawn }),
     );
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       ok: false,
       code: "COMMAND_FAILED",
       stderrTail: "ERR_PNPM_FETCH_404 GET https://***@npm.acme.dev/x",
@@ -459,7 +537,9 @@ describe("runLock", () => {
       upgrade: [],
       expectLockfile: "package-lock.json",
     });
-    const quiet = fakeSpawn((_call, child) => child.exit(0));
+    const quiet = fakeSpawn((_call, child) => {
+      child.exit(0);
+    });
     await expect(runLock(req, options({ spawn: quiet.spawn }))).resolves.toMatchObject({
       ok: false,
       code: "LOCKFILE_MISSING",
@@ -487,7 +567,8 @@ describe("runLock", () => {
   });
 
   it("kills the process tree on timeout", async () => {
-    const { spawn } = fakeSpawn(() => undefined); // never exits on its own
+    // never exits on its own
+    const { spawn } = fakeSpawn(() => {});
     killTree.mockImplementation((child: SpawnedProcess) => {
       (child as FakeChild).exit(null, "SIGKILL");
     });
@@ -502,13 +583,13 @@ describe("runLock", () => {
       options({ spawn, timeoutMs: 50 }),
     );
     expect(result).toMatchObject({ ok: false, code: "TIMEOUT" });
-    expect(killTree).toHaveBeenCalled();
-    killTree.mockImplementation((child: SpawnedProcess) => void child.kill("SIGKILL"));
+    expect(killTree).toHaveBeenCalledWith(expect.anything());
+    killTree.mockImplementation(defaultKillTree);
     await expectNoJobDirs();
   });
 
   it("answers BUSY when aborted by a shutdown", async () => {
-    const { spawn } = fakeSpawn(() => undefined);
+    const { spawn } = fakeSpawn(() => {});
     killTree.mockImplementation((child: SpawnedProcess) => {
       (child as FakeChild).exit(null, "SIGKILL");
     });
@@ -521,15 +602,25 @@ describe("runLock", () => {
         upgrade: [],
         expectLockfile: "package-lock.json",
       }),
-      options({ spawn, signal: abort.signal, onPrepared: () => void setTimeout(() => abort.abort(), 10) }),
+      options({
+        spawn,
+        signal: abort.signal,
+        onPrepared: () => {
+          setTimeout(() => {
+            abort.abort();
+          }, 10);
+        },
+      }),
     );
     await expect(pending).resolves.toMatchObject({ ok: false, code: "BUSY" });
-    killTree.mockImplementation((child: SpawnedProcess) => void child.kill("SIGKILL"));
+    killTree.mockImplementation(defaultKillTree);
     await expectNoJobDirs();
   });
 
   it("refuses custom registries before running anything (pyproject, pnpm-workspace, .yarnrc.yml, bunfig.toml, pip.conf, uv.toml)", async () => {
-    const { spawn, calls } = fakeSpawn((_c, child) => child.exit(0));
+    const { spawn, calls } = fakeSpawn((_c, child) => {
+      child.exit(0);
+    });
     const result = await runLock(
       parse({
         packageManager: "POETRY",
@@ -545,18 +636,18 @@ describe("runLock", () => {
       }),
       options({ spawn }),
     );
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       ok: false,
       code: "UNSUPPORTED_REGISTRY",
       stderrTail: "custom package registry configured: pyproject.toml: [[tool.poetry.source]]",
     });
 
-    const cases: Array<{
+    const cases: {
       pm: "PNPM" | "NPM" | "BUN" | "UV";
       lock: string;
-      files: Array<{ path: string; contentBase64: string }>;
+      files: { path: string; contentBase64: string }[];
       expected: string;
-    }> = [
+    }[] = [
       {
         pm: "PNPM",
         lock: "pnpm-lock.yaml",
@@ -597,7 +688,7 @@ describe("runLock", () => {
         parse({ packageManager: c.pm, workdir: "", files: c.files, upgrade: [], expectLockfile: c.lock }),
         options({ spawn }),
       );
-      expect(res).toEqual({
+      expect(res).toStrictEqual({
         ok: false,
         code: "UNSUPPORTED_REGISTRY",
         stderrTail: `custom package registry configured: ${c.expected}`,
@@ -635,7 +726,7 @@ describe("runLock", () => {
         parse({ ...base, files: [file("package.json", PKG), file("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")] }),
         options({ spawn }),
       ),
-    ).resolves.toEqual({
+    ).resolves.toStrictEqual({
       ok: false,
       code: "UNSUPPORTED_TOOL_VERSION",
       stderrTail: "lockfile format changed (9.0 → 10.0)",
@@ -650,8 +741,10 @@ describe("runLock", () => {
   });
 
   it("rejects bad requests: wrong lockfile name, missing manifest, conflicting paths, flag-like names", async () => {
-    const { spawn, calls } = fakeSpawn((_c, child) => child.exit(0));
-    const run = (req: LockRequest) => runLock(parse(req), options({ spawn }));
+    const { spawn, calls } = fakeSpawn((_c, child) => {
+      child.exit(0);
+    });
+    const run = async (req: LockRequest) => await runLock(parse(req), options({ spawn }));
     const base = { packageManager: "NPM" as const, workdir: "", upgrade: [], expectLockfile: "package-lock.json" };
 
     await expect(
@@ -683,7 +776,7 @@ describe("runLock", () => {
     const manifestsSeen: string[] = [];
     const { spawn, calls } = fakeSpawn(async (call, child) => {
       const manifest = path.join(call.options.cwd, "package.json");
-      manifestsSeen.push(await fs.readFile(manifest, "utf8"));
+      manifestsSeen.push(await fs.readFile(manifest, "utf-8"));
       if (call.args[0] === "update") {
         // Simulate a tool replacing package.json with a symlink or modified file; restoreManifests must rm + wx it.
         await fs.rm(manifest, { force: true });
@@ -708,10 +801,10 @@ describe("runLock", () => {
         }),
         options({ spawn }),
       );
-      expect(result.ok).toBe(true);
-      expect(calls.map((c) => c.args[0])).toEqual(["update", "install"]);
-      expect(manifestsSeen).toEqual([original, original]);
-      await expect(fs.readFile(outsideTarget, "utf8")).resolves.toBe('{"untouched":true}');
+      expect(result.ok).toBeTruthy();
+      expect(calls.map((c) => c.args[0])).toStrictEqual(["update", "install"]);
+      expect(manifestsSeen).toStrictEqual([original, original]);
+      await expect(fs.readFile(outsideTarget, "utf-8")).resolves.toBe('{"untouched":true}');
     } finally {
       await fs.rm(outsideTarget, { force: true });
     }
@@ -722,23 +815,30 @@ describe("runLock", () => {
 // Real npm: lifecycle scripts and pnpmfiles never run
 // ---------------------------------------------------------------------------------------------------------------
 
-function findNpmCli(): string | null {
+const findNpmCli = (): string | null => {
   const dir = path.dirname(process.execPath);
   for (const candidate of [
     path.join(dir, "node_modules", "npm", "bin", "npm-cli.js"),
     path.join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
   ]) {
-    if (existsSync(candidate)) return candidate;
+    if (existsSync(candidate)) {
+      return candidate;
+    }
   }
   return null;
-}
+};
 
 const npmCli = findNpmCli();
 
-describe.skipIf(!npmCli)("runLock with the real npm", () => {
+describe.skipIf(npmCli === null)("runLock with the real npm", () => {
+  setupTempRootHooks();
+
   it("writes package-lock.json without running preinstall / postinstall scripts or a pnpmfile", async () => {
+    if (npmCli === null) {
+      throw new Error("npmCli missing");
+    }
     const markerDir = await fs.mkdtemp(path.join(os.tmpdir(), "deps-sandbox-marker-"));
-    const marker = (name: string) => path.join(markerDir, name).replace(/\\/g, "/");
+    const marker = (name: string) => path.join(markerDir, name).replaceAll("\\", "/");
     const touch = (name: string) => `node -e "require('fs').writeFileSync('${marker(name)}','x')"`;
     const pkg = JSON.stringify({
       name: "fixture",
@@ -750,8 +850,8 @@ describe.skipIf(!npmCli)("runLock with the real npm", () => {
     let treeFiles: string[] = [];
 
     // Run npm through the current node binary (no shell, no PATH lookup of npm.cmd on Windows).
-    const spawn: SpawnFn = (command, args, opts) =>
-      defaultSpawn(process.execPath, [npmCli!, ...args], { ...opts, detached: false });
+    const spawn: SpawnFn = (_command, args, opts) =>
+      defaultSpawn(process.execPath, [npmCli, ...args], { ...opts, detached: false });
     try {
       const result = await runLock(
         parse({
@@ -774,12 +874,12 @@ describe.skipIf(!npmCli)("runLock with the real npm", () => {
       );
       expect(result).toMatchObject({ ok: true });
       if (result.ok) {
-        const lock = JSON.parse(Buffer.from(result.lockfile.contentBase64, "base64").toString("utf8"));
+        const lock = JSON.parse(Buffer.from(result.lockfile.contentBase64, "base64").toString("utf-8"));
         expect(lock.name).toBe("fixture");
         expect([2, 3]).toContain(lock.lockfileVersion);
       }
-      expect(treeFiles.toSorted()).toEqual(["package.json"]);
-      await expect(fs.readdir(markerDir)).resolves.toEqual([]);
+      expect(treeFiles.toSorted()).toStrictEqual(["package.json"]);
+      await expect(fs.readdir(markerDir)).resolves.toStrictEqual([]);
       await expectNoJobDirs();
     } finally {
       await fs.rm(markerDir, { recursive: true, force: true });

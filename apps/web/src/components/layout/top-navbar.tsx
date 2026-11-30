@@ -3,7 +3,8 @@
 import { BellIcon, BellRingIcon, LogOutIcon, MenuIcon, PlusIcon, SearchIcon, ShieldIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { RepoAvatar } from "@/components/feed/repo-avatar";
 import { useOptionalUnread } from "@/components/layout/unread-context";
@@ -25,7 +26,7 @@ const SEARCH_DEBOUNCE_MS = 300;
  * Watches route transitions only while the mobile menu sheet is open so `TopNavbar` itself does not
  * subscribe to `useSearchParams()` and re-render whenever `?release=` toggles.
  */
-function MobileMenuRouteWatcher({ onRouteChange }: { onRouteChange: () => void }) {
+const MobileMenuRouteWatcher = ({ onRouteChange }: { onRouteChange: () => void }) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const location = `${pathname}?${searchParams.toString()}`;
@@ -40,9 +41,9 @@ function MobileMenuRouteWatcher({ onRouteChange }: { onRouteChange: () => void }
   }, [location]);
 
   return null;
-}
+};
 
-export function TopNavbar({
+export const TopNavbar = ({
   user,
   tags,
   totalUnread,
@@ -55,7 +56,7 @@ export function TopNavbar({
   unreadByRepository: UnreadByRepository[];
   /** Sidebar content, shown in a drawer below the `md` breakpoint. */
   sidebar: ReactNode;
-}) {
+}) => {
   const unread = useOptionalUnread();
   const activeTotalUnread = unread?.totalUnread ?? totalUnread;
   const activeUnreadByRepository = unread?.unreadByRepository ?? unreadByRepository;
@@ -65,7 +66,11 @@ export function TopNavbar({
     <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-sm supports-backdrop-filter:bg-background/70 md:gap-3 md:px-6">
       {menuOpen ? (
         <Suspense fallback={null}>
-          <MobileMenuRouteWatcher onRouteChange={() => setMenuOpen(false)} />
+          <MobileMenuRouteWatcher
+            onRouteChange={() => {
+              setMenuOpen(false);
+            }}
+          />
         </Suspense>
       ) : null}
       <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
@@ -148,13 +153,13 @@ export function TopNavbar({
       </div>
     </header>
   );
-}
+};
 
 /**
  * Feed search. On the feed it filters as you type (debounced `router.replace`, so typing
  * doesn't flood history); elsewhere Enter jumps to the feed with the query.
  */
-function SearchBox() {
+const SearchBox = () => {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -162,19 +167,27 @@ function SearchBox() {
   const { value, setValue, recordPush, schedulePush, cancelPush } = useUrlSearchSync(urlQuery);
   const onFeed = pathname === "/";
 
-  function navigate(query: string, mode: "push" | "replace") {
+  const navigate = (query: string, mode: "push" | "replace") => {
     const trimmed = recordPush(query);
     const filters = onFeed ? parseFeedFilters(searchParams) : { onlyUnread: false, sort: "newest" as const };
     const href = feedHref({ ...filters, searchQuery: trimmed || undefined });
-    if (mode === "push") router.push(href);
-    else router.replace(href, { scroll: false });
-  }
+    if (mode === "push") {
+      router.push(href);
+    } else {
+      router.replace(href, { scroll: false });
+    }
+  };
 
-  function onChange(next: string) {
+  const onChange = (next: string) => {
     setValue(next);
-    if (onFeed) schedulePush(SEARCH_DEBOUNCE_MS, () => navigate(next, "replace"));
-    else cancelPush();
-  }
+    if (onFeed) {
+      schedulePush(SEARCH_DEBOUNCE_MS, () => {
+        navigate(next, "replace");
+      });
+    } else {
+      cancelPush();
+    }
+  };
 
   return (
     <form
@@ -190,7 +203,9 @@ function SearchBox() {
       <Input
         type="search"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
         placeholder="Search repos, tags, release notes…"
         aria-label="Search releases"
         maxLength={MAX_SEARCH_LENGTH}
@@ -202,7 +217,9 @@ function SearchBox() {
           onClick={() => {
             cancelPush();
             setValue("");
-            if (onFeed) navigate("", "replace");
+            if (onFeed) {
+              navigate("", "replace");
+            }
           }}
           className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
           aria-label="Clear search"
@@ -212,15 +229,15 @@ function SearchBox() {
       ) : null}
     </form>
   );
-}
+};
 
-function UnreadBell({
+const UnreadBell = ({
   totalUnread,
   unreadByRepository,
 }: {
   totalUnread: number;
   unreadByRepository: UnreadByRepository[];
-}) {
+}) => {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -251,7 +268,9 @@ function UnreadBell({
                 <Link
                   href={feedHref({ repositoryId: repo.repositoryId, onlyUnread: true })}
                   prefetch={false}
-                  onClick={() => setOpen(false)}
+                  onClick={() => {
+                    setOpen(false);
+                  }}
                   className="flex items-center gap-3 rounded-md px-3 py-2 text-sm hover:bg-accent"
                 >
                   <RepoAvatar src={repo.avatarUrl} name={repo.fullName} className="size-6" />
@@ -269,7 +288,9 @@ function UnreadBell({
             <Link
               href={feedHref({ onlyUnread: true })}
               prefetch={false}
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                setOpen(false);
+              }}
               className="block rounded-md px-3 py-2 text-center text-sm font-medium hover:bg-accent"
             >
               View all unread
@@ -279,4 +300,4 @@ function UnreadBell({
       </PopoverContent>
     </Popover>
   );
-}
+};

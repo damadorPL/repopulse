@@ -24,7 +24,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint -c ../../.oxlintrc.json ."
+    "lint": "pnpm --dir ../.. exec oxlint packages/queue"
   },
   "dependencies": {
     "bullmq": "catalog:",

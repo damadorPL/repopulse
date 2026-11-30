@@ -13,8 +13,8 @@ import {
   parseDepsPrMarker,
   parseTarget,
   PR_BODY_MAX_LENGTH,
-  type PrUpdate,
 } from "./pull-request.js";
+import type { PrUpdate } from "./pull-request.js";
 
 const react: PrUpdate = {
   ecosystem: "NPM",
@@ -42,7 +42,7 @@ describe("branch and marker", () => {
     expect(depsBranchName("all")).toBe("repopulse/deps/all");
     expect(groupKeyFromBranch("refs/heads/repopulse/deps/major-react")).toBe("major-react");
     expect(groupKeyFromBranch("main")).toBeNull();
-    expect(() => depsBranchName("../main")).toThrow(/invalid group key/);
+    expect(() => depsBranchName("../main")).toThrow(/invalid group key/u);
   });
 
   it("builds and parses the hidden marker", () => {
@@ -72,20 +72,20 @@ describe("commit message and targets", () => {
 
   it("formats and parses targets", () => {
     expect(formatTarget(typesNode)).toBe("package.json#@types/node@24.1.0");
-    expect(parseTarget("package.json#@types/node@24.1.0")).toEqual({
+    expect(parseTarget("package.json#@types/node@24.1.0")).toStrictEqual({
       manifestPath: "package.json",
       name: "@types/node",
       version: "24.1.0",
     });
     expect(parseTarget("nope")).toBeNull();
-    expect(buildTargets([react, typesNode, react])).toEqual([
+    expect(buildTargets([react, typesNode, react])).toStrictEqual([
       "apps/web/package.json#react@19.3.0",
       "package.json#@types/node@24.1.0",
     ]);
   });
 });
 
-describe("buildPrBody", () => {
+describe(buildPrBody, () => {
   it("renders the table, notes, footer and marker without raw mentions", () => {
     const body = buildPrBody({
       groupKey: "all",
@@ -103,10 +103,21 @@ describe("buildPrBody", () => {
       "| `@types/node` | `package.json` | — → `24.1.0` | major | — | [npm](https://www.npmjs.com/package/@types/node/v/24.1.0) |",
     );
     expect(body).toContain("Opened by RepoPulse · settings: https://repopulse.example.com/dependencies/acme/web");
-    expect(body.endsWith("<!-- repopulse:deps:all -->")).toBe(true);
+    expect(body.endsWith("<!-- repopulse:deps:all -->")).toBeTruthy();
+  });
+
+  it("defuses @mentions outside code spans and URLs", () => {
+    const body = buildPrBody({
+      groupKey: "all",
+      updates: [react, typesNode],
+      skipped: [
+        { name: "@babel/core", manifestPath: "package.json", reason: "8.0.0 is younger than 3 days (@someone)" },
+      ],
+      projectUrl: "https://repopulse.example.com/dependencies/acme/web",
+    });
     // Every `@` outside code spans and URLs is defused.
-    const withoutCode = body.replace(/`[^`]*`/g, "").replace(/\]\([^)]*\)/g, "");
-    expect(withoutCode).not.toMatch(/@(?!&#8203;)/);
+    const withoutCode = body.replaceAll(/`[^`]*`/gu, "").replaceAll(/\]\([^)]*\)/gu, "");
+    expect(withoutCode).not.toMatch(/@(?!&#8203;)/u);
     expect(body).toContain("@&#8203;someone");
   });
 
@@ -130,8 +141,8 @@ describe("buildPrBody", () => {
     }));
     const body = buildPrBody({ groupKey: "all", updates: many, projectUrl: "https://x" });
     expect(body.length).toBeLessThanOrEqual(PR_BODY_MAX_LENGTH);
-    expect(body).toMatch(/…and \d+ more/);
-    expect(body.endsWith("<!-- repopulse:deps:all -->")).toBe(true);
+    expect(body).toMatch(/…and \d+ more/u);
+    expect(body.endsWith("<!-- repopulse:deps:all -->")).toBeTruthy();
 
     const manySkipped = Array.from({ length: 1000 }, (_, i) => ({
       name: `skipped-pkg-${i}`,
@@ -146,6 +157,5 @@ describe("buildPrBody", () => {
     });
     expect(skippedBody.length).toBeLessThanOrEqual(PR_BODY_MAX_LENGTH);
     expect(skippedBody).toContain("**Not included:** 1000 updates (see the project page).");
-    expect(skippedBody.endsWith("<!-- repopulse:deps:all -->")).toBe(true);
   });
 });

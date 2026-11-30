@@ -1,7 +1,8 @@
 import { UnrecoverableError } from "bullmq";
 import { describe, expect, it, vi } from "vitest";
 
-import { NotificationDeliveryError, type dispatchDependencyNotification } from "@repopulse/notifications";
+import { NotificationDeliveryError } from "@repopulse/notifications";
+import type { dispatchDependencyNotification } from "@repopulse/notifications";
 import type { DepsNotifyJobData } from "@repopulse/queue";
 
 import { createFakePrisma, seed } from "../testing/fake-prisma.js";
@@ -9,9 +10,9 @@ import { job } from "../testing/fixtures.js";
 import { processDepsNotify } from "./deps-notify.processor.js";
 import { passesDependencyNotificationLevel } from "./notify-jobs.js";
 
-function setup(
+const setup = (
   options: { rule?: Record<string, unknown>; project?: Record<string, unknown>; depsEnabled?: boolean } = {},
-) {
+) => {
   const prisma = createFakePrisma();
   seed(prisma, {
     project: { updateMode: "MANUAL_PR", ...options.project },
@@ -66,7 +67,7 @@ function setup(
     status: 204,
   }));
   return { prisma, deps: { prisma: prisma as never, dispatch, appBaseUrl: "https://pulse.example.com" }, dispatch };
-}
+};
 
 const digest = (updateIds = ["d1", "d2"]): DepsNotifyJobData => ({
   ruleId: "r1",
@@ -84,15 +85,19 @@ const prEvent = (event: "opened" | "access_lost" = "opened"): DepsNotifyJobData 
   dedupKey: "h",
 });
 
-describe("processDepsNotify", () => {
+describe(processDepsNotify, () => {
   it("delivers a digest with the updates still at or above the level", async () => {
     const { deps, dispatch } = setup();
-    await expect(processDepsNotify(job(digest()), deps)).resolves.toEqual({
+    await expect(processDepsNotify(job(digest()), deps)).resolves.toStrictEqual({
       status: "SENT",
       channel: "DISCORD_WEBHOOK",
       destination: "discord.com/••••",
     });
-    const [input, options] = dispatch.mock.calls[0]!;
+    const firstCall = dispatch.mock.calls.at(0);
+    if (firstCall === undefined) {
+      throw new Error("Expected dispatch call");
+    }
+    const [input, options] = firstCall;
     expect(input).toMatchObject({
       kind: "digest",
       project: {
@@ -119,13 +124,13 @@ describe("processDepsNotify", () => {
       smtpPasswordEncrypted: null,
     };
     await processDepsNotify(job(digest()), deps);
-    expect(dispatch.mock.calls[0]![0]).toMatchObject({ user: { email: "dev@example.com" } });
+    expect(dispatch.mock.calls.at(0)?.[0]).toMatchObject({ user: { email: "dev@example.com" } });
   });
 
   it("delivers PR events with the PR's targets", async () => {
     const { deps, dispatch } = setup();
     await processDepsNotify(job(prEvent()), deps);
-    expect(dispatch.mock.calls[0]![0]).toMatchObject({
+    expect(dispatch.mock.calls.at(0)?.[0]).toMatchObject({
       kind: "pull_request",
       pullRequest: { event: "opened", number: 3, url: "https://github.com/acme/widget/pull/3" },
       updates: [{ name: "react", from: "18.2.0", to: "19.0.0", manifest: "package.json" }],
@@ -142,13 +147,13 @@ describe("processDepsNotify", () => {
     ["NOTIFICATION_LEVEL", { project: { notificationLevel: "NONE" } }],
   ] as const)("skips with %s", async (reason, options) => {
     const { deps, dispatch } = setup(options);
-    await expect(processDepsNotify(job(digest()), deps)).resolves.toEqual({ status: "SKIPPED", reason });
+    await expect(processDepsNotify(job(digest()), deps)).resolves.toStrictEqual({ status: "SKIPPED", reason });
     expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("skips a digest whose updates are gone or below the level now", async () => {
     const { deps } = setup({ project: { notificationLevel: "MAJOR_ONLY" } });
-    await expect(processDepsNotify(job(digest(["d2"])), deps)).resolves.toEqual({
+    await expect(processDepsNotify(job(digest(["d2"])), deps)).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "NOTHING_LEFT",
     });
@@ -156,12 +161,12 @@ describe("processDepsNotify", () => {
 
   it("skips PR events after a switch to notify-only, except access_lost", async () => {
     const { deps, dispatch } = setup({ project: { updateMode: "NOTIFY" } });
-    await expect(processDepsNotify(job(prEvent("opened")), deps)).resolves.toEqual({
+    await expect(processDepsNotify(job(prEvent("opened")), deps)).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "MODE_CHANGED",
     });
     await expect(processDepsNotify(job(prEvent("access_lost")), deps)).resolves.toMatchObject({ status: "SENT" });
-    expect(dispatch.mock.calls[0]![0].pullRequest).toMatchObject({ event: "access_lost" });
+    expect(dispatch.mock.calls.at(0)?.[0].pullRequest).toMatchObject({ event: "access_lost" });
   });
 
   it("fails permanently on a permanent delivery error or unreadable SMTP password, retries transient ones, and skips PROJECT_GONE / PULL_REQUEST_GONE", async () => {
@@ -174,11 +179,11 @@ describe("processDepsNotify", () => {
     await expect(processDepsNotify(job(digest()), deps)).rejects.not.toBeInstanceOf(UnrecoverableError);
 
     //PROJECT_GONE and PULL_REQUEST_GONE skip reasons
-    await expect(processDepsNotify(job({ ...digest(), projectId: "missing-project" }), deps)).resolves.toEqual({
+    await expect(processDepsNotify(job({ ...digest(), projectId: "missing-project" }), deps)).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "PROJECT_GONE",
     });
-    await expect(processDepsNotify(job({ ...prEvent("opened"), prId: "missing-pr" }), deps)).resolves.toEqual({
+    await expect(processDepsNotify(job({ ...prEvent("opened"), prId: "missing-pr" }), deps)).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "PULL_REQUEST_GONE",
     });
@@ -197,15 +202,17 @@ describe("processDepsNotify", () => {
   });
 });
 
-describe("passesDependencyNotificationLevel", () => {
-  it("matches the Slice 07 semantics", () => {
-    expect(passesDependencyNotificationLevel("ALL", "PATCH")).toBe(true);
-    expect(passesDependencyNotificationLevel("MINOR_AND_UP", "MINOR")).toBe(true);
-    expect(passesDependencyNotificationLevel("MINOR_AND_UP", "PATCH")).toBe(false);
-    expect(passesDependencyNotificationLevel("MINOR_AND_UP", "PRERELEASE")).toBe(false);
-    expect(passesDependencyNotificationLevel("MAJOR_ONLY", "MINOR")).toBe(false);
-    expect(passesDependencyNotificationLevel("MAJOR_ONLY", "MAJOR")).toBe(true);
-    expect(passesDependencyNotificationLevel("NONE", "MAJOR")).toBe(false);
-    expect(passesDependencyNotificationLevel("MINOR_AND_UP", null)).toBe(false);
+describe(passesDependencyNotificationLevel, () => {
+  it.each([
+    ["ALL", "PATCH", true],
+    ["MINOR_AND_UP", "MINOR", true],
+    ["MINOR_AND_UP", "PATCH", false],
+    ["MINOR_AND_UP", "PRERELEASE", false],
+    ["MAJOR_ONLY", "MINOR", false],
+    ["MAJOR_ONLY", "MAJOR", true],
+    ["NONE", "MAJOR", false],
+    ["MINOR_AND_UP", null, false],
+  ] as const)("for level %s and update %s returns %s", (level, updateLevel, expected) => {
+    expect(passesDependencyNotificationLevel(level, updateLevel)).toBe(expected);
   });
 });

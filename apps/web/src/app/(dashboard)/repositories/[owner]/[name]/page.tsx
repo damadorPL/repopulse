@@ -9,7 +9,8 @@ import {
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
+import type { ReactNode } from "react";
 
 import { RepositoryDependenciesCard } from "@/components/dependencies/repository-dependencies-card";
 import { LocalDateTime, RelativeTime } from "@/components/feed/relative-time";
@@ -32,43 +33,37 @@ import { toRoute } from "@/lib/route";
 import { formatVersionStatus } from "@/lib/version-compare";
 import { isDepsEnabled } from "@/server/deps-status";
 import { getDependencyProjectForRepository } from "@/server/queries/dependencies";
-import { getDashboardData, type SubscriptionVisibility } from "@/server/queries/feed";
-import {
-  getRepositoryActivity,
-  getRepositorySettings,
-  parseRepoSegment,
-  type RepositorySettings,
-} from "@/server/queries/repository-settings";
+import { getDashboardData } from "@/server/queries/feed";
+import type { SubscriptionVisibility } from "@/server/queries/feed";
+import { getRepositoryActivity, getRepositorySettings, parseRepoSegment } from "@/server/queries/repository-settings";
+import type { RepositorySettings } from "@/server/queries/repository-settings";
 import { requireUser } from "@/server/session";
 
 const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
-function isSnoozedUntil(snoozedUntil: Date | null): boolean {
-  return snoozedUntil !== null && snoozedUntil.getTime() > Date.now();
-}
+const isSnoozedUntil = (snoozedUntil: Date | null): boolean =>
+  snoozedUntil !== null && snoozedUntil.getTime() > Date.now();
 
-function canonicalRepositoryHref(fullName: string, rawFrom: string | string[] | undefined): Route {
+const canonicalRepositoryHref = (fullName: string, rawFrom: string | string[] | undefined): Route => {
   const from = Array.isArray(rawFrom) ? rawFrom[0] : rawFrom;
   const [canonicalOwner = "", canonicalName = ""] = fullName.split("/");
   const path = `/repositories/${encodeURIComponent(canonicalOwner)}/${encodeURIComponent(canonicalName)}`;
-  return toRoute(from ? `${path}?from=${encodeURIComponent(from)}` : path);
-}
+  return toRoute(from !== undefined && from.length > 0 ? `${path}?from=${encodeURIComponent(from)}` : path);
+};
 
-function activitySourcesFor(trackMode: RepositorySettings["trackMode"], trackPaths: boolean): ActivitySource[] {
-  return [
-    ...(trackMode !== "NONE" ? (["RELEASE"] as const) : []),
-    ...(trackMode === "TAGS_AND_COMMITS" ? (["TAG"] as const) : []),
-    ...(trackPaths ? (["COMMIT"] as const) : []),
-  ];
-}
+const activitySourcesFor = (trackMode: RepositorySettings["trackMode"], trackPaths: boolean): ActivitySource[] => [
+  ...(trackMode === "NONE" ? [] : (["RELEASE"] as const)),
+  ...(trackMode === "TAGS_AND_COMMITS" ? (["TAG"] as const) : []),
+  ...(trackPaths ? (["COMMIT"] as const) : []),
+];
 
-export async function generateMetadata({ params }: PageProps<"/repositories/[owner]/[name]">): Promise<Metadata> {
+export const generateMetadata = async ({ params }: PageProps<"/repositories/[owner]/[name]">): Promise<Metadata> => {
   const { owner, name } = await params;
   const slug = `${parseRepoSegment(owner) ?? owner}/${parseRepoSegment(name) ?? name}`;
   return { title: `${slug} · RepoPulse` };
-}
+};
 
-function Section({
+const Section = ({
   id,
   title,
   description,
@@ -78,23 +73,22 @@ function Section({
   title: string;
   description?: string;
   children: ReactNode;
-}) {
+}) => {
+  const titleId = id !== undefined && id.length > 0 ? `${id}-title` : undefined;
   return (
-    <section
-      id={id}
-      className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5"
-      aria-labelledby={id ? `${id}-title` : undefined}
-    >
-      <h2 id={id ? `${id}-title` : undefined} className="font-medium">
+    <section id={id} className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5" aria-labelledby={titleId}>
+      <h2 id={titleId} className="font-medium">
         {title}
       </h2>
-      {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
+      {description !== undefined && description.length > 0 ? (
+        <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+      ) : null}
       <div className="mt-4">{children}</div>
     </section>
   );
-}
+};
 
-async function RepositoryActivityContent({
+const RepositoryActivityContent = async ({
   userId,
   repositoryId,
   sources,
@@ -106,7 +100,7 @@ async function RepositoryActivityContent({
   sources: ActivitySource[];
   tracksReleases: boolean;
   subscription: SubscriptionVisibility;
-}) {
+}) => {
   const activity = await getRepositoryActivity(userId, repositoryId, undefined, subscription);
   return (
     <div className="space-y-5">
@@ -122,9 +116,9 @@ async function RepositoryActivityContent({
       />
     </div>
   );
-}
+};
 
-async function RepositoryDependenciesContent({
+const RepositoryDependenciesContent = async ({
   userId,
   repositoryId,
   subscriptionId,
@@ -134,26 +128,24 @@ async function RepositoryDependenciesContent({
   repositoryId: string;
   subscriptionId: string;
   fullName: string;
-}) {
+}) => {
   const dependencyProject = await getDependencyProjectForRepository(userId, repositoryId);
   return <RepositoryDependenciesCard subscriptionId={subscriptionId} fullName={fullName} project={dependencyProject} />;
-}
+};
 
-function ActivitySkeleton() {
-  return (
-    <div className="space-y-4" aria-busy="true" aria-label="Loading repository activity">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
-        <Skeleton className="h-14 w-full" />
-      </div>
-      <Skeleton className="h-[106px] w-full max-w-[700px]" />
+const ActivitySkeleton = () => (
+  <div className="space-y-4" aria-busy="true" aria-label="Loading repository activity">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-14 w-full" />
+      <Skeleton className="h-14 w-full" />
     </div>
-  );
-}
+    <Skeleton className="h-[106px] w-full max-w-[700px]" />
+  </div>
+);
 
-function RepositoryHeader({
+const RepositoryHeader = ({
   settings,
   unread,
   snoozed,
@@ -161,8 +153,10 @@ function RepositoryHeader({
   settings: RepositorySettings;
   unread: number;
   snoozed: boolean;
-}) {
+}) => {
   const { repository: repo } = settings;
+  const hasDescription = repo.description !== null && repo.description.length > 0;
+  const snoozedUntil = snoozed && settings.snoozedUntil !== null ? settings.snoozedUntil : null;
 
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-start">
@@ -183,10 +177,10 @@ function RepositoryHeader({
         </div>
         <p
           className={
-            repo.description ? "mt-1 text-sm text-muted-foreground" : "mt-1 text-sm text-muted-foreground/60 italic"
+            hasDescription ? "mt-1 text-sm text-muted-foreground" : "mt-1 text-sm text-muted-foreground/60 italic"
           }
         >
-          {repo.description !== null && repo.description.length > 0 ? repo.description : "No description"}
+          {hasDescription ? repo.description : "No description"}
         </p>
         <dl className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <div className="flex items-center gap-1">
@@ -212,7 +206,7 @@ function RepositoryHeader({
               {unread > 0 ? <Link href={feedHref({ repositoryId: repo.id, onlyUnread: true })}>{unread}</Link> : 0}
             </dd>
           </div>
-          {settings.currentVersion ? (
+          {settings.currentVersion !== null && settings.currentVersion.length > 0 ? (
             <div className="flex items-center gap-1">
               <dt>Your version</dt>
               <dd>
@@ -223,15 +217,15 @@ function RepositoryHeader({
               </dd>
             </div>
           ) : null}
-          {snoozed ? (
+          {snoozedUntil === null ? null : (
             <div className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
               <BellOffIcon className="size-3.5" aria-hidden />
               <dt className="sr-only">Notifications</dt>
               <dd>
-                Snoozed until <LocalDateTime date={settings.snoozedUntil!} />
+                Snoozed until <LocalDateTime date={snoozedUntil} />
               </dd>
             </div>
-          ) : null}
+          )}
         </dl>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -251,20 +245,19 @@ function RepositoryHeader({
       </div>
     </header>
   );
-}
+};
 
 /**
  * Settings of one tracked repository: header, activity grid, tracking, tags,
  * notifications & feed, history and the danger zone. Addresses the signed-in user's own
  * subscription; anything else is the "Not tracked" page.
  */
-export default async function RepositorySettingsPage({
-  params,
-  searchParams,
-}: PageProps<"/repositories/[owner]/[name]">) {
+const RepositorySettingsPage = async ({ params, searchParams }: PageProps<"/repositories/[owner]/[name]">) => {
   const [{ owner, name }, query, user] = await Promise.all([params, searchParams, requireUser()]);
   const settings = await getRepositorySettings(user.id, owner, name);
-  if (!settings) notFound();
+  if (!settings) {
+    notFound();
+  }
 
   const { repository: repo } = settings;
   const backHref = repoListHrefFrom(query.from);
@@ -290,7 +283,7 @@ export default async function RepositorySettingsPage({
 
       <RepositoryHeader settings={settings} unread={unread} snoozed={isSnoozedUntil(settings.snoozedUntil)} />
 
-      {settings.note ? (
+      {settings.note !== null && settings.note.length > 0 ? (
         <p className="rounded-lg border border-dashed bg-muted/40 px-4 py-3 text-sm wrap-break-word whitespace-pre-wrap">
           {settings.note}
         </p>
@@ -410,4 +403,6 @@ export default async function RepositorySettingsPage({
       </section>
     </div>
   );
-}
+};
+
+export default RepositorySettingsPage;

@@ -13,7 +13,7 @@ import {
   TREE_CACHE_TTL_SECONDS,
 } from "./registry-cache.js";
 
-function fakeRedis() {
+const fakeRedis = () => {
   const store = new Map<string, string>();
   const get = vi.fn(async (key: string) => store.get(key) ?? null);
   const set = vi.fn(async (key: string, value: string, _mode: string, _ttl: number) => {
@@ -21,10 +21,10 @@ function fakeRedis() {
     return "OK" as const;
   });
   return { store, get, set };
-}
+};
 
-describe("createRedisRegistryCache", () => {
-  it("stores and reads entries with PX retentionMs and handles corrupt/missing entries gracefully", async () => {
+describe(createRedisRegistryCache, () => {
+  it("stores and reads entries with PX retentionMs", async () => {
     const redis = fakeRedis();
     const cache = createRedisRegistryCache(redis as never);
 
@@ -36,11 +36,16 @@ describe("createRedisRegistryCache", () => {
       "PX",
       1235,
     );
-    await expect(cache.get("deps:reg:npm:react")).resolves.toEqual({
+    await expect(cache.get("deps:reg:npm:react")).resolves.toStrictEqual({
       body: '{"ok":true}',
       storedAt: 1000,
       etag: '"e1"',
     });
+  });
+
+  it("handles corrupt entries and Redis errors gracefully", async () => {
+    const redis = fakeRedis();
+    const cache = createRedisRegistryCache(redis as never);
 
     redis.store.set("bad-json", "{broken");
     await expect(cache.get("bad-json")).resolves.toBeNull();
@@ -54,7 +59,7 @@ describe("createRedisRegistryCache", () => {
   });
 });
 
-describe("createRedisBlobCache", () => {
+describe(createRedisBlobCache, () => {
   it("caches blobs up to MAX_MANIFEST_BYTES and ignores oversized blobs or Redis errors", async () => {
     const redis = fakeRedis();
     const cache = createRedisBlobCache(redis as never);
@@ -64,7 +69,7 @@ describe("createRedisBlobCache", () => {
     await expect(cache.get("sha1")).resolves.toBe("hello");
 
     await cache.set("oversize", "x".repeat(MAX_MANIFEST_BYTES + 1));
-    expect(redis.store.has("deps:blob:oversize")).toBe(false);
+    expect(redis.store.has("deps:blob:oversize")).toBeFalsy();
 
     redis.get.mockRejectedValueOnce(new Error("boom"));
     await expect(cache.get("sha1")).resolves.toBeNull();
@@ -80,7 +85,7 @@ describe("createRedisLockfileCache & lockfileCacheKey", () => {
     const k3 = lockfileCacheKey("sha-a", "", [{ name: "react", declared: "^19.0.0" }]);
     expect(k1).not.toBe(k2);
     expect(k1).not.toBe(k3);
-    expect(k1).toMatch(/^sha-a-[0-9a-f]{40}$/);
+    expect(k1).toMatch(/^sha-a-[0-9a-f]{40}$/u);
   });
 
   it("round-trips Map versions and handles errors as cache misses", async () => {
@@ -91,7 +96,7 @@ describe("createRedisLockfileCache & lockfileCacheKey", () => {
     await cache.set("k1", val);
     expect(redis.set).toHaveBeenCalledWith("deps:lockread:k1", expect.any(String), "EX", BLOB_CACHE_TTL_SECONDS);
     const loaded = await cache.get("k1");
-    expect(loaded).toEqual(val);
+    expect(loaded).toStrictEqual(val);
 
     redis.store.set("deps:lockread:corrupt", "{bad");
     await expect(cache.get("corrupt")).resolves.toBeNull();
@@ -104,7 +109,7 @@ describe("createRedisBlobCache batching & createRedisTreeCache", () => {
   it("supports mget/pipeline batching on BlobCache", async () => {
     const store = new Map<string, string>();
     const mget = vi.fn(async (...keys: string[]) => keys.map((k) => store.get(k) ?? null));
-    const piped: Array<[string, string, string, number]> = [];
+    const piped: [string, string, string, number][] = [];
     const pipeline = vi.fn(() => ({
       set(k: string, v: string, m: string, ttl: number) {
         piped.push([k, v, m, ttl]);
@@ -127,12 +132,12 @@ describe("createRedisBlobCache batching & createRedisTreeCache", () => {
       { sha: "s2", text: "b" },
       { sha: "big", text: "x".repeat(MAX_MANIFEST_BYTES + 1) },
     ]);
-    expect(pipeline).toHaveBeenCalledTimes(1);
+    expect(pipeline).toHaveBeenCalledOnce();
     expect(piped).toHaveLength(2);
 
     const hits = await cache.getMany?.(["s1", "s2", "s1", "missing"]);
     expect(mget).toHaveBeenCalledWith("deps:blob:s1", "deps:blob:s2", "deps:blob:missing");
-    expect(hits).toEqual(
+    expect(hits).toStrictEqual(
       new Map([
         ["s1", "a"],
         ["s2", "b"],
@@ -149,7 +154,7 @@ describe("createRedisBlobCache batching & createRedisTreeCache", () => {
       truncated: false,
     });
     expect(redis.set).toHaveBeenCalledWith("deps:tree:42:c1", expect.any(String), "EX", TREE_CACHE_TTL_SECONDS);
-    await expect(treeCache.get(42n, "c1")).resolves.toEqual({
+    await expect(treeCache.get(42n, "c1")).resolves.toStrictEqual({
       entries: [{ path: "package.json", type: "blob", sha: "s1", size: 10 }],
       truncated: false,
     });
@@ -160,7 +165,7 @@ describe("createRedisBlobCache batching & createRedisTreeCache", () => {
       sha: "a".repeat(40),
       size: 100,
     }));
-    expect(Buffer.byteLength(JSON.stringify({ entries: huge, truncated: false }), "utf8")).toBeGreaterThan(
+    expect(Buffer.byteLength(JSON.stringify({ entries: huge, truncated: false }), "utf-8")).toBeGreaterThan(
       MAX_TREE_CACHE_BYTES,
     );
     await treeCache.set(42n, "huge", { entries: huge, truncated: false });

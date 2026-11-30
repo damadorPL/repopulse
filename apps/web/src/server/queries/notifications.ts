@@ -1,4 +1,5 @@
-import { prisma, type NotificationChannel, type NotificationEvent } from "@repopulse/db";
+import { prisma } from "@repopulse/db";
+import type { NotificationChannel, NotificationEvent } from "@repopulse/db";
 import { maskDestination } from "@repopulse/notifications/channels";
 
 import { normalizeEvents } from "@/lib/notification-events";
@@ -32,7 +33,7 @@ export const notificationRuleSelect = {
   tag: { select: { id: true, name: true, slug: true, colorHex: true } },
 } as const;
 
-export function toNotificationRuleView(rule: {
+export const toNotificationRuleView = (rule: {
   id: string;
   channel: NotificationChannel;
   destinationUrl: string | null;
@@ -41,21 +42,21 @@ export function toNotificationRuleView(rule: {
   enabled: boolean;
   createdAt: Date;
   tag: TagPill | null;
-}): NotificationRuleView {
+}): NotificationRuleView => {
   const { destinationUrl, ...rest } = rule;
   return {
     ...rest,
     events: normalizeEvents(rule.events),
     destination: maskDestination(rule.channel, destinationUrl),
-    usesAccountEmail: rule.channel === "EMAIL_INSTANT" && !destinationUrl,
+    usesAccountEmail: rule.channel === "EMAIL_INSTANT" && (destinationUrl === null || destinationUrl === ""),
   };
-}
+};
 
-export async function getNotificationRules(userId: string): Promise<NotificationRuleView[]> {
+export const getNotificationRules = async (userId: string): Promise<NotificationRuleView[]> => {
   const rules = await prisma.notificationRule.findMany({
     where: { userId },
     orderBy: { createdAt: "asc" },
     select: notificationRuleSelect,
   });
   return rules.map(toNotificationRuleView);
-}
+};

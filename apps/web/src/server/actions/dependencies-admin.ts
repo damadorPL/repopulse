@@ -5,7 +5,8 @@ import { z } from "zod";
 
 import { INSTANCE_SETTINGS_ID, prisma } from "@repopulse/db";
 
-import { invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import { invalidateDepsEnabledCache } from "@/server/deps-enabled-cache";
 import { getSuperAdminOrThrow } from "@/server/session";
 
@@ -16,11 +17,15 @@ const enabledInput = z.strictObject({ enabled: z.boolean({ error: "Choose on or 
  * sidebar link is hidden, `/dependencies` says so, and `deps-worker` schedules no scans. Projects and
  * their settings are kept.
  */
-export async function setDepsEnabledAction(input: { enabled: boolean }): Promise<ActionResult<{ enabled: boolean }>> {
+export const setDepsEnabledAction = async (input: {
+  enabled: boolean;
+}): Promise<ActionResult<{ enabled: boolean }>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = enabledInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { enabled } = parsed.data;
 
     await prisma.instanceSettings.upsert({
@@ -37,4 +42,4 @@ export async function setDepsEnabledAction(input: { enabled: boolean }): Promise
   } catch (error) {
     return toActionError(error, "setDepsEnabledAction");
   }
-}
+};

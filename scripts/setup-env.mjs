@@ -21,8 +21,8 @@ try {
     },
     strict: true,
   }));
-} catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 

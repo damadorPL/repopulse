@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-class UnauthorizedError extends Error {}
+class UnauthorizedError extends Error {
+  constructor(message?: string) {
+    super(message);
+    this.name = "UnauthorizedError";
+  }
+}
 
 const getCurrentUserOrThrow = vi.fn();
 const isRealtimeConfigured = vi.fn();
@@ -11,14 +16,14 @@ vi.mock("@/server/realtime", () => ({ isRealtimeConfigured, subscribeUserEvents 
 
 const { GET } = await import("./route");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  getCurrentUserOrThrow.mockResolvedValue({ id: "u1" });
-  isRealtimeConfigured.mockReturnValue(true);
-  vi.spyOn(console, "error").mockImplementation(() => {});
-});
-
 describe("GET /api/events/stream", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getCurrentUserOrThrow.mockResolvedValue({ id: "u1" });
+    isRealtimeConfigured.mockReturnValue(true);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
   it("returns 401 when unauthenticated and 503 when realtime is unconfigured", async () => {
     getCurrentUserOrThrow.mockRejectedValueOnce(new UnauthorizedError());
     const unauth = await GET(new Request("http://localhost/api/events/stream"));
@@ -30,7 +35,7 @@ describe("GET /api/events/stream", () => {
   });
 
   it("streams validated events over SSE and unsubscribes on abort", async () => {
-    const unsubscribe = vi.fn(async () => undefined);
+    const unsubscribe = vi.fn(async () => {});
     let capturedListener: ((raw: string) => void) | undefined;
     subscribeUserEvents.mockImplementation(async (_userId: string, listener: (raw: string) => void) => {
       capturedListener = listener;
@@ -42,16 +47,22 @@ describe("GET /api/events/stream", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("text/event-stream");
 
-    const reader = response.body!.getReader();
+    if (response.body === null) {
+      throw new Error("Expected SSE response body");
+    }
+    const reader = response.body.getReader();
     const decoder = new TextDecoder();
 
     const firstChunk = await reader.read();
     expect(decoder.decode(firstChunk.value)).toBe("retry: 5000\n: connected\n\n");
 
     expect(subscribeUserEvents).toHaveBeenCalledWith("u1", expect.any(Function));
+    if (capturedListener === undefined) {
+      throw new Error("Expected subscribeUserEvents listener to be registered");
+    }
     // Malformed event is ignored; valid event has unknown fields stripped.
-    capturedListener!("not-json");
-    capturedListener!(JSON.stringify({ type: "SYNC_STARTED", repositoryId: "r1", repositoryName: "a/b", leaked: 123 }));
+    capturedListener("not-json");
+    capturedListener(JSON.stringify({ type: "SYNC_STARTED", repositoryId: "r1", repositoryName: "a/b", leaked: 123 }));
 
     const eventChunk = await reader.read();
     expect(decoder.decode(eventChunk.value)).toBe(
@@ -59,6 +70,8 @@ describe("GET /api/events/stream", () => {
     );
 
     controller.abort();
-    await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => {
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    });
   });
 });

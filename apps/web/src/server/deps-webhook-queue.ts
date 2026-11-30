@@ -4,8 +4,8 @@ import {
   DEPS_JOB_NAMES,
   DEPS_SCAN_PRIORITY,
   depsScanJobId,
-  type DepsScanQueue,
 } from "@repopulse/queue";
+import type { DepsScanQueue } from "@repopulse/queue";
 
 import { getRedis, isRealtimeConfigured, RealtimeUnavailableError, withRedisTimeout } from "@/server/realtime";
 
@@ -19,12 +19,14 @@ declare global {
   var repopulseDepsScanQueue: DepsScanQueue | undefined;
 }
 
-function getDepsScanQueue(): DepsScanQueue {
-  globalThis.repopulseDepsScanQueue ??= createDepsScanQueue(getRedis(), (err) =>
-    console.error(`[deps-webhook] queue error: ${err.message}`),
-  );
+const logDepsScanQueueError = (queueError: Error): void => {
+  console.error(`[deps-webhook] queue error: ${queueError.message}`);
+};
+
+const getDepsScanQueue = (): DepsScanQueue => {
+  globalThis.repopulseDepsScanQueue ??= createDepsScanQueue(getRedis(), logDepsScanQueueError);
   return globalThis.repopulseDepsScanQueue;
-}
+};
 
 /**
  * Queues a `deps-scan` with `trigger: "webhook"`. Deduplication (`deps-scan-{projectId}`,
@@ -32,9 +34,10 @@ function getDepsScanQueue(): DepsScanQueue {
  * is currently active. Throws {@link RealtimeUnavailableError} when Redis is not configured or does
  * not answer.
  */
-export async function enqueueWebhookScan(projectId: string): Promise<void> {
-  if (!isRealtimeConfigured())
+export const enqueueWebhookScan = async (projectId: string): Promise<void> => {
+  if (!isRealtimeConfigured()) {
     throw new RealtimeUnavailableError("Background jobs are not configured (REDIS_URL is not set).");
+  }
   const queue = getDepsScanQueue();
   await withRedisTimeout(
     queue.add(
@@ -43,4 +46,4 @@ export async function enqueueWebhookScan(projectId: string): Promise<void> {
       deduplicatedJobOptions(depsScanJobId(projectId), DEPS_SCAN_PRIORITY.webhook),
     ),
   );
-}
+};

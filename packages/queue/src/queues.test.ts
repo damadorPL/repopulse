@@ -1,5 +1,3 @@
-import { EventEmitter } from "node:events";
-
 import { describe, expect, it, vi } from "vitest";
 
 import { DEPS_NOTIFY_JOB_OPTIONS, DEPS_SCAN_JOB_OPTIONS, DEPS_UPDATE_JOB_OPTIONS } from "./deps.js";
@@ -15,24 +13,24 @@ describe("job options retention bounds", () => {
       DEPS_SCAN_JOB_OPTIONS,
       DEPS_UPDATE_JOB_OPTIONS,
     ]) {
-      expect(opts.removeOnComplete).toEqual({ count: 200 });
-      expect(opts.removeOnFail).toEqual({ age: 7 * 24 * 3600, count: 200 });
+      expect(opts.removeOnComplete).toStrictEqual({ count: 200 });
+      expect(opts.removeOnFail).toStrictEqual({ age: 7 * 24 * 3600, count: 200 });
       expect(opts.keepLogs).toBe(50);
     }
   });
 
   it("caps removeOnFail count on notification job options", () => {
-    expect(NOTIFICATION_JOB_OPTIONS.removeOnFail).toEqual({ age: 7 * 24 * 3600, count: 5000 });
-    expect(DEPS_NOTIFY_JOB_OPTIONS.removeOnFail).toEqual({ age: 7 * 24 * 3600, count: 5000 });
+    expect(NOTIFICATION_JOB_OPTIONS.removeOnFail).toStrictEqual({ age: 7 * 24 * 3600, count: 5000 });
+    expect(DEPS_NOTIFY_JOB_OPTIONS.removeOnFail).toStrictEqual({ age: 7 * 24 * 3600, count: 5000 });
   });
 });
 
 describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
   it("builds deduplication options with keepLastIfActive: true", () => {
-    expect(deduplicatedJobOptions("poll-r1")).toEqual({
+    expect(deduplicatedJobOptions("poll-r1")).toStrictEqual({
       deduplication: { id: "poll-r1", keepLastIfActive: true },
     });
-    expect(deduplicatedJobOptions("poll-r1", 1)).toEqual({
+    expect(deduplicatedJobOptions("poll-r1", 1)).toStrictEqual({
       deduplication: { id: "poll-r1", keepLastIfActive: true },
       priority: 1,
     });
@@ -42,7 +40,7 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
     const queue = {
       add: vi.fn(async () => ({}) as never),
       getDeduplicationJobId: vi.fn(async () => null),
-      getJob: vi.fn(async () => undefined),
+      getJob: vi.fn(async (): Promise<undefined> => {}),
     };
     await enqueueDeduplicated({
       queue,
@@ -60,8 +58,8 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
   });
 
   it("updates data and bumps priority for waiting/prioritized jobs when updateExistingData is true", async () => {
-    const updateData = vi.fn(async () => undefined);
-    const changePriority = vi.fn(async () => undefined);
+    const updateData = vi.fn(async () => {});
+    const changePriority = vi.fn(async () => {});
     const queue = {
       add: vi.fn(async () => ({}) as never),
       getDeduplicationJobId: vi.fn(async () => "42"),
@@ -81,8 +79,8 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
   });
 
   it("does not changePriority on delayed jobs and leaves active jobs alone unless queueIfActive is true", async () => {
-    const updateData = vi.fn(async () => undefined);
-    const changePriority = vi.fn(async () => undefined);
+    const updateData = vi.fn(async () => {});
+    const changePriority = vi.fn(async () => {});
     const queue = {
       add: vi.fn(async () => ({}) as never),
       getDeduplicationJobId: vi.fn(async () => "42"),
@@ -96,7 +94,7 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
       priority: 1,
       updateExistingData: true,
     });
-    expect(updateData).toHaveBeenCalledTimes(1);
+    expect(updateData).toHaveBeenCalledOnce();
     expect(changePriority).not.toHaveBeenCalled();
 
     queue.getJob.mockResolvedValueOnce({ getState: async () => "active", updateData, changePriority } as never);
@@ -119,21 +117,34 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
       priority: 1,
       queueIfActive: true,
     });
-    expect(queue.add).toHaveBeenCalledTimes(1);
+    expect(queue.add).toHaveBeenCalledOnce();
   });
 });
 
-describe("attachWorkerListeners", () => {
+describe(attachWorkerListeners, () => {
   it("logs failed (with and without job), stalled, lockRenewalFailed, and error events", () => {
-    const emitter = new EventEmitter();
+    const listeners = new Map<string, ((...args: unknown[]) => void)[]>();
+    const worker = {
+      on: (event: string, listener: (...args: unknown[]) => void) => {
+        const list = listeners.get(event) ?? [];
+        list.push(listener);
+        listeners.set(event, list);
+        return worker;
+      },
+    };
+    const emit = (event: string, ...args: unknown[]) => {
+      for (const listener of listeners.get(event) ?? []) {
+        listener(...args);
+      }
+    };
     const log = { warn: vi.fn(), error: vi.fn() };
-    attachWorkerListeners(emitter as never, log);
+    attachWorkerListeners(worker as never, log);
 
-    emitter.emit("failed", { id: "j1", attemptsMade: 2, opts: { attempts: 3 } }, new Error("boom"));
-    emitter.emit("failed", undefined, new Error("stalled out"));
-    emitter.emit("stalled", "j2", "active");
-    emitter.emit("lockRenewalFailed", ["j3", "j4"]);
-    emitter.emit("error", new Error("redis down"));
+    emit("failed", { id: "j1", attemptsMade: 2, opts: { attempts: 3 } }, new Error("boom"));
+    emit("failed", undefined, new Error("stalled out"));
+    emit("stalled", "j2", "active");
+    emit("lockRenewalFailed", ["j3", "j4"]);
+    emit("error", new Error("redis down"));
 
     expect(log.error).toHaveBeenCalledWith("job j1 failed (attempt 2/3)", "boom");
     expect(log.error).toHaveBeenCalledWith("job failed (job record removed)", "stalled out");
@@ -143,7 +154,7 @@ describe("attachWorkerListeners", () => {
   });
 });
 
-describe("rateLimitDelayMs", () => {
+describe(rateLimitDelayMs, () => {
   const now = new Date("2026-11-05T12:00:00Z");
 
   it("defaults to 60s when resetAt is null", () => {
@@ -152,8 +163,8 @@ describe("rateLimitDelayMs", () => {
 
   it("adds 1s margin and clamps to [5s, 1h]", () => {
     expect(rateLimitDelayMs(new Date(now.getTime() + 10_000), now)).toBe(11_000);
-    expect(rateLimitDelayMs(new Date(now.getTime() - 5_000), now)).toBe(5_000);
-    expect(rateLimitDelayMs(new Date(now.getTime() + 1_000), now)).toBe(5_000);
-    expect(rateLimitDelayMs(new Date(now.getTime() + 2 * 3600_000), now)).toBe(3600_000);
+    expect(rateLimitDelayMs(new Date(now.getTime() - 5000), now)).toBe(5000);
+    expect(rateLimitDelayMs(new Date(now.getTime() + 1000), now)).toBe(5000);
+    expect(rateLimitDelayMs(new Date(now.getTime() + 2 * 3_600_000), now)).toBe(3_600_000);
   });
 });

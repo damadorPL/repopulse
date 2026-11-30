@@ -6,52 +6,48 @@ import { isRealtimeConfigured, subscribeUserEvents } from "@/server/realtime";
 /** Comment lines keep proxies (Traefik in Coolify) from closing an idle stream. */
 const HEARTBEAT_MS = 25_000;
 /** Reconnect delay suggested to EventSource after a dropped connection. */
-const RETRY_MS = 5_000;
-
-function noopCleanup(): void {}
+const RETRY_MS = 5000;
 
 /**
  * GET /api/events/stream: Server-Sent Events for the signed-in user. Relays the worker's
  * Redis Pub/Sub channel `user:{userId}:events` as `data:` frames (one JSON `RealtimeEvent` each).
  */
-export async function GET(request: Request): Promise<Response> {
+export const GET = async (request: Request): Promise<Response> => {
   let userId: string;
   try {
-    userId = (await getCurrentUserOrThrow()).id;
+    const user = await getCurrentUserOrThrow();
+    userId = user.id;
   } catch (error) {
-    if (error instanceof UnauthorizedError) return new Response("Unauthorized", { status: 401 });
+    if (error instanceof UnauthorizedError) {
+      return new Response("Unauthorized", { status: 401 });
+    }
     throw error;
   }
   // EventSource retries non-200 responses only on network errors; a 503 stops it for good.
-  if (!isRealtimeConfigured()) return new Response("Live updates are not configured", { status: 503 });
+  if (!isRealtimeConfigured()) {
+    return new Response("Live updates are not configured", { status: 503 });
+  }
 
   const encoder = new TextEncoder();
-  let cleanup: () => void = noopCleanup;
+  let cleanup: (() => void) | undefined;
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       let closed = false;
       let unsubscribe: (() => Promise<void>) | undefined;
 
-      const send = (chunk: string) => {
-        if (closed) return;
-        try {
-          controller.enqueue(encoder.encode(chunk));
-        } catch {
-          cleanup();
+      const handleCleanup = () => {
+        if (closed) {
+          return;
         }
-      };
-
-      const heartbeat = setInterval(() => send(": ping\n\n"), HEARTBEAT_MS);
-
-      cleanup = () => {
-        if (closed) return;
         closed = true;
         clearInterval(heartbeat);
-        request.signal.removeEventListener("abort", cleanup);
+        request.signal.removeEventListener("abort", handleCleanup);
         const unsub = unsubscribe;
         unsubscribe = undefined;
-        if (unsub) void unsub();
+        if (unsub) {
+          void unsub();
+        }
         try {
           controller.close();
         } catch {
@@ -59,8 +55,25 @@ export async function GET(request: Request): Promise<Response> {
         }
       };
 
+      const send = (chunk: string) => {
+        if (closed) {
+          return;
+        }
+        try {
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          handleCleanup();
+        }
+      };
+
+      const heartbeat = setInterval(() => {
+        send(": ping\n\n");
+      }, HEARTBEAT_MS);
+
+      cleanup = handleCleanup;
+
       // The client navigated away, closed the tab or lost the connection.
-      request.signal.addEventListener("abort", cleanup, { once: true });
+      request.signal.addEventListener("abort", handleCleanup, { once: true });
 
       const isClosed = () => closed;
       send(`retry: ${RETRY_MS}\n: connected\n\n`);
@@ -68,22 +81,24 @@ export async function GET(request: Request): Promise<Response> {
         try {
           const unsub = await subscribeUserEvents(userId, (message) => {
             const event = parseRealtimeEvent(message);
-            if (event) send(`data: ${serializeRealtimeEvent(event)}\n\n`);
+            if (event) {
+              send(`data: ${serializeRealtimeEvent(event)}\n\n`);
+            }
           });
           if (isClosed()) {
             void unsub();
           } else {
             unsubscribe = unsub;
           }
-        } catch (err: unknown) {
-          console.error("[sse] could not subscribe", err);
+        } catch (error: unknown) {
+          console.error("[sse] could not subscribe", error);
           // Ending the stream makes EventSource reconnect after `retry`.
-          cleanup();
+          handleCleanup();
         }
       })();
     },
     cancel() {
-      cleanup();
+      cleanup?.();
     },
   });
 
@@ -96,4 +111,4 @@ export async function GET(request: Request): Promise<Response> {
       "X-Accel-Buffering": "no",
     },
   });
-}
+};

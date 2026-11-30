@@ -11,7 +11,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { removeDependencyProjectAction } from "@/server/actions/dependencies";
 
 /** Danger zone: removes the project (and its PR ownership); open pull requests stay on GitHub. */
-export function RemoveProjectButton({
+export const RemoveProjectButton = ({
   projectId,
   fullName,
   redirectTo,
@@ -19,16 +19,18 @@ export function RemoveProjectButton({
   projectId: string;
   fullName: string;
   redirectTo: Route;
-}) {
+}) => {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  function remove() {
+  const remove = () => {
     startTransition(async () => {
       const result = await removeDependencyProjectAction({ projectId });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
@@ -36,7 +38,7 @@ export function RemoveProjectButton({
       toast.success(`Stopped checking ${fullName}`);
       router.push(redirectTo);
     });
-  }
+  };
 
   return (
     <ConfirmDialog
@@ -56,4 +58,4 @@ export function RemoveProjectButton({
       onConfirm={remove}
     />
   );
-}
+};

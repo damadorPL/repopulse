@@ -1,6 +1,6 @@
 /** Tag helpers shared by Server Actions and client forms. */
 
-export const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+export const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/u;
 export const TAG_NAME_MAX_LENGTH = 40;
 export const DEFAULT_TAG_COLOR = "#3B82F6";
 
@@ -23,32 +23,34 @@ export const TAG_COLOR_PRESETS = [
  * URL-safe slug: `Self-Hosted` → `self-hosted`, `UI Libraries` → `ui-libraries`,
  * `Café & Co.` → `cafe-co`. Returns "" when nothing slug-able remains.
  */
-export function slugify(name: string): string {
-  return name
+export const slugify = (name: string): string =>
+  name
     .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
+    .replaceAll(/\p{M}/gu, "")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replaceAll(/[^a-z0-9]+/gu, "-")
+    .replaceAll(/^-+|-+$/gu, "")
     .slice(0, 64)
-    .replace(/-+$/g, "");
-}
+    .replaceAll(/-+$/gu, "");
 
 /**
  * Slug for a tag name. Names without any Latin letters or digits (`Фронтенд`, `前端`, `🚀`)
  * fall back to a stable hash, so they still get a unique, URL-safe slug (and duplicates of the
  * same name still collide on the `(userId, slug)` unique index).
  */
-export function tagSlug(name: string): string {
+export const tagSlug = (name: string): string => {
   const slug = slugify(name);
-  if (slug) return slug;
-  let hash = 0x811c9dc5; // FNV-1a, 32-bit
+  if (slug) {
+    return slug;
+  }
+  // FNV-1a, 32-bit
+  let hash = 0x81_1c_9d_c5;
   for (const char of name.trim().normalize("NFKC").toLowerCase()) {
-    hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+    const code = char.codePointAt(0) ?? 0;
+    // oxlint-disable-next-line eslint/no-bitwise -- FNV-1a 32-bit hash requires bitwise XOR and unsigned 32-bit coercion.
+    hash = Math.imul(hash ^ code, 0x01_00_01_93) >>> 0;
   }
   return `tag-${hash.toString(36)}`;
-}
+};
 
-export function isHexColor(value: string): boolean {
-  return HEX_COLOR_RE.test(value);
-}
+export const isHexColor = (value: string): boolean => HEX_COLOR_RE.test(value);

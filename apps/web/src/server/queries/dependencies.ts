@@ -1,22 +1,20 @@
 import { cache } from "react";
 
-import {
-  GitHubAppKeyUnreadableError,
-  loadGitHubAppSettings,
-  prisma,
-  type DependencyEcosystem,
-  type DependencyKind,
-  type DependencyUpdateStatus,
-  type DepsGroupMode,
-  type DepsPrState,
-  type DepsRangeStrategy,
-  type DepsScanStatus,
-  type DepsUpdateLevel,
-  type DepsUpdateMode,
-  type NotificationLevel,
-  type PackageManager,
-  type SemverType,
-  type User as DbUser,
+import { GitHubAppKeyUnreadableError, loadGitHubAppSettings, prisma } from "@repopulse/db";
+import type {
+  DependencyEcosystem,
+  DependencyKind,
+  DependencyUpdateStatus,
+  DepsGroupMode,
+  DepsPrState,
+  DepsRangeStrategy,
+  DepsScanStatus,
+  DepsUpdateLevel,
+  DepsUpdateMode,
+  NotificationLevel,
+  PackageManager,
+  SemverType,
+  User as DbUser,
 } from "@repopulse/db";
 import { groupCapability, groupUpdates } from "@repopulse/deps";
 import {
@@ -29,10 +27,11 @@ import {
   GitHubAppInstallationError,
   installUrl,
   permissionAtLeast,
-  type GitHubAppAuth,
 } from "@repopulse/github";
+import type { GitHubAppAuth } from "@repopulse/github";
 
-import { readIgnoreRules, type IgnoreRuleValue, type LevelCounts } from "@/lib/dependency-settings";
+import { readIgnoreRules } from "@/lib/dependency-settings";
+import type { IgnoreRuleValue, LevelCounts } from "@/lib/dependency-settings";
 import type { ActionErrorCode } from "@/server/action-result";
 
 import { parseRepoSegment } from "./repository-settings";
@@ -44,32 +43,34 @@ import { parseRepoSegment } from "./repository-settings";
  */
 
 /** GitHub calls made while rendering a page or running an action must not hang. */
-const GITHUB_TIMEOUT_MS = 8_000;
+const GITHUB_TIMEOUT_MS = 8000;
 
-function timedFetch(ms = GITHUB_TIMEOUT_MS): typeof globalThis.fetch {
-  return (input, init) => globalThis.fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(ms) });
-}
+const timedFetch =
+  (ms = GITHUB_TIMEOUT_MS): typeof globalThis.fetch =>
+  async (input, init) =>
+    await globalThis.fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(ms) });
 
 /** Owner avatar: the tracked repository's, else GitHub's avatar redirect for the login. */
-function ownerAvatar(owner: string, repositoryAvatar: string | null | undefined): string {
-  return repositoryAvatar ?? `https://avatars.githubusercontent.com/${encodeURIComponent(owner)}`;
-}
+const ownerAvatar = (owner: string, repositoryAvatar: string | null | undefined): string =>
+  repositoryAvatar ?? `https://avatars.githubusercontent.com/${encodeURIComponent(owner)}`;
 
-function emptyCounts(): LevelCounts {
-  return { major: 0, minor: 0, patch: 0, other: 0 };
-}
+const emptyCounts = (): LevelCounts => ({ major: 0, minor: 0, patch: 0, other: 0 });
 
-function addLevel(counts: LevelCounts, level: SemverType | null, count: number): void {
-  if (level === "MAJOR") counts.major += count;
-  else if (level === "MINOR") counts.minor += count;
-  else if (level === "PATCH") counts.patch += count;
-  else counts.other += count;
-}
+const addLevel = (counts: LevelCounts, level: SemverType | null, count: number): void => {
+  if (level === "MAJOR") {
+    counts.major += count;
+  } else if (level === "MINOR") {
+    counts.minor += count;
+  } else if (level === "PATCH") {
+    counts.patch += count;
+  } else {
+    counts.other += count;
+  }
+};
 
 /** Display name of a user for "PRs are managed by …". */
-export function userDisplayName(user: { githubLogin: string | null; name: string | null }): string {
-  return user.githubLogin ?? user.name ?? "another RepoPulse user";
-}
+export const userDisplayName = (user: { githubLogin: string | null; name: string | null }): string =>
+  user.githubLogin ?? user.name ?? "another RepoPulse user";
 
 // ---------------------------------------------------------------------------
 // List
@@ -84,19 +85,17 @@ export interface DependencyProjectListItem {
   isPrivate: boolean;
   packageManagers: PackageManager[];
   outdated: LevelCounts;
-  openPullRequests: Array<{ id: string; number: number; htmlUrl: string; groupKey: string }>;
+  openPullRequests: { id: string; number: number; htmlUrl: string; groupKey: string }[];
   updateMode: DepsUpdateMode;
   groupMode: DepsGroupMode;
   maxOpenPrs: number;
   prOwner: PrOwnerView;
-  manifests: Array<Pick<DependencyManifestView, "id" | "path" | "ecosystem" | "packageManager" | "lockfilePath">>;
-  outdatedUpdates: Array<
-    Pick<
-      DependencyUpdateView,
-      "manifestId" | "manifestPath" | "ecosystem" | "name" | "currentVersion" | "targetVersion" | "level" | "status"
-    >
-  >;
-  pullRequests: Array<Pick<DependencyPullRequestView, "groupKey" | "number" | "htmlUrl" | "state">>;
+  manifests: Pick<DependencyManifestView, "id" | "path" | "ecosystem" | "packageManager" | "lockfilePath">[];
+  outdatedUpdates: Pick<
+    DependencyUpdateView,
+    "manifestId" | "manifestPath" | "ecosystem" | "name" | "currentVersion" | "targetVersion" | "level" | "status"
+  >[];
+  pullRequests: Pick<DependencyPullRequestView, "groupKey" | "number" | "htmlUrl" | "state">[];
   lastScannedAt: Date | null;
   scanStatus: DepsScanStatus;
   scanError: string | null;
@@ -104,11 +103,26 @@ export interface DependencyProjectListItem {
   tracked: boolean;
 }
 
+const resolvePrOwner = (
+  projectId: string,
+  ownerRecord:
+    | { projectId: string; project: { user: { githubLogin: string | null; name: string | null } } }
+    | null
+    | undefined,
+): PrOwnerView => {
+  if (!ownerRecord) {
+    return { kind: "none" };
+  }
+  return ownerRecord.projectId === projectId
+    ? { kind: "self" }
+    : { kind: "other", ownerName: userDisplayName(ownerRecord.project.user) };
+};
+
 /**
  * Shared projection + hydration for `getDependenciesListData`.
  */
-function buildDependencyProjectListItems(
-  projects: Array<{
+const buildDependencyProjectListItems = (
+  projects: {
     id: string;
     githubRepoId: bigint | number;
     owner: string;
@@ -124,48 +138,42 @@ function buildDependencyProjectListItems(
     scanError: string | null;
     prOwnership: { projectId: string } | null;
     repository: { avatarUrl: string | null } | null;
-    manifests: Array<{
+    manifests: {
       id?: string;
       path?: string;
       ecosystem?: DependencyEcosystem;
       packageManager: PackageManager;
       lockfilePath?: string | null;
-    }>;
-    updates?: Array<{
+    }[];
+    updates?: {
       manifestId: string;
       name: string;
       currentVersion: string | null;
       targetVersion: string | null;
       level: SemverType | null;
       status: DependencyUpdateStatus;
-    }>;
-    pullRequests: Array<{
+    }[];
+    pullRequests: {
       id: string;
       number: number;
       htmlUrl: string;
       groupKey: string;
       state?: DepsPrState;
-    }>;
-  }>,
-  owners: Array<{
+    }[];
+  }[],
+  owners: {
     githubRepoId: bigint | number;
     projectId: string;
     project: { user: { githubLogin: string | null; name: string | null } };
-  }>,
+  }[],
   trackedRepoIds: ReadonlySet<string>,
-): DependencyProjectListItem[] {
+): DependencyProjectListItem[] => {
   const ownerByRepoId = new Map(owners.map((owner) => [Number(owner.githubRepoId), owner]));
 
   return projects.map((project) => {
     const manifestById = new Map(project.manifests.map((m) => [m.id ?? m.packageManager, m]));
     const ownerRecord = project.prOwnership ? null : ownerByRepoId.get(Number(project.githubRepoId));
-    const prOwner: PrOwnerView = project.prOwnership
-      ? { kind: "self" }
-      : ownerRecord
-        ? ownerRecord.projectId === project.id
-          ? { kind: "self" }
-          : { kind: "other", ownerName: userDisplayName(ownerRecord.project.user) }
-        : { kind: "none" };
+    const prOwner: PrOwnerView = project.prOwnership ? { kind: "self" } : resolvePrOwner(project.id, ownerRecord);
     const outdated = emptyCounts();
     for (const u of project.updates ?? []) {
       addLevel(outdated, u.level, 1);
@@ -218,15 +226,15 @@ function buildDependencyProjectListItems(
       tracked: project.repositoryId !== null && trackedRepoIds.has(project.repositoryId),
     };
   });
-}
+};
 
-async function fetchPrOwnersForProjects(
-  projects: ReadonlyArray<{
+const fetchPrOwnersForProjects = async (
+  projects: readonly {
     updateMode: DepsUpdateMode;
     prOwnership: { projectId: string } | null;
     githubRepoId: bigint | number;
-  }>,
-) {
+  }[],
+) => {
   const unownedRepoIds = [
     ...new Set(
       projects
@@ -240,7 +248,7 @@ async function fetchPrOwnersForProjects(
     ),
   ];
   return unownedRepoIds.length > 0
-    ? prisma.dependencyPrOwner.findMany({
+    ? await prisma.dependencyPrOwner.findMany({
         where: { githubRepoId: { in: unownedRepoIds } },
         select: {
           githubRepoId: true,
@@ -249,7 +257,7 @@ async function fetchPrOwnersForProjects(
         },
       })
     : [];
-}
+};
 
 const DEPENDENCY_PROJECT_LIST_SELECT = {
   id: true,
@@ -290,10 +298,12 @@ const DEPENDENCY_PROJECT_LIST_SELECT = {
  * Combined loader for `/dependencies`: fetches `dependencyProject` and `userSubscription` once each
  * instead of querying both tables separately for the list and the "Add projects" dialog.
  */
-export async function getDependenciesListData(userId: string): Promise<{
+export const getDependenciesListData = async (
+  userId: string,
+): Promise<{
   projects: DependencyProjectListItem[];
   addable: AddableSubscription[];
-}> {
+}> => {
   const [projects, subscriptions] = await Promise.all([
     prisma.dependencyProject.findMany({
       where: { userId },
@@ -327,7 +337,7 @@ export async function getDependenciesListData(userId: string): Promise<{
     projects: buildDependencyProjectListItems(projects, owners, tracked),
     addable,
   };
-}
+};
 
 export interface AddableSubscription {
   subscriptionId: string;
@@ -433,14 +443,16 @@ export interface DependencyProjectDetail {
  * The signed-in user's project `owner/name` (case-insensitive), or `null` when the user has no such
  * project. Rows of another user can never match: `userId` is part of the lookup.
  */
-export async function getDependencyProject(
+export const getDependencyProject = async (
   userId: string,
   owner: string,
   name: string,
-): Promise<DependencyProjectDetail | null> {
+): Promise<DependencyProjectDetail | null> => {
   const ownerName = parseRepoSegment(owner);
   const repoName = parseRepoSegment(name);
-  if (!ownerName || !repoName) return null;
+  if (ownerName === null || repoName === null) {
+    return null;
+  }
 
   const targetFullName = `${ownerName}/${repoName}`;
   const targetFullNameLower = targetFullName.toLowerCase();
@@ -455,7 +467,9 @@ export async function getDependencyProject(
     },
   });
   const project = projectCandidates.find((p) => p.fullName.toLowerCase() === targetFullNameLower) ?? null;
-  if (!project) return null;
+  if (!project) {
+    return null;
+  }
 
   const [owner_, subscriptions] = await Promise.all([
     prisma.dependencyPrOwner.findUnique({
@@ -468,11 +482,7 @@ export async function getDependencyProject(
     }),
   ]);
   const manifestById = new Map(project.manifests.map((m) => [m.id, m]));
-  const prOwner: PrOwnerView = !owner_
-    ? { kind: "none" }
-    : owner_.projectId === project.id
-      ? { kind: "self" }
-      : { kind: "other", ownerName: userDisplayName(owner_.project.user) };
+  const prOwner = resolvePrOwner(project.id, owner_);
 
   return {
     id: project.id,
@@ -550,7 +560,7 @@ export async function getDependencyProject(
     prOwner,
     trackedFullNames: subscriptions.map((s) => s.repository.fullName.toLowerCase()),
   };
-}
+};
 
 export interface RepositoryDependencySummary {
   projectId: string;
@@ -561,27 +571,33 @@ export interface RepositoryDependencySummary {
 }
 
 /** The user's project for a tracked repository (repository settings card), or `null`. */
-export async function getDependencyProjectForRepository(
+export const getDependencyProjectForRepository = async (
   userId: string,
   repositoryId: string,
-): Promise<RepositoryDependencySummary | null> {
+): Promise<RepositoryDependencySummary | null> => {
   const repository = await prisma.repository.findUnique({
     where: { id: repositoryId },
     select: { githubRepoId: true },
   });
-  if (!repository) return null;
+  if (!repository) {
+    return null;
+  }
   const project = await prisma.dependencyProject.findFirst({
     where: { userId, OR: [{ githubRepoId: repository.githubRepoId }, { repositoryId }] },
     select: { id: true, fullName: true, lastScannedAt: true, scanStatus: true },
   });
-  if (!project) return null;
+  if (!project) {
+    return null;
+  }
   const counts = await prisma.dependencyUpdate.groupBy({
     by: ["level"],
     where: { projectId: project.id, status: "OUTDATED" },
     _count: { _all: true },
   });
   const outdated = emptyCounts();
-  for (const row of counts) addLevel(outdated, row.level, row._count._all);
+  for (const row of counts) {
+    addLevel(outdated, row.level, row._count._all);
+  }
   return {
     projectId: project.id,
     fullName: project.fullName,
@@ -589,7 +605,7 @@ export async function getDependencyProjectForRepository(
     lastScannedAt: project.lastScannedAt,
     scanStatus: project.scanStatus,
   };
-}
+};
 
 // ---------------------------------------------------------------------------
 // GitHub App (server-only, shared by pages and actions)
@@ -606,19 +622,23 @@ export type AppCredentialsResult =
   /** The stored key can't be decrypted (`TOKEN_ENCRYPTION_KEY` changed). */
   | { state: "unreadable" };
 
-export async function loadAppCredentials(): Promise<AppCredentialsResult> {
+export const loadAppCredentials = async (): Promise<AppCredentialsResult> => {
   try {
     const settings = await loadGitHubAppSettings(prisma);
-    if (!settings) return { state: "not_configured" };
+    if (!settings) {
+      return { state: "not_configured" };
+    }
     return {
       state: "ok",
       app: { auth: { appId: settings.appId, privateKey: settings.privateKey }, slug: settings.slug },
     };
   } catch (error) {
-    if (error instanceof GitHubAppKeyUnreadableError) return { state: "unreadable" };
+    if (error instanceof GitHubAppKeyUnreadableError) {
+      return { state: "unreadable" };
+    }
     throw error;
   }
-}
+};
 
 export type AppRepoStatus =
   | { state: "not_configured" }
@@ -640,16 +660,22 @@ export const getAppRepoStatus = cache(
     accessToken?: string | (() => Promise<string | undefined>),
   ): Promise<AppRepoStatus> => {
     const credentials = await loadAppCredentials();
-    if (credentials.state === "not_configured") return { state: "not_configured" };
+    if (credentials.state === "not_configured") {
+      return { state: "not_configured" };
+    }
     if (credentials.state === "unreadable") {
       return { state: "unknown", message: "The GitHub App key can't be read. Ask the administrator to re-enter it." };
     }
     const { app } = credentials;
     try {
       const installation = await getRepoInstallation(app.auth, owner, name, { fetch: timedFetch() });
-      if (installation) return { state: "installed", ...installation };
+      if (installation) {
+        return { state: "installed", ...installation };
+      }
     } catch (error) {
-      if (error instanceof GitHubAppAuthError) return { state: "unknown", message: error.message };
+      if (error instanceof GitHubAppAuthError) {
+        return { state: "unknown", message: error.message };
+      }
       console.warn(
         `[dependencies] could not read the App installation of ${owner}/${name}`,
         error instanceof Error ? error.message : error,
@@ -659,8 +685,9 @@ export const getAppRepoStatus = cache(
     let targetId: number | undefined;
     try {
       const resolvedToken = typeof accessToken === "function" ? await accessToken() : accessToken;
-      const octokit = createOctokit({ accessToken: resolvedToken, fetch: timedFetch(5_000) });
-      targetId = (await octokit.rest.users.getByUsername({ username: owner })).data.id;
+      const octokit = createOctokit({ accessToken: resolvedToken, fetch: timedFetch(5000) });
+      const userResponse = await octokit.rest.users.getByUsername({ username: owner });
+      targetId = userResponse.data.id;
     } catch {
       targetId = undefined;
     }
@@ -677,11 +704,11 @@ export type RepoAccessCheck =
  * installed on the repository, and the user (by `githubLogin`, re-resolved from `githubId` on a 404)
  * must have at least `min` permission, checked with an installation token narrowed to the repository.
  */
-export async function checkRepoAccess(
+export const checkRepoAccess = async (
   user: Pick<DbUser, "id" | "githubId" | "githubLogin">,
   repo: { owner: string; name: string; githubRepoId: number },
   min: "read" | "write",
-): Promise<RepoAccessCheck> {
+): Promise<RepoAccessCheck> => {
   const fullName = `${repo.owner}/${repo.name}`;
   const credentials = await loadAppCredentials();
   if (credentials.state === "not_configured") {
@@ -702,8 +729,9 @@ export async function checkRepoAccess(
   const fetch = timedFetch();
   try {
     const installation = await getRepoInstallation(auth, repo.owner, repo.name, { fetch });
-    if (!installation)
+    if (!installation) {
       return { ok: false, code: "CONFLICT", message: `Install the RepoPulse GitHub App on ${fullName} first.` };
+    }
     const { token } = await createInstallationToken(
       auth,
       installation.installationId,
@@ -711,15 +739,20 @@ export async function checkRepoAccess(
       { fetch },
     );
     const octokit = createOctokit({ accessToken: token, fetch });
-    let permission = user.githubLogin
-      ? await getCollaboratorPermission(octokit, repo.owner, repo.name, user.githubLogin)
-      : null;
+    let permission =
+      user.githubLogin !== null && user.githubLogin !== ""
+        ? await getCollaboratorPermission(octokit, repo.owner, repo.name, user.githubLogin)
+        : null;
     if (!permissionAtLeast(permission, min)) {
       // Logins can change: re-resolve it from the immutable id and try once more.
       const login = await getUserLoginById(octokit, user.githubId);
-      if (login && login !== user.githubLogin) {
+      if (login !== null && login !== "" && login !== user.githubLogin) {
         permission = await getCollaboratorPermission(octokit, repo.owner, repo.name, login);
-        await prisma.user.update({ where: { id: user.id }, data: { githubLogin: login } }).catch(() => undefined);
+        try {
+          await prisma.user.update({ where: { id: user.id }, data: { githubLogin: login } });
+        } catch {
+          // Best-effort login refresh; permission check already succeeded.
+        }
       }
     }
     if (!permissionAtLeast(permission, min)) {
@@ -739,7 +772,7 @@ export async function checkRepoAccess(
     }
     throw error;
   }
-}
+};
 
 // ---------------------------------------------------------------------------
 // Pull request plan (project page)
@@ -748,7 +781,7 @@ export async function checkRepoAccess(
 export interface PlannedPullRequest {
   groupKey: string;
   isMajor: boolean;
-  updates: Array<{ name: string; manifestPath: string; from: string | null; to: string; level: SemverType | null }>;
+  updates: { name: string; manifestPath: string; from: string | null; to: string; level: SemverType | null }[];
   /** Lockfiles the update regenerates (in the sandbox). */
   lockfiles: string[];
   /** The PR currently recorded for this group, if any. */
@@ -760,14 +793,12 @@ export interface PlannedPullRequest {
 export interface PlanPullRequestsInput {
   settings: Pick<DependencyProjectSettings, "updateMode" | "groupMode" | "maxOpenPrs">;
   prOwner: PrOwnerView;
-  manifests: Array<Pick<DependencyManifestView, "id" | "path" | "ecosystem" | "packageManager" | "lockfilePath">>;
-  updates: Array<
-    Pick<
-      DependencyUpdateView,
-      "manifestId" | "manifestPath" | "ecosystem" | "name" | "currentVersion" | "targetVersion" | "level" | "status"
-    >
-  >;
-  pullRequests: Array<Pick<DependencyPullRequestView, "groupKey" | "number" | "htmlUrl" | "state">>;
+  manifests: Pick<DependencyManifestView, "id" | "path" | "ecosystem" | "packageManager" | "lockfilePath">[];
+  updates: Pick<
+    DependencyUpdateView,
+    "manifestId" | "manifestPath" | "ecosystem" | "name" | "currentVersion" | "targetVersion" | "level" | "status"
+  >[];
+  pullRequests: Pick<DependencyPullRequestView, "groupKey" | "number" | "htmlUrl" | "state">[];
 }
 
 /**
@@ -777,15 +808,15 @@ export interface PlanPullRequestsInput {
  * the reason "Create PR" is disabled, first match wins: notify mode, App missing / not installed, PRs
  * owned by another project, check-only package manager, an edited PR, no free slot.
  */
-export function planPullRequests(
+export const planPullRequests = (
   project: PlanPullRequestsInput,
   app: AppRepoStatus,
   options: { lockfileRegeneration: boolean },
-): PlannedPullRequest[] {
+): PlannedPullRequest[] => {
   const manifests = new Map(project.manifests.map((m) => [m.id, m]));
-  const outdated: Array<PlanPullRequestsInput["updates"][number] & { targetVersion: string }> = [];
+  const outdated: (PlanPullRequestsInput["updates"][number] & { targetVersion: string })[] = [];
   for (const u of project.updates) {
-    if (u.status === "OUTDATED" && u.targetVersion) {
+    if (u.status === "OUTDATED" && u.targetVersion !== null && u.targetVersion !== "") {
       outdated.push({
         manifestId: u.manifestId,
         manifestPath: u.manifestPath,
@@ -810,21 +841,23 @@ export function planPullRequests(
     const record = project.pullRequests.find((pr) => pr.groupKey === group.groupKey) ?? null;
     const open = record?.state === "OPEN";
     let disabledReason: string | null = null;
-    if (project.settings.updateMode === "NOTIFY")
+    if (project.settings.updateMode === "NOTIFY") {
       disabledReason = "This project only notifies. Choose a pull request mode in Settings.";
-    else if (app.state === "not_configured")
+    } else if (app.state === "not_configured") {
       disabledReason = "The administrator has not set up the RepoPulse GitHub App.";
-    else if (app.state === "not_installed")
+    } else if (app.state === "not_installed") {
       disabledReason = "Install the RepoPulse GitHub App on this repository first.";
-    else if (project.prOwner.kind === "other")
+    } else if (project.prOwner.kind === "other") {
       disabledReason = `PRs are managed by another RepoPulse user (${project.prOwner.ownerName}).`;
-    else if (project.prOwner.kind === "none")
+    } else if (project.prOwner.kind === "none") {
       disabledReason = "Save a pull request mode in Settings to manage this repository's PRs.";
-    else if (!capability.canCreatePr) disabledReason = capability.reason;
-    else if (record?.state === "EDITED")
+    } else if (!capability.canCreatePr) {
+      disabledReason = capability.reason;
+    } else if (record?.state === "EDITED") {
       disabledReason = "Someone else pushed to this pull request, so RepoPulse no longer updates it.";
-    else if (!open && !group.hasPrSlot)
+    } else if (!open && !group.hasPrSlot) {
       disabledReason = `Waiting for a free slot (at most ${project.settings.maxOpenPrs} open pull requests).`;
+    }
     return {
       groupKey: group.groupKey,
       isMajor: group.isMajor,
@@ -840,17 +873,19 @@ export function planPullRequests(
       disabledReason,
     };
   });
-}
+};
 
 /**
  * Planned update pull requests for a `/dependencies` list row, without making per-repository GitHub
  * API calls on list render (installation & write access are verified on click).
  */
-export function planListPullRequests(
+export const planListPullRequests = (
   project: DependencyProjectListItem,
   options: { appConfigured: boolean; lockfileRegeneration: boolean },
-): PlannedPullRequest[] {
-  if (project.updateMode === "NOTIFY") return [];
+): PlannedPullRequest[] => {
+  if (project.updateMode === "NOTIFY") {
+    return [];
+  }
   const app: AppRepoStatus = options.appConfigured ? { state: "unknown", message: "" } : { state: "not_configured" };
   return planPullRequests(
     {
@@ -867,4 +902,4 @@ export function planListPullRequests(
     app,
     { lockfileRegeneration: options.lockfileRegeneration },
   );
-}
+};

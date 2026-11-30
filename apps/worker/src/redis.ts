@@ -1,4 +1,5 @@
-import { createRedisConnection, type Redis } from "@repopulse/queue";
+import { createRedisConnection } from "@repopulse/queue";
+import type { Redis } from "@repopulse/queue";
 
 import { createLogger } from "./logger.js";
 
@@ -10,10 +11,16 @@ const log = createLogger("redis");
  *
  * `maxRetriesPerRequest: null` (set by `createRedisConnection`) is required by BullMQ workers.
  */
-export function createWorkerRedis(): Redis {
+export const createWorkerRedis = (): Redis => {
   const redis = createRedisConnection({ connectionName: "repopulse-worker" });
-  redis.on("error", (err) => log.error("connection error", err.message));
-  redis.on("reconnecting", (delayMs: number) => log.warn(`reconnecting in ${delayMs}ms`));
-  redis.on("ready", () => log.info("connection ready"));
+  redis.on("error", (err) => {
+    log.error("connection error", err.message);
+  });
+  redis.on("reconnecting", (delayMs: number) => {
+    log.warn(`reconnecting in ${delayMs}ms`);
+  });
+  redis.on("ready", () => {
+    log.info("connection ready");
+  });
   return redis;
-}
+};

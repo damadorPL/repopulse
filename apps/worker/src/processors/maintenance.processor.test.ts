@@ -12,9 +12,9 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-10-31T03:17:00Z");
 
-describe("processMaintenanceTick", () => {
+describe(processMaintenanceTick, () => {
   it("runs bounded ctid batch deletes for all 5 tables with exact cutoffs and excludes COMMIT rows", async () => {
-    const queries: Array<{ sql: string; values: unknown[] }> = [];
+    const queries: { sql: string; values: unknown[] }[] = [];
     const executeRaw = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       queries.push({ sql: strings.join("?"), values });
       return 12;
@@ -25,7 +25,7 @@ describe("processMaintenanceTick", () => {
       now: () => NOW,
     });
 
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       sessions: 12,
       verifications: 12,
       invites: 12,
@@ -34,36 +34,30 @@ describe("processMaintenanceTick", () => {
     });
     expect(queries).toHaveLength(5);
 
-    expect(queries[0]!.sql).toContain('DELETE FROM "Session"');
-    expect(queries[0]!.sql).toContain('WHERE "expiresAt" < ?');
-    expect(queries[0]!.values).toEqual([NOW, MAINTENANCE_BATCH_SIZE]);
+    const missingSqlClauses = (sql: string | undefined, expected: string[]) =>
+      expected.filter((part) => !(sql ?? "").includes(part));
 
-    expect(queries[1]!.sql).toContain('DELETE FROM "Verification"');
-    expect(queries[1]!.sql).toContain('WHERE "expiresAt" < ?');
-    expect(queries[1]!.values).toEqual([NOW, MAINTENANCE_BATCH_SIZE]);
-
-    expect(queries[2]!.sql).toContain('DELETE FROM "Invite"');
-    expect(queries[2]!.sql).toContain('"usedAt" IS NULL AND "expiresAt" < ?');
-    expect(queries[2]!.values).toEqual([
-      new Date(NOW.getTime() - INVITE_RETENTION_DAYS * DAY_MS),
-      MAINTENANCE_BATCH_SIZE,
-    ]);
-
-    expect(queries[3]!.sql).toContain('DELETE FROM "DependencyBranchWriteIntent"');
-    expect(queries[3]!.sql).toContain('"createdAt" < ?');
-    expect(queries[3]!.values).toEqual([
-      new Date(NOW.getTime() - BRANCH_WRITE_INTENT_RETENTION_DAYS * DAY_MS),
-      MAINTENANCE_BATCH_SIZE,
-    ]);
-
-    expect(queries[4]!.sql).toContain('DELETE FROM "UserReleaseState"');
-    expect(queries[4]!.sql).toContain('JOIN "Release" r ON r."id" = urs."releaseId"');
-    expect(queries[4]!.sql).toContain('urs."isRead" = true');
-    expect(queries[4]!.sql).toContain('urs."readAt" < ?');
-    expect(queries[4]!.sql).toContain(`r."source" <> 'COMMIT'::"ReleaseSource"`);
-    expect(queries[4]!.values).toEqual([
-      new Date(NOW.getTime() - READ_STATE_RETENTION_DAYS * DAY_MS),
-      MAINTENANCE_BATCH_SIZE,
+    expect(
+      [
+        ['DELETE FROM "Session"', 'WHERE "expiresAt" < ?'],
+        ['DELETE FROM "Verification"', 'WHERE "expiresAt" < ?'],
+        ['DELETE FROM "Invite"', '"usedAt" IS NULL AND "expiresAt" < ?'],
+        ['DELETE FROM "DependencyBranchWriteIntent"', '"createdAt" < ?'],
+        [
+          'DELETE FROM "UserReleaseState"',
+          'JOIN "Release" r ON r."id" = urs."releaseId"',
+          'urs."isRead" = true',
+          'urs."readAt" < ?',
+          `r."source" <> 'COMMIT'::"ReleaseSource"`,
+        ],
+      ].map((expected, index) => missingSqlClauses(queries.at(index)?.sql, expected)),
+    ).toStrictEqual([[], [], [], [], []]);
+    expect(queries.map((q) => q.values)).toStrictEqual([
+      [NOW, MAINTENANCE_BATCH_SIZE],
+      [NOW, MAINTENANCE_BATCH_SIZE],
+      [new Date(NOW.getTime() - INVITE_RETENTION_DAYS * DAY_MS), MAINTENANCE_BATCH_SIZE],
+      [new Date(NOW.getTime() - BRANCH_WRITE_INTENT_RETENTION_DAYS * DAY_MS), MAINTENANCE_BATCH_SIZE],
+      [new Date(NOW.getTime() - READ_STATE_RETENTION_DAYS * DAY_MS), MAINTENANCE_BATCH_SIZE],
     ]);
   });
 
@@ -93,8 +87,11 @@ describe("processMaintenanceTick", () => {
     const callsByTable: Record<string, number> = {};
     const executeRaw = vi.fn(async (strings: TemplateStringsArray) => {
       const sql = strings.join("?");
-      const match = sql.match(/DELETE FROM "([^"]+)"/);
-      const table = match![1]!;
+      const match = /DELETE FROM "(?<table>[^"]+)"/u.exec(sql);
+      const table = match?.groups?.table;
+      if (table === undefined) {
+        throw new Error(`unexpected SQL: ${sql}`);
+      }
       callsByTable[table] = (callsByTable[table] ?? 0) + 1;
       return table === "UserReleaseState" ? MAINTENANCE_BATCH_SIZE : 0;
     });
@@ -104,7 +101,7 @@ describe("processMaintenanceTick", () => {
       now: () => NOW,
     });
 
-    expect(callsByTable).toEqual({
+    expect(callsByTable).toStrictEqual({
       Session: 1,
       Verification: 1,
       Invite: 1,

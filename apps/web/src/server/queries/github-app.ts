@@ -23,47 +23,62 @@ export interface GitHubAppView {
   settingsUrl: string | null;
 }
 
-function canDecrypt(value: string): boolean {
+const canDecrypt = (value: string): boolean => {
   try {
     decryptToken(value);
     return true;
   } catch {
     return false;
   }
-}
+};
+
+const isNonEmpty = (value: string | null | undefined): value is string =>
+  value !== null && value !== undefined && value !== "";
+
+const isOwnedByOrganization = (owner: string | null, viewerLogin?: string | null): boolean => {
+  if (owner === null) {
+    return false;
+  }
+  return !isNonEmpty(viewerLogin) || owner.toLowerCase() !== viewerLogin.toLowerCase();
+};
 
 /**
  * @param viewerLogin the signed-in super admin's GitHub login: an App owned by someone else is assumed
  *   to belong to an organization, whose settings live under `/organizations/<owner>/settings/apps`.
  */
-export async function getGitHubAppView(viewerLogin?: string | null): Promise<GitHubAppView> {
+export const getGitHubAppView = async (viewerLogin?: string | null): Promise<GitHubAppView> => {
   const row = await prisma.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: GITHUB_APP_SETTINGS_SELECT,
   });
+  const appId = row?.githubAppId ?? null;
   const slug = row?.githubAppSlug ?? null;
   const owner = row?.githubAppOwner ?? null;
-  const keySaved = Boolean(row?.githubAppPrivateKeyEncrypted);
-  const ownedByOrganization = owner !== null && (!viewerLogin || owner.toLowerCase() !== viewerLogin.toLowerCase());
+  const encryptedKey = row?.githubAppPrivateKeyEncrypted;
+  const keySaved = isNonEmpty(encryptedKey);
+  const ownedByOrganization = isOwnedByOrganization(owner, viewerLogin);
+  const hasSlug = isNonEmpty(slug);
   return {
-    configured: row?.githubAppId != null && Boolean(slug) && keySaved,
-    appId: row?.githubAppId ?? null,
+    configured: appId !== null && hasSlug && keySaved,
+    appId,
     slug,
     clientId: row?.githubAppClientId ?? null,
     owner,
     keySaved,
-    keyReadable: keySaved && canDecrypt(row!.githubAppPrivateKeyEncrypted!),
+    keyReadable: keySaved && canDecrypt(encryptedKey),
     webhookSecretSaved: Boolean(row?.githubAppWebhookSecretEncrypted),
-    publicUrl: slug ? githubAppPublicUrl(slug) : null,
-    settingsUrl: slug ? githubAppSettingsUrl(slug, owner, ownedByOrganization) : null,
+    publicUrl: hasSlug ? githubAppPublicUrl(slug) : null,
+    settingsUrl: hasSlug ? githubAppSettingsUrl(slug, owner, ownedByOrganization) : null,
   };
-}
+};
 
 /** Cheap check (no decryption) for banners and disabled buttons: id, slug and key are set. */
-export async function isGitHubAppConfigured(): Promise<boolean> {
+export const isGitHubAppConfigured = async (): Promise<boolean> => {
   const row = await prisma.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: { githubAppId: true, githubAppSlug: true, githubAppPrivateKeyEncrypted: true },
   });
-  return row?.githubAppId != null && Boolean(row.githubAppSlug) && Boolean(row.githubAppPrivateKeyEncrypted);
-}
+  return (
+    row !== null && row.githubAppId !== null && Boolean(row.githubAppSlug) && Boolean(row.githubAppPrivateKeyEncrypted)
+  );
+};

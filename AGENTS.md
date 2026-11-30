@@ -2,10 +2,7 @@
 
 Root guidance and reference router for coding agents working in **RepoPulse** (self-hosted GitHub release & dependency tracker, deployed on Coolify).
 
-> **Subpackages:** [`apps/web`](./apps/web/AGENTS.md) · [`apps/worker`](./apps/worker/AGENTS.md) · [`apps/deps-worker`](./apps/deps-worker/AGENTS.md) · [`apps/deps-sandbox`](./apps/deps-sandbox/AGENTS.md) · [`packages/db`](./packages/db/AGENTS.md) · [`packages/deps`](./packages/deps/AGENTS.md) · [`packages/github`](./packages/github/AGENTS.md) · [`packages/notifications`](./packages/notifications/AGENTS.md) · [`packages/queue`](./packages/queue/AGENTS.md)
-> **Core Docs:** [`docs/README.md`](./docs/README.md) · [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`docs/CONTRACTS.md`](./docs/CONTRACTS.md) · [`docs/CODING_STANDARDS.md`](./docs/CODING_STANDARDS.md)
-> **App & Package Guides:** [`web`](./docs/apps/web.md) · [`worker`](./docs/apps/worker.md) · [`deps-worker`](./docs/apps/deps-worker.md) · [`deps-sandbox`](./docs/apps/deps-sandbox.md) · [`db`](./docs/packages/db.md) · [`deps`](./docs/packages/deps.md) · [`github`](./docs/packages/github.md) · [`notifications`](./docs/packages/notifications.md) · [`queue`](./docs/packages/queue.md)
-> **Guides & Ops:** [`auth-and-access`](./docs/guides/auth-and-access.md) · [`dependencies`](./docs/guides/dependencies.md) · [`recipes`](./docs/guides/recipes.md) · [`configuration`](./docs/operations/configuration.md) · [`deployment`](./docs/operations/deployment.md) · [`development`](./docs/operations/development.md)
+> **Subpackages:** [`apps/web`](./apps/web/AGENTS.md) · [`apps/worker`](./apps/worker/AGENTS.md) · [`apps/deps-worker`](./apps/deps-worker/AGENTS.md) · [`apps/deps-sandbox`](./apps/deps-sandbox/AGENTS.md) · [`packages/db`](./packages/db/AGENTS.md) · [`packages/deps`](./packages/deps/AGENTS.md) · [`packages/github`](./packages/github/AGENTS.md) · [`packages/notifications`](./packages/notifications/AGENTS.md) · [`packages/queue`](./packages/queue/AGENTS.md) **Core Docs:** [`docs/README.md`](./docs/README.md) · [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`docs/CONTRACTS.md`](./docs/CONTRACTS.md) · [`docs/CODING_STANDARDS.md`](./docs/CODING_STANDARDS.md) **App & Package Guides:** [`web`](./docs/apps/web.md) · [`worker`](./docs/apps/worker.md) · [`deps-worker`](./docs/apps/deps-worker.md) · [`deps-sandbox`](./docs/apps/deps-sandbox.md) · [`db`](./docs/packages/db.md) · [`deps`](./docs/packages/deps.md) · [`github`](./docs/packages/github.md) · [`notifications`](./docs/packages/notifications.md) · [`queue`](./docs/packages/queue.md) **Guides & Ops:** [`auth-and-access`](./docs/guides/auth-and-access.md) · [`dependencies`](./docs/guides/dependencies.md) · [`recipes`](./docs/guides/recipes.md) · [`configuration`](./docs/operations/configuration.md) · [`deployment`](./docs/operations/deployment.md) · [`development`](./docs/operations/development.md)
 
 ## 1. Architecture & Toolchain
 
@@ -21,8 +18,9 @@ pnpm docs:check                    # Validate markdown links, anchors, AGENTS.md
 pnpm check:guardrails              # Run RepoPulse architectural, security, and migration guardrails
 pnpm --filter "./packages/*" build # Rebuild workspace packages' dist/ outputs
 pnpm typecheck                     # tsc --noEmit across all workspaces and scripts/
-pnpm lint                          # oxlint --type-aware --deny-warnings (.oxlintrc.json)
-pnpm lint:css                      # Stylelint CSS & Tailwind v4 check
+pnpm lint                          # oxlint --type-aware --deny-warnings (oxlint.config.ts)
+pnpm check                         # ultracite check (formatting + lint)
+pnpm fix                           # ultracite fix (auto-format + safe fixes)
 pnpm lint:manifests                # Sherif workspace package.json hygiene check
 pnpm format:check                  # Verify Oxfmt formatting (run `pnpm format` to fix)
 pnpm test                          # Vitest across all workspaces and scripts/
@@ -46,4 +44,4 @@ pnpm env:sync                      # Sync missing keys between .env.example and 
 - **Keep `AGENTS.md` Timeless & Lean:** Enforce `<= 120` lines root and `<= 60` lines per subpackage; never add changelogs, history sections, slice labels, version banners, or commit hashes.
 - **Docs & Changelog:** [`docs/`](./docs/README.md) is the sole source of truth for current repository architecture and guides (no `PRD/` directory). Update affected `docs/` files when behavior changes, and record user-visible changes, migrations, and env vars in `CHANGELOG.md` under `## [Unreleased]`.
 - **Commit Messages:** Follow Conventional Commits (`type(scope?): summary`, `<= 100` chars). Commits touching `>= 2` files or releasing a version must include a blank line and body explaining why/context, grouped changes by workspace/area, and operational impact (`Migration:`, `Env:`, `Deploy:`, `BREAKING CHANGE:`) when applicable (`.gitmessage`, `.githooks/commit-msg`).
-- **Verification & Git:** Verify changes with `pnpm verify` (runs guardrails, manifests, packages build, typecheck, oxlint, stylelint, format:check, tests, docs:check, and `@repopulse/web` build). Work on `main`; commit or push only when asked; never stage `.env*` files.
+- **Verification & Git:** Verify changes with `pnpm verify` (runs guardrails, manifests, packages build, typecheck, oxlint, format:check, tests, docs:check, and `@repopulse/web` build). Work on `main`; commit or push only when asked; never stage `.env*` files.

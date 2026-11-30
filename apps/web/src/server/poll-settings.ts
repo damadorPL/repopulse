@@ -25,10 +25,10 @@ export interface PollSettingsView {
   max: number;
 }
 
-export function buildPollSettingsView(
+export const buildPollSettingsView = (
   env: Record<string, string | undefined>,
   overrideMinutes: number | null,
-): PollSettingsView {
+): PollSettingsView => {
   const effective = resolvePollSchedule(env, overrideMinutes);
   const fallback = resolvePollSchedule(env, null);
   const fallbackCron = readPollIntervalCron(env).pattern;
@@ -43,8 +43,7 @@ export function buildPollSettingsView(
     min: POLL_INTERVAL_LIMITS.min,
     max: POLL_INTERVAL_LIMITS.max,
   };
-}
+};
 
-export async function getPollSettingsView(): Promise<PollSettingsView> {
-  return buildPollSettingsView(process.env, await loadPollIntervalOverride(prisma));
-}
+export const getPollSettingsView = async (): Promise<PollSettingsView> =>
+  buildPollSettingsView(process.env, await loadPollIntervalOverride(prisma));

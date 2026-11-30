@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { buildVerifyPlan, formatVerifySummary, parseVerifyArgs, runVerify } from "../verify.ts";
 
 describe("verify script", () => {
-  it("parses CLI flags and validates step IDs", () => {
-    expect(parseVerifyArgs([])).toEqual({
+  it("parses valid CLI flags and step IDs", () => {
+    expect(parseVerifyArgs([])).toStrictEqual({
       fix: false,
       skipBuild: false,
       failFast: false,
@@ -12,7 +12,7 @@ describe("verify script", () => {
       help: false,
     });
 
-    expect(parseVerifyArgs(["--fix", "--skip-build", "--fail-fast", "--only", "lint,test"])).toEqual({
+    expect(parseVerifyArgs(["--fix", "--skip-build", "--fail-fast", "--only", "lint,test"])).toStrictEqual({
       fix: true,
       skipBuild: true,
       failFast: true,
@@ -20,11 +20,18 @@ describe("verify script", () => {
       help: false,
     });
 
-    expect(parseVerifyArgs(["--only=typecheck,css,web-build"]).only).toEqual(["typecheck", "css", "web-build"]);
-    expect(parseVerifyArgs(["-h"]).help).toBe(true);
-    expect(() => parseVerifyArgs(["--only"])).toThrow(/--only requires/);
-    expect(() => parseVerifyArgs(["--only", "unknown-step"])).toThrow(/Unknown verify step/);
-    expect(() => parseVerifyArgs(["--bogus"])).toThrow(/Unknown flag/);
+    expect(parseVerifyArgs(["--only=typecheck,format,web-build"]).only).toStrictEqual([
+      "typecheck",
+      "format",
+      "web-build",
+    ]);
+    expect(parseVerifyArgs(["-h"]).help).toBeTruthy();
+  });
+
+  it("rejects invalid --only values and unknown flags", () => {
+    expect(() => parseVerifyArgs(["--only"])).toThrow(/--only requires/u);
+    expect(() => parseVerifyArgs(["--only", "unknown-step"])).toThrow(/Unknown verify step/u);
+    expect(() => parseVerifyArgs(["--bogus"])).toThrow(/Unknown flag/u);
   });
 
   it("builds verify plan with --fix and --skip-build", () => {
@@ -35,13 +42,12 @@ describe("verify script", () => {
       only: null,
       help: false,
     });
-    expect(defaultPlan.map((s) => s.id)).toEqual([
+    expect(defaultPlan.map((s) => s.id)).toStrictEqual([
       "guardrails",
       "manifests",
       "packages-build",
       "typecheck",
       "lint",
-      "css",
       "format",
       "test",
       "docs",
@@ -66,10 +72,10 @@ describe("verify script", () => {
       only: ["packages-build", "lint", "docs", "web-build"],
       help: false,
     });
-    expect(skipBuildPlan.map((s) => s.id)).toEqual(["format-fix", "lint", "docs"]);
+    expect(skipBuildPlan.map((s) => s.id)).toStrictEqual(["format-fix", "lint", "docs"]);
   });
 
-  it("aborts immediately when required packages-build fails, but collects post-build failures by default", () => {
+  it("aborts immediately when required packages-build fails", () => {
     const logs: string[] = [];
     const buildFailRun = runVerify(
       { fix: false, skipBuild: false, failFast: false, only: null, help: false },
@@ -85,20 +91,22 @@ describe("verify script", () => {
     expect(buildFailRun.results.find((r) => r.id === "packages-build")?.status).toBe("FAIL");
     expect(buildFailRun.results.find((r) => r.id === "typecheck")?.status).toBe("SKIP");
     expect(buildFailRun.results.find((r) => r.id === "web-build")?.status).toBe("SKIP");
+  });
 
+  it("collects post-build failures by default", () => {
     const postBuildRun = runVerify(
       { fix: false, skipBuild: true, failFast: false, only: null, help: false },
       {
         log: () => {},
-        runner: (args) => (args[0] === "lint" || args[1] === "lint:css" ? 1 : 0),
+        runner: (args) => (args[0] === "lint" || args[0] === "format:check" ? 1 : 0),
       },
     );
     expect(postBuildRun.exitCode).toBe(1);
-    expect(postBuildRun.results.filter((r) => r.status === "FAIL").map((r) => r.id)).toEqual(["lint", "css"]);
+    expect(postBuildRun.results.filter((r) => r.status === "FAIL").map((r) => r.id)).toStrictEqual(["lint", "format"]);
     expect(postBuildRun.results.filter((r) => r.status === "SKIP")).toHaveLength(0);
   });
 
-  it("honors --fail-fast and formats verification summary cleanly", () => {
+  it("honors --fail-fast", () => {
     const failFastRun = runVerify(
       { fix: false, skipBuild: true, failFast: true, only: null, help: false },
       {
@@ -109,7 +117,9 @@ describe("verify script", () => {
     expect(failFastRun.exitCode).toBe(1);
     expect(failFastRun.results.find((r) => r.id === "typecheck")?.status).toBe("FAIL");
     expect(failFastRun.results.find((r) => r.id === "lint")?.status).toBe("SKIP");
+  });
 
+  it("formats verification summary cleanly", () => {
     const summary = formatVerifySummary([
       {
         id: "guardrails",

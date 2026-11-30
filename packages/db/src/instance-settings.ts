@@ -1,5 +1,8 @@
 import { decryptToken } from "./crypto.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
+import { GitHubAppKeyUnreadableError } from "./github-app-key-unreadable-error.js";
+
+export { GitHubAppKeyUnreadableError } from "./github-app-key-unreadable-error.js";
 
 /** `InstanceSettings` has a single row. */
 export const INSTANCE_SETTINGS_ID = 1;
@@ -39,17 +42,19 @@ export class SmtpPasswordUnreadableError extends Error {
  * Reads the SMTP settings, or `null` when the settings row doesn't exist yet.
  * Throws {@link SmtpPasswordUnreadableError} when a stored password can't be decrypted.
  */
-export async function loadSmtpSettings(
+export const loadSmtpSettings = async (
   client: Pick<PrismaClient, "instanceSettings">,
-): Promise<DecryptedSmtpSettings | null> {
+): Promise<DecryptedSmtpSettings | null> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: SMTP_SETTINGS_SELECT,
   });
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
   const { smtpPasswordEncrypted, ...rest } = row;
   let smtpPassword: string | null = null;
-  if (smtpPasswordEncrypted) {
+  if (smtpPasswordEncrypted !== null && smtpPasswordEncrypted !== "") {
     try {
       smtpPassword = decryptToken(smtpPasswordEncrypted);
     } catch (error) {
@@ -57,7 +62,7 @@ export async function loadSmtpSettings(
     }
   }
   return { ...rest, smtpPassword };
-}
+};
 
 /** The release history columns of `InstanceSettings` (Admin → Release history). */
 const BACKFILL_SETTINGS_SELECT = {
@@ -91,35 +96,35 @@ export const NO_BACKFILL_OVERRIDES: BackfillSettingsOverrides = {
   deepCooldownMinutes: null,
 };
 
-function mapBackfillOverrides(row: {
+const mapBackfillOverrides = (row: {
   backfillDefaultTarget: number | null;
   backfillMaxAgeDays: number | null;
   backfillHardCap: number | null;
   backfillMinQuota: number | null;
   backfillDeepStep: number | null;
   backfillDeepCooldownMinutes: number | null;
-}): BackfillSettingsOverrides {
-  return {
-    defaultTarget: row.backfillDefaultTarget,
-    maxAgeDays: row.backfillMaxAgeDays,
-    hardCap: row.backfillHardCap,
-    minQuota: row.backfillMinQuota,
-    deepStep: row.backfillDeepStep,
-    deepCooldownMinutes: row.backfillDeepCooldownMinutes,
-  };
-}
+}): BackfillSettingsOverrides => ({
+  defaultTarget: row.backfillDefaultTarget,
+  maxAgeDays: row.backfillMaxAgeDays,
+  hardCap: row.backfillHardCap,
+  minQuota: row.backfillMinQuota,
+  deepStep: row.backfillDeepStep,
+  deepCooldownMinutes: row.backfillDeepCooldownMinutes,
+});
 
 /** Reads the admin overrides; all `null` when the settings row doesn't exist yet. */
-export async function loadBackfillOverrides(
+export const loadBackfillOverrides = async (
   client: Pick<PrismaClient, "instanceSettings">,
-): Promise<BackfillSettingsOverrides> {
+): Promise<BackfillSettingsOverrides> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: BACKFILL_SETTINGS_SELECT,
   });
-  if (!row) return { ...NO_BACKFILL_OVERRIDES };
+  if (!row) {
+    return { ...NO_BACKFILL_OVERRIDES };
+  }
   return mapBackfillOverrides(row);
-}
+};
 
 /** The polling schedule column of `InstanceSettings` (Admin → Polling & history). */
 const POLL_SETTINGS_SELECT = {
@@ -127,13 +132,15 @@ const POLL_SETTINGS_SELECT = {
 } as const;
 
 /** Reads the admin poll interval override in minutes, or `null` when unset or missing. */
-export async function loadPollIntervalOverride(client: Pick<PrismaClient, "instanceSettings">): Promise<number | null> {
+export const loadPollIntervalOverride = async (
+  client: Pick<PrismaClient, "instanceSettings">,
+): Promise<number | null> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: POLL_SETTINGS_SELECT,
   });
   return row?.pollIntervalMinutes ?? null;
-}
+};
 
 /** The GitHub App columns of `InstanceSettings` (Admin → GitHub App). */
 export const GITHUB_APP_SETTINGS_SELECT = {
@@ -156,18 +163,9 @@ export interface DecryptedGitHubAppSettings {
   webhookSecret: string | null;
 }
 
-/** The stored App key or webhook secret can't be decrypted, usually because `TOKEN_ENCRYPTION_KEY` changed. */
-export class GitHubAppKeyUnreadableError extends Error {
-  constructor(options?: { cause?: unknown }) {
-    super(
-      "The saved GitHub App key can't be decrypted (was TOKEN_ENCRYPTION_KEY changed?). The super admin can re-enter it in Admin → GitHub App.",
-      options,
-    );
-    this.name = "GitHubAppKeyUnreadableError";
-  }
-}
+/** PEM private key and related types live above; {@link GitHubAppKeyUnreadableError} is re-exported from its own module. */
 
-function isGitHubAppConfiguredRow(row: {
+const isGitHubAppConfiguredRow = (row: {
   githubAppId: number | null;
   githubAppSlug: string | null;
   githubAppPrivateKeyEncrypted: string | null;
@@ -175,22 +173,22 @@ function isGitHubAppConfiguredRow(row: {
   githubAppId: number;
   githubAppSlug: string;
   githubAppPrivateKeyEncrypted: string;
-} {
-  return row.githubAppId !== null && Boolean(row.githubAppSlug) && Boolean(row.githubAppPrivateKeyEncrypted);
-}
+} => row.githubAppId !== null && Boolean(row.githubAppSlug) && Boolean(row.githubAppPrivateKeyEncrypted);
 
 /**
  * Reads the GitHub App settings, or `null` when the App is not configured (id, slug and key must all be set).
  * Throws {@link GitHubAppKeyUnreadableError} when a stored secret can't be decrypted.
  */
-export async function loadGitHubAppSettings(
+export const loadGitHubAppSettings = async (
   client: Pick<PrismaClient, "instanceSettings">,
-): Promise<DecryptedGitHubAppSettings | null> {
+): Promise<DecryptedGitHubAppSettings | null> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: GITHUB_APP_SETTINGS_SELECT,
   });
-  if (!row || !isGitHubAppConfiguredRow(row)) return null;
+  if (!row || !isGitHubAppConfiguredRow(row)) {
+    return null;
+  }
   try {
     return {
       appId: row.githubAppId,
@@ -198,12 +196,15 @@ export async function loadGitHubAppSettings(
       clientId: row.githubAppClientId,
       owner: row.githubAppOwner,
       privateKey: decryptToken(row.githubAppPrivateKeyEncrypted),
-      webhookSecret: row.githubAppWebhookSecretEncrypted ? decryptToken(row.githubAppWebhookSecretEncrypted) : null,
+      webhookSecret:
+        row.githubAppWebhookSecretEncrypted !== null && row.githubAppWebhookSecretEncrypted !== ""
+          ? decryptToken(row.githubAppWebhookSecretEncrypted)
+          : null,
     };
   } catch (error) {
     throw new GitHubAppKeyUnreadableError({ cause: error });
   }
-}
+};
 
 /** Combined select for the GitHub App webhook endpoint (`depsEnabled` + webhook verification secret). */
 const GITHUB_APP_WEBHOOK_SETTINGS_SELECT = {
@@ -224,19 +225,21 @@ export interface GitHubAppWebhookSettings {
  * Decrypts `githubAppWebhookSecretEncrypted` only when the App is configured, throwing
  * {@link GitHubAppKeyUnreadableError} if the stored webhook secret cannot be decrypted.
  */
-export async function loadGitHubAppWebhookSettings(
+export const loadGitHubAppWebhookSettings = async (
   client: Pick<PrismaClient, "instanceSettings">,
-): Promise<GitHubAppWebhookSettings> {
+): Promise<GitHubAppWebhookSettings> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: GITHUB_APP_WEBHOOK_SETTINGS_SELECT,
   });
-  if (!row) return { depsEnabled: false, app: null };
+  if (!row) {
+    return { depsEnabled: false, app: null };
+  }
   if (!isGitHubAppConfiguredRow(row)) {
     return { depsEnabled: row.depsEnabled, app: null };
   }
   let webhookSecret: string | null = null;
-  if (row.githubAppWebhookSecretEncrypted) {
+  if (row.githubAppWebhookSecretEncrypted !== null && row.githubAppWebhookSecretEncrypted !== "") {
     try {
       webhookSecret = decryptToken(row.githubAppWebhookSecretEncrypted);
     } catch (error) {
@@ -247,16 +250,16 @@ export async function loadGitHubAppWebhookSettings(
     depsEnabled: row.depsEnabled,
     app: { webhookSecret },
   };
-}
+};
 
 /** Whether the Dependencies module is enabled (Admin → Dependencies). `false` when the settings row doesn't exist. */
-export async function loadDepsEnabled(client: Pick<PrismaClient, "instanceSettings">): Promise<boolean> {
+export const loadDepsEnabled = async (client: Pick<PrismaClient, "instanceSettings">): Promise<boolean> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: { depsEnabled: true },
   });
   return row?.depsEnabled ?? false;
-}
+};
 
 /** Combined select for the Admin overview page (`/admin`) to read all settings in one query. */
 const ADMIN_OVERVIEW_SETTINGS_SELECT = {
@@ -294,19 +297,19 @@ export interface AdminSettingsSnapshot {
   };
 }
 
-function canDecrypt(value: string): boolean {
+const canDecrypt = (value: string): boolean => {
   try {
     decryptToken(value);
     return true;
   } catch {
     return false;
   }
-}
+};
 
 /** Reads all instance settings needed by the Admin overview page in a single `InstanceSettings` query. */
-export async function loadAdminSettingsSnapshot(
+export const loadAdminSettingsSnapshot = async (
   client: Pick<PrismaClient, "instanceSettings">,
-): Promise<AdminSettingsSnapshot> {
+): Promise<AdminSettingsSnapshot> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: ADMIN_OVERVIEW_SETTINGS_SELECT,
@@ -337,7 +340,8 @@ export async function loadAdminSettingsSnapshot(
       },
     };
   }
-  const keySaved = Boolean(row.githubAppPrivateKeyEncrypted);
+  const encryptedPrivateKey = row.githubAppPrivateKeyEncrypted;
+  const keySaved = encryptedPrivateKey !== null && encryptedPrivateKey !== "";
   return {
     publicRegistration: row.publicRegistration,
     depsEnabled: row.depsEnabled,
@@ -358,11 +362,11 @@ export async function loadAdminSettingsSnapshot(
       clientId: row.githubAppClientId,
       owner: row.githubAppOwner,
       keySaved,
-      keyReadable: keySaved && canDecrypt(row.githubAppPrivateKeyEncrypted!),
+      keyReadable: encryptedPrivateKey !== null && encryptedPrivateKey !== "" && canDecrypt(encryptedPrivateKey),
       webhookSecretSaved: Boolean(row.githubAppWebhookSecretEncrypted),
     },
   };
-}
+};
 
 /** Default TTL for in-memory worker settings caches (changes in Admin apply within 15s without restart). */
 const DEFAULT_SETTINGS_CACHE_TTL_MS = 15_000;
@@ -376,10 +380,10 @@ export interface CachedLoaderOptions {
  * Wraps an async settings loader with a short-TTL in-memory cache and single-flight deduplication so bursts of
  * concurrent worker jobs share one DB read + decryption. Rejected promises are never cached.
  */
-export function createCachedLoader<T>(
+export const createCachedLoader = <T>(
   load: () => Promise<T>,
   options: CachedLoaderOptions = {},
-): (() => Promise<T>) & { invalidate(): void } {
+): (() => Promise<T>) & { invalidate: () => void } => {
   const ttlMs = options.ttlMs ?? DEFAULT_SETTINGS_CACHE_TTL_MS;
   const now = options.now ?? Date.now;
   let cached: { value: T; expiresAt: number } | null = null;
@@ -387,8 +391,12 @@ export function createCachedLoader<T>(
   let generation = 0;
 
   const fn = async (): Promise<T> => {
-    if (cached && now() < cached.expiresAt) return cached.value;
-    if (inFlight) return inFlight;
+    if (cached && now() < cached.expiresAt) {
+      return cached.value;
+    }
+    if (inFlight) {
+      return await inFlight;
+    }
 
     const currentGeneration = generation;
     const promise = load()
@@ -399,10 +407,12 @@ export function createCachedLoader<T>(
         return value;
       })
       .finally(() => {
-        if (inFlight === promise) inFlight = null;
+        if (inFlight === promise) {
+          inFlight = null;
+        }
       });
     inFlight = promise;
-    return promise;
+    return await promise;
   };
 
   fn.invalidate = () => {
@@ -412,4 +422,4 @@ export function createCachedLoader<T>(
   };
 
   return fn;
-}
+};

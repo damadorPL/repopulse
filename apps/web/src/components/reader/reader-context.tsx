@@ -2,7 +2,8 @@
 
 import type { Route } from "next";
 import { useSearchParams } from "next/navigation";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useState } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useOptionalUnread } from "@/components/layout/unread-context";
@@ -24,29 +25,29 @@ export interface DrawerEntry {
 const drawerPromiseCache = new Map<string, Promise<ActionResult<DrawerEntry>>>();
 const resolvedDrawerDetails = new Map<string, FeedItem>();
 
-function getOrFetchDrawerEntry(releaseId: string): Promise<ActionResult<DrawerEntry>> {
+const getOrFetchDrawerEntry = async (releaseId: string): Promise<ActionResult<DrawerEntry>> => {
   const existing = drawerPromiseCache.get(releaseId);
   if (existing) {
     drawerPromiseCache.delete(releaseId);
     drawerPromiseCache.set(releaseId, existing);
-    return existing;
+    return await existing;
   }
 
-  const promise = getReleaseDrawerAction({ releaseId }).then(
-    (result) => {
+  const promise = (async (): Promise<ActionResult<DrawerEntry>> => {
+    try {
+      const result = await getReleaseDrawerAction({ releaseId });
       if (result.ok) {
         resolvedDrawerDetails.set(releaseId, result.data.detail);
       } else if (result.error.code !== "NOT_FOUND") {
         toast.error(result.error.message);
       }
       return result;
-    },
-    () => {
+    } catch {
       const message = "Could not load release notes.";
       toast.error(message);
-      return { ok: false as const, error: { code: "INTERNAL" as const, message } };
-    },
-  );
+      return { ok: false, error: { code: "INTERNAL", message } };
+    }
+  })();
 
   drawerPromiseCache.set(releaseId, promise);
   if (drawerPromiseCache.size > MAX_CLIENT_DRAWER_CACHE) {
@@ -56,20 +57,23 @@ function getOrFetchDrawerEntry(releaseId: string): Promise<ActionResult<DrawerEn
       resolvedDrawerDetails.delete(oldest);
     }
   }
-  return promise;
-}
+  return await promise;
+};
 
-function currentHrefWithRelease(releaseId: string | null): Route {
+const currentHrefWithRelease = (releaseId: string | null): Route => {
   const params = new URLSearchParams(window.location.search);
-  if (releaseId) params.set(PARAM.release, releaseId);
-  else params.delete(PARAM.release);
+  if (releaseId !== null && releaseId !== "") {
+    params.set(PARAM.release, releaseId);
+  } else {
+    params.delete(PARAM.release);
+  }
   const query = params.toString();
   return toRoute(query ? `${window.location.pathname}?${query}` : window.location.pathname);
-}
+};
 
-function closeRelease() {
+const closeRelease = () => {
   window.history.pushState(null, "", currentHrefWithRelease(null));
-}
+};
 
 /**
  * Client state shared by the feed list and the changelog drawer, split into list vs drawer slices so
@@ -95,13 +99,13 @@ interface ReaderDrawerContextValue {
 const ReaderListContext = createContext<ReaderListContextValue | null>(null);
 const ReaderDrawerContext = createContext<ReaderDrawerContextValue | null>(null);
 
-export function ReaderProvider({
+export const ReaderProvider = ({
   children,
   initialDetail = null,
 }: {
   children: ReactNode;
   initialDetail?: FeedItem | null;
-}) {
+}) => {
   const searchParams = useSearchParams();
   const urlReleaseId = searchParams.get(PARAM.release);
   const unread = useOptionalUnread();
@@ -112,17 +116,15 @@ export function ReaderProvider({
 
   const selectedId = urlReleaseId;
 
-  function openRelease(item: FeedItem) {
+  const openRelease = (item: FeedItem) => {
     void getOrFetchDrawerEntry(item.id);
     setPreview(item);
     window.history.pushState(null, "", currentHrefWithRelease(item.id));
-  }
+  };
 
-  function isRead(item: { id: string; isRead: boolean }) {
-    return readOverrides[item.id] ?? item.isRead;
-  }
+  const isRead = (item: { id: string; isRead: boolean }) => readOverrides[item.id] ?? item.isRead;
 
-  async function setRead(releaseId: string, nextIsRead: boolean, item?: FeedItem) {
+  const setRead = async (releaseId: string, nextIsRead: boolean, item?: FeedItem) => {
     const targetItem =
       item ??
       (preview?.id === releaseId ? preview : undefined) ??
@@ -141,10 +143,10 @@ export function ReaderProvider({
     const result = await toggleReleaseReadAction({ releaseId, isRead: nextIsRead, skipRevalidate: true });
     if (!result.ok) {
       setReadOverrides((current) => {
-        const next = { ...current };
-        if (previous === undefined) delete next[releaseId];
-        else next[releaseId] = previous;
-        return next;
+        if (previous === undefined) {
+          return Object.fromEntries(Object.entries(current).filter(([key]) => key !== releaseId));
+        }
+        return { ...current, [releaseId]: previous };
       });
       if (targetItem && changed) {
         unread?.adjustUnread(targetItem, nextIsRead ? 1 : -1);
@@ -153,29 +155,34 @@ export function ReaderProvider({
       return false;
     }
     return true;
-  }
+  };
 
-  function clearDrawerCache(patch?: { repositoryId: string; currentVersion: string | null }) {
+  const clearDrawerCache = (patch?: { repositoryId: string; currentVersion: string | null }) => {
     drawerPromiseCache.clear();
     resolvedDrawerDetails.clear();
-    if (!patch) return;
+    if (!patch) {
+      return;
+    }
     setPreview((current) => {
-      if (!current || current.repository.id !== patch.repositoryId) return current;
-      const candidates = patch.currentVersion ? versionTagCandidates(patch.currentVersion) : [];
+      if (!current || current.repository.id !== patch.repositoryId) {
+        return current;
+      }
+      const candidates =
+        patch.currentVersion !== null && patch.currentVersion !== "" ? versionTagCandidates(patch.currentVersion) : [];
       const isMyVersion = current.source !== "COMMIT" && candidates.includes(current.tagName);
       return {
         ...current,
         isMyVersion,
-        newerThanMine: isMyVersion ? false : patch.currentVersion === null ? false : current.newerThanMine,
+        newerThanMine: isMyVersion || patch.currentVersion === null ? false : current.newerThanMine,
       };
     });
-  }
+  };
 
-  function resetReadOverrides() {
+  const resetReadOverrides = () => {
     clearDrawerCache();
     setReadOverrides({});
     setReadEpoch((epoch) => epoch + 1);
-  }
+  };
 
   const listValue: ReaderListContextValue = {
     selectedId,
@@ -198,16 +205,20 @@ export function ReaderProvider({
       <ReaderDrawerContext value={drawerValue}>{children}</ReaderDrawerContext>
     </ReaderListContext>
   );
-}
+};
 
-export function useReaderList(): ReaderListContextValue {
+export const useReaderList = (): ReaderListContextValue => {
   const value = useContext(ReaderListContext);
-  if (!value) throw new Error("useReaderList must be used inside <ReaderProvider>");
+  if (!value) {
+    throw new Error("useReaderList must be used inside <ReaderProvider>");
+  }
   return value;
-}
+};
 
-export function useReaderDrawer(): ReaderDrawerContextValue {
+export const useReaderDrawer = (): ReaderDrawerContextValue => {
   const value = useContext(ReaderDrawerContext);
-  if (!value) throw new Error("useReaderDrawer must be used inside <ReaderProvider>");
+  if (!value) {
+    throw new Error("useReaderDrawer must be used inside <ReaderProvider>");
+  }
   return value;
-}
+};

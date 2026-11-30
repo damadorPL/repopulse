@@ -1,6 +1,7 @@
 import { prisma } from "@repopulse/db";
 
-import { inviteStatus, type InviteStatus } from "@/lib/invites";
+import { inviteStatus } from "@/lib/invites";
+import type { InviteStatus } from "@/lib/invites";
 
 /** An invite as the Access settings page sees it (never includes the token). */
 export interface InviteView {
@@ -24,7 +25,7 @@ export const inviteSelect = {
   usedBy: { select: { name: true, email: true, avatarUrl: true } },
 } as const;
 
-export function toInviteView(
+export const toInviteView = (
   invite: {
     id: string;
     note: string | null;
@@ -35,21 +36,17 @@ export function toInviteView(
     usedBy: { name: string | null; email: string; avatarUrl: string | null } | null;
   },
   now = new Date(),
-): InviteView {
-  return {
-    ...invite,
-    status: inviteStatus(invite, now),
-    createdBy: invite.createdBy.name ?? invite.createdBy.email,
-  };
-}
+): InviteView => ({
+  ...invite,
+  status: inviteStatus(invite, now),
+  createdBy: invite.createdBy.name ?? invite.createdBy.email,
+});
 
 /** Newest first; capped so the page stays bounded. */
-export async function getInvites(): Promise<InviteView[]> {
+export const getInvites = async (): Promise<InviteView[]> => {
   const invites = await prisma.invite.findMany({ select: inviteSelect, orderBy: { createdAt: "desc" }, take: 100 });
   const now = new Date();
   return invites.map((invite) => toInviteView(invite, now));
-}
+};
 
-export async function getMemberCount(): Promise<number> {
-  return prisma.user.count();
-}
+export const getMemberCount = async (): Promise<number> => await prisma.user.count();

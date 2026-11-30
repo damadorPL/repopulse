@@ -1,12 +1,11 @@
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "./generated/prisma/client.js";
 
 const DEFAULT_APP_USER = "repopulse_app";
-const VALID_PG_IDENTIFIER_RE = /^[a-z_][a-z0-9_]{0,62}$/;
+const VALID_PG_IDENTIFIER_RE = /^[a-z_][a-z0-9_]{0,62}$/u;
 
 const ROLE_SETUP_DO_SQL = `
 DO $do$
@@ -43,12 +42,12 @@ $do$;
 `.trim();
 
 export interface BootstrapSqlTx {
-  executeRawUnsafe(sql: string, ...values: unknown[]): Promise<unknown>;
+  executeRawUnsafe: (sql: string, ...values: unknown[]) => Promise<unknown>;
 }
 
 export interface BootstrapSqlRunner extends BootstrapSqlTx {
-  queryRawUnsafe<T = unknown>(sql: string, ...values: unknown[]): Promise<T>;
-  transaction<T>(fn: (tx: BootstrapSqlTx) => Promise<T>): Promise<T>;
+  queryRawUnsafe: <T = unknown>(sql: string, ...values: unknown[]) => Promise<T>;
+  transaction: <T>(fn: (tx: BootstrapSqlTx) => Promise<T>) => Promise<T>;
 }
 
 export type BootstrapAppRoleResult =
@@ -61,12 +60,12 @@ export type BootstrapAppRoleResult =
  * `NOCREATEROLE`, `NOBYPASSRLS`) with DML grants on `public` and safe statement/lock timeouts.
  * Also attempts best-effort installation of `pg_stat_statements`.
  */
-export async function bootstrapAppRole(
+export const bootstrapAppRole = async (
   runner: BootstrapSqlRunner,
   env: Record<string, string | undefined> = process.env,
-): Promise<BootstrapAppRoleResult> {
+): Promise<BootstrapAppRoleResult> => {
   const appPassword = env.POSTGRES_APP_PASSWORD;
-  if (!appPassword) {
+  if (appPassword === undefined || appPassword === "") {
     console.info("[db-bootstrap] POSTGRES_APP_PASSWORD not set; skipping runtime role setup");
     return { status: "skipped-no-password" };
   }
@@ -79,11 +78,11 @@ export async function bootstrapAppRole(
     );
   }
 
-  const rows = await runner.queryRawUnsafe<Array<{ current_user: string; current_db: string }>>(
+  const rows = await runner.queryRawUnsafe<{ current_user: string; current_db: string }[]>(
     "SELECT current_user AS current_user, current_database() AS current_db",
   );
-  const session = rows[0];
-  if (!session) {
+  const [session] = rows;
+  if (session === undefined) {
     throw new Error("[db-bootstrap] Failed to read current PostgreSQL session user/database");
   }
 
@@ -119,12 +118,14 @@ export async function bootstrapAppRole(
     database: session.current_db,
     pgStatStatements,
   };
-}
+};
 
-function createPrismaBootstrapRunner(connectionString: string): {
+const createPrismaBootstrapRunner = (
+  connectionString: string,
+): {
   runner: BootstrapSqlRunner;
   disconnect: () => Promise<void>;
-} {
+} => {
   const adapter = new PrismaPg({
     connectionString,
     max: 1,
@@ -133,28 +134,32 @@ function createPrismaBootstrapRunner(connectionString: string): {
   });
   const client = new PrismaClient({ adapter });
   const runner: BootstrapSqlRunner = {
-    queryRawUnsafe: (sql, ...values) => client.$queryRawUnsafe(sql, ...values),
-    executeRawUnsafe: (sql, ...values) => client.$executeRawUnsafe(sql, ...values),
-    transaction: (fn) =>
-      client.$transaction((tx) =>
-        fn({
-          executeRawUnsafe: (sql, ...values) => tx.$executeRawUnsafe(sql, ...values),
-        }),
+    queryRawUnsafe: async (sql, ...values) => await client.$queryRawUnsafe(sql, ...values),
+    executeRawUnsafe: async (sql, ...values) => await client.$executeRawUnsafe(sql, ...values),
+    transaction: async (fn) =>
+      await client.$transaction(
+        async (tx) =>
+          await fn({
+            executeRawUnsafe: async (sql, ...values) => await tx.$executeRawUnsafe(sql, ...values),
+          }),
       ),
   };
   return {
     runner,
-    disconnect: () => client.$disconnect(),
+    disconnect: async () => {
+      await client.$disconnect();
+    },
   };
-}
+};
 
-async function main(): Promise<void> {
-  if (!process.env.POSTGRES_APP_PASSWORD) {
+const main = async (): Promise<void> => {
+  const appPassword = process.env.POSTGRES_APP_PASSWORD;
+  if (appPassword === undefined || appPassword === "") {
     console.info("[db-bootstrap] POSTGRES_APP_PASSWORD not set; skipping runtime role setup");
     return;
   }
   const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
+  if (connectionString === undefined || connectionString === "") {
     throw new Error("[db-bootstrap] DATABASE_URL is required when POSTGRES_APP_PASSWORD is set");
   }
   const { runner, disconnect } = createPrismaBootstrapRunner(connectionString);
@@ -163,17 +168,23 @@ async function main(): Promise<void> {
   } finally {
     await disconnect();
   }
-}
+};
 
 const isEntrypoint =
   typeof process !== "undefined" &&
   Array.isArray(process.argv) &&
   typeof process.argv[1] === "string" &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  path.resolve(process.argv[1]) === import.meta.filename;
 
-if (isEntrypoint) {
-  main().catch((error: unknown) => {
+const runEntrypoint = async (): Promise<void> => {
+  try {
+    await main();
+  } catch (error: unknown) {
     console.error("[db-bootstrap] Fatal error:", error);
     process.exitCode = 1;
-  });
+  }
+};
+
+if (isEntrypoint) {
+  void runEntrypoint();
 }

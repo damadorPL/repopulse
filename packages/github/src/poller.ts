@@ -1,7 +1,12 @@
 import type { Octokit } from "@octokit/rest";
 
-import { createOctokit, getRateLimitInfo, isGitHubHttpError, type ResponseHeaders } from "./client.js";
-import { classifySemver, type SemverType } from "./parser.js";
+import { createOctokit, getRateLimitInfo, isGitHubHttpError } from "./client.js";
+import type { ResponseHeaders } from "./client.js";
+import { classifySemver } from "./parser.js";
+import type { SemverType } from "./parser.js";
+import { GitHubRateLimitError } from "./rate-limit-error.js";
+
+export { GitHubRateLimitError } from "./rate-limit-error.js";
 
 /**
  * The release fields we consume. Structural on purpose: `octokit.request()` and
@@ -87,22 +92,8 @@ export class GitHubRepositoryNotFoundError extends Error {
   }
 }
 
-export class GitHubRateLimitError extends Error {
-  readonly resetAt: Date | null;
-
-  constructor(resetAt: Date | null) {
-    super(
-      resetAt
-        ? `GitHub API rate limit exceeded. Try again after ${resetAt.toISOString()}.`
-        : "GitHub API rate limit exceeded.",
-    );
-    this.name = "GitHubRateLimitError";
-    this.resetAt = resetAt;
-  }
-}
-
 /** Maps a GitHub release payload to the `Release` model shape. */
-export function mapRelease(release: GitHubRelease): MappedRelease {
+export const mapRelease = (release: GitHubRelease): MappedRelease => {
   const trimmedName = release.name?.trim();
   return {
     githubReleaseId: BigInt(release.id),
@@ -115,86 +106,99 @@ export function mapRelease(release: GitHubRelease): MappedRelease {
     semverType: classifySemver(release.tag_name, release.prerelease),
     publishedAt: new Date(release.published_at ?? release.created_at),
   };
-}
+};
 
 /**
  * Repositories (and their releases) are shared by every subscriber, but drafts are only
  * visible to tokens with push access — so drafts are never ingested.
  */
-function mapPublishedReleases(releases: GitHubRelease[]): MappedRelease[] {
-  return releases.filter((r) => !r.draft).map(mapRelease);
-}
+const mapPublishedReleases = (releases: GitHubRelease[]): MappedRelease[] =>
+  releases.filter((r) => !r.draft).map(mapRelease);
 
 /** Whether an RFC 8288 `Link` header contains a `rel="next"` link. */
-export function hasNextLink(link: ResponseHeaders[string]): boolean {
+export const hasNextLink = (link: ResponseHeaders[string]): boolean => {
   const value = Array.isArray(link) ? link.join(",") : link;
-  if (typeof value !== "string") return false;
+  if (typeof value !== "string") {
+    return false;
+  }
   return value.split(",").some((part) => {
     // `rel` may hold several space-separated relation types: rel="next last".
-    const rel = /;\s*rel\s*=\s*"?([^";]*)"?/i.exec(part)?.[1];
-    return rel?.toLowerCase().split(/\s+/).includes("next") ?? false;
+    const rel = /;\s*rel\s*=\s*"?(?<rel>[^";]*)"?/iu.exec(part)?.groups?.rel;
+    return rel?.toLowerCase().split(/\s+/u).includes("next") ?? false;
   });
-}
+};
 
-function etagOf(headers: ResponseHeaders): string | null {
-  const etag = headers.etag;
+const etagOf = (headers: ResponseHeaders): string | null => {
+  const { etag } = headers;
   return typeof etag === "string" && etag.length > 0 ? etag : null;
-}
+};
 
-function headerString(headers: ResponseHeaders | undefined, name: string): string | null {
+const headerString = (headers: ResponseHeaders | undefined, name: string): string | null => {
   const raw = headers?.[name];
   const value = Array.isArray(raw) ? raw[0] : raw;
-  if (value === undefined || value === null) return null;
+  if (value === undefined || value === null) {
+    return null;
+  }
   const trimmed = String(value).trim();
   return trimmed === "" ? null : trimmed;
-}
+};
 
 /** Parses an HTTP `Retry-After` header (numeric delay-seconds or HTTP-date) into a `Date`. */
-export function parseRetryAfter(headers: ResponseHeaders | undefined): Date | null {
+export const parseRetryAfter = (headers: ResponseHeaders | undefined): Date | null => {
   const raw = headerString(headers, "retry-after") ?? headerString(headers, "Retry-After");
-  if (raw === null) return null;
-  if (/^\d+(?:\.\d+)?$/.test(raw)) {
+  if (raw === null) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/u.test(raw)) {
     const seconds = Number(raw);
     return Number.isFinite(seconds) && seconds >= 0 ? new Date(Date.now() + seconds * 1000) : null;
   }
   const timestamp = Date.parse(raw);
   return Number.isFinite(timestamp) ? new Date(timestamp) : null;
-}
+};
 
 /**
  * The rate-limit error for a primary (`x-ratelimit-remaining: 0`, 429) or secondary (`retry-after`)
  * GitHub rate limit, or `null` for any other error.
  */
-export function toRateLimitError(error: unknown): GitHubRateLimitError | null {
-  if (!isGitHubHttpError(error) || (error.status !== 403 && error.status !== 429)) return null;
+export const toRateLimitError = (error: unknown): GitHubRateLimitError | null => {
+  if (!isGitHubHttpError(error) || (error.status !== 403 && error.status !== 429)) {
+    return null;
+  }
   const headers = error.response?.headers;
   const rateLimit = getRateLimitInfo(headers);
   const retryAfter = parseRetryAfter(headers);
-  if (rateLimit.remaining === 0) return new GitHubRateLimitError(rateLimit.resetAt ?? retryAfter);
-  if (retryAfter) return new GitHubRateLimitError(retryAfter);
+  if (rateLimit.remaining === 0) {
+    return new GitHubRateLimitError(rateLimit.resetAt ?? retryAfter);
+  }
+  if (retryAfter) {
+    return new GitHubRateLimitError(retryAfter);
+  }
   return error.status === 429 ? new GitHubRateLimitError(rateLimit.resetAt) : null;
-}
+};
 
 /** Converts Octokit HTTP errors into typed domain errors; re-throws everything else. */
-export function rethrowGitHubError(error: unknown, owner: string, name: string): never {
+export const rethrowGitHubError: (error: unknown, owner: string, name: string) => never = (error, owner, name) => {
   const rateLimited = toRateLimitError(error);
-  if (rateLimited) throw rateLimited;
+  if (rateLimited) {
+    throw rateLimited;
+  }
   if (isGitHubHttpError(error) && error.status === 404) {
     throw new GitHubRepositoryNotFoundError(owner, name);
   }
   throw error;
-}
+};
 
 /**
  * Validates that `owner/name` exists and returns its metadata plus the latest
  * {@link INITIAL_RELEASES_LIMIT} published releases and the releases-list ETag.
  */
-export async function validateAndFetchRepo(
+export const validateAndFetchRepo = async (
   owner: string,
   name: string,
   accessToken?: string | null,
   options: { octokit?: Octokit } = {},
-): Promise<ValidateAndFetchRepoResult> {
+): Promise<ValidateAndFetchRepoResult> => {
   const octokit = options.octokit ?? createOctokit({ accessToken });
 
   try {
@@ -222,13 +226,13 @@ export async function validateAndFetchRepo(
   } catch (error) {
     rethrowGitHubError(error, owner, name);
   }
-}
+};
 
 /**
  * Conditionally fetches the latest releases. Sends `If-None-Match: lastEtag`; a `304`
  * costs no rate-limit quota and yields `NOT_MODIFIED` with the previous ETag.
  */
-export async function pollRepoReleases(params: {
+export const pollRepoReleases = async (params: {
   owner: string;
   name: string;
   lastEtag?: string | null;
@@ -236,7 +240,7 @@ export async function pollRepoReleases(params: {
   octokit?: Octokit;
   /** Aborts the HTTP request (worker shutdown, job timeout). */
   signal?: AbortSignal;
-}): Promise<PollRepoReleasesResult> {
+}): Promise<PollRepoReleasesResult> => {
   const { owner, name, lastEtag } = params;
   const octokit = params.octokit ?? createOctokit({ accessToken: params.accessToken });
 
@@ -245,7 +249,7 @@ export async function pollRepoReleases(params: {
       owner,
       repo: name,
       per_page: RELEASES_PAGE_SIZE,
-      headers: lastEtag ? { "If-None-Match": lastEtag } : {},
+      headers: lastEtag !== undefined && lastEtag !== null && lastEtag !== "" ? { "If-None-Match": lastEtag } : {},
       ...(params.signal ? { request: { signal: params.signal } } : {}),
     });
     return {
@@ -265,13 +269,13 @@ export async function pollRepoReleases(params: {
     }
     rethrowGitHubError(error, owner, name);
   }
-}
+};
 
 /**
  * Fetches one page of a repository's releases for the history backfill. Never conditional: ETags
  * are per URL, and the stored `lastEtag` belongs to the poll URL (`per_page=20`) only.
  */
-export async function fetchReleasesPage(params: {
+export const fetchReleasesPage = async (params: {
   owner: string;
   name: string;
   /** 1-based GitHub page number. */
@@ -280,7 +284,7 @@ export async function fetchReleasesPage(params: {
   accessToken?: string | null;
   octokit?: Octokit;
   signal?: AbortSignal;
-}): Promise<FetchReleasesPageResult> {
+}): Promise<FetchReleasesPageResult> => {
   const { owner, name, page, perPage = BACKFILL_PAGE_SIZE } = params;
   const octokit = params.octokit ?? createOctokit({ accessToken: params.accessToken });
 
@@ -302,4 +306,4 @@ export async function fetchReleasesPage(params: {
   } catch (error) {
     rethrowGitHubError(error, owner, name);
   }
-}
+};

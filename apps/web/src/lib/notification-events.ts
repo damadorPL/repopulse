@@ -24,20 +24,17 @@ const TAG_SCOPED_EVENTS = new Set<NotificationEventValue>(["RELEASES"]);
 export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventValue[] = ["RELEASES"];
 
 /** Whether an event can be chosen for a rule with (or without) a tag scope. */
-export function isEventAllowedForScope(event: NotificationEventValue, tagScoped: boolean): boolean {
-  return !tagScoped || TAG_SCOPED_EVENTS.has(event);
-}
+export const isEventAllowedForScope = (event: NotificationEventValue, tagScoped: boolean): boolean =>
+  !tagScoped || TAG_SCOPED_EVENTS.has(event);
 
 /** Sorted, de-duplicated list in {@link NOTIFICATION_EVENTS} order. */
-export function normalizeEvents(events: readonly NotificationEventValue[]): NotificationEventValue[] {
-  return NOTIFICATION_EVENTS.filter((event) => events.includes(event));
-}
+export const normalizeEvents = (events: readonly NotificationEventValue[]): NotificationEventValue[] =>
+  NOTIFICATION_EVENTS.filter((event) => events.includes(event));
 
 /** The message shown when a tag-scoped rule asks for dependency events. */
 const TAG_SCOPED_EVENTS_MESSAGE =
   "A rule limited to a tag can only notify about releases. Dependency projects have no tags.";
 
 /** Checks the tag-scope restriction; returns an error message or null. */
-export function validateEventsForScope(events: readonly NotificationEventValue[], tagScoped: boolean): string | null {
-  return events.every((event) => isEventAllowedForScope(event, tagScoped)) ? null : TAG_SCOPED_EVENTS_MESSAGE;
-}
+export const validateEventsForScope = (events: readonly NotificationEventValue[], tagScoped: boolean): string | null =>
+  events.every((event) => isEventAllowedForScope(event, tagScoped)) ? null : TAG_SCOPED_EVENTS_MESSAGE;

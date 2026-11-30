@@ -7,11 +7,11 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { setPublicRegistrationAction } from "@/server/actions/access";
 
-export function RegistrationToggle({ publicRegistration }: { publicRegistration: boolean }) {
+export const RegistrationToggle = ({ publicRegistration }: { publicRegistration: boolean }) => {
   const [enabled, setOptimisticEnabled] = useOptimistic(publicRegistration);
   const [pending, startTransition] = useTransition();
 
-  function toggle(next: boolean) {
+  const toggle = (next: boolean) => {
     startTransition(async () => {
       setOptimisticEnabled(next);
       const result = await setPublicRegistrationAction({ enabled: next });
@@ -21,7 +21,7 @@ export function RegistrationToggle({ publicRegistration }: { publicRegistration:
       }
       toast.success(next ? "Public registration turned on" : "Registration is now invite-only");
     });
-  }
+  };
 
   return (
     <section
@@ -41,4 +41,4 @@ export function RegistrationToggle({ publicRegistration }: { publicRegistration:
       <Switch id="public-registration" className="mt-1" checked={enabled} disabled={pending} onCheckedChange={toggle} />
     </section>
   );
-}
+};

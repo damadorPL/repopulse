@@ -19,30 +19,29 @@ export const GITHUB_APP_CALLBACK_ERRORS = {
 } as const;
 export type GitHubAppCallbackError = keyof typeof GITHUB_APP_CALLBACK_ERRORS;
 
-function isCallbackError(code: string): code is GitHubAppCallbackError {
-  return Object.hasOwn(GITHUB_APP_CALLBACK_ERRORS, code);
-}
+const isCallbackError = (code: string): code is GitHubAppCallbackError =>
+  Object.hasOwn(GITHUB_APP_CALLBACK_ERRORS, code);
 
-export function callbackErrorMessage(code: string | undefined): string | null {
-  if (!code) return null;
+export const callbackErrorMessage = (code: string | undefined): string | null => {
+  if (code === undefined || code.length === 0) {
+    return null;
+  }
   return isCallbackError(code) ? GITHUB_APP_CALLBACK_ERRORS[code] : GITHUB_APP_CALLBACK_ERRORS.unknown;
-}
+};
 
 /** Public page of an App (also where users install it). */
-export function githubAppPublicUrl(slug: string): string {
-  return `https://github.com/apps/${encodeURIComponent(slug)}`;
-}
+export const githubAppPublicUrl = (slug: string): string => `https://github.com/apps/${encodeURIComponent(slug)}`;
 
 /**
  * The App's settings page on GitHub. Apps owned by an organization live under the organization's
  * settings; a personal App under `/settings/apps`.
  */
-export function githubAppSettingsUrl(slug: string, owner: string | null, ownedByOrganization: boolean): string {
+export const githubAppSettingsUrl = (slug: string, owner: string | null, ownedByOrganization: boolean): string => {
   const app = encodeURIComponent(slug);
-  return ownedByOrganization && owner
+  return ownedByOrganization && owner !== null && owner.length > 0
     ? `https://github.com/organizations/${encodeURIComponent(owner)}/settings/apps/${app}`
     : `https://github.com/settings/apps/${app}`;
-}
+};
 
 // ---------------------------------------------------------------------------
 // Webhooks
@@ -67,11 +66,17 @@ const PRIVATE_HOST_SUFFIXES = [
   ".invalid",
 ];
 
-function isPrivateIpv4(host: string): boolean {
+const isPrivateIpv4 = (host: string): boolean => {
   const parts = host.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) return false;
-  const a = parts[0]!;
-  const b = parts[1]!;
+  const [a, b] = parts;
+  if (
+    parts.length !== 4 ||
+    a === undefined ||
+    b === undefined ||
+    parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)
+  ) {
+    return false;
+  }
   return (
     a === 0 ||
     a === 10 ||
@@ -82,7 +87,7 @@ function isPrivateIpv4(host: string): boolean {
     (a === 192 && b === 168) ||
     a >= 224
   );
-}
+};
 
 /**
  * Where GitHub would deliver the App's webhooks: `<APP_BASE_URL>/api/github-app/webhook`, or the
@@ -90,7 +95,7 @@ function isPrivateIpv4(host: string): boolean {
  * certificate, so it needs `https://` and a public host name (no localhost, private IPs or
  * single-label / internal names).
  */
-export function githubAppWebhookTarget(appBaseUrl: string): GitHubAppWebhookTarget {
+export const githubAppWebhookTarget = (appBaseUrl: string): GitHubAppWebhookTarget => {
   let url: URL;
   try {
     url = new URL(appBaseUrl.trim());
@@ -103,7 +108,7 @@ export function githubAppWebhookTarget(appBaseUrl: string): GitHubAppWebhookTarg
       reason: `GitHub delivers webhooks only to a public https:// address, and APP_BASE_URL is ${url.origin}.`,
     };
   }
-  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  const host = url.hostname.toLowerCase().replace(/\.$/u, "");
   if (
     host === "localhost" ||
     host.startsWith("[") ||
@@ -113,15 +118,15 @@ export function githubAppWebhookTarget(appBaseUrl: string): GitHubAppWebhookTarg
   ) {
     return { url: null, reason: `GitHub can't reach ${url.host}: APP_BASE_URL must be a public host name.` };
   }
-  const base = `${url.origin}${url.pathname}`.replace(/\/+$/, "");
+  const base = `${url.origin}${url.pathname}`.replace(/\/+$/u, "");
   return { url: `${base}${GITHUB_APP_WEBHOOK_PATH}`, reason: null };
-}
+};
 
 /** Pages of the App's settings on GitHub that the webhook steps link to. */
-export function githubAppWebhookSettingsUrls(settingsUrl: string): {
+export const githubAppWebhookSettingsUrls = (
+  settingsUrl: string,
+): {
   general: string;
   events: string;
   advanced: string;
-} {
-  return { general: settingsUrl, events: `${settingsUrl}/permissions`, advanced: `${settingsUrl}/advanced` };
-}
+} => ({ general: settingsUrl, events: `${settingsUrl}/permissions`, advanced: `${settingsUrl}/advanced` });

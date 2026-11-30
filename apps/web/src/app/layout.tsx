@@ -12,8 +12,9 @@ export const metadata: Metadata = {
   description: "Self-hosted GitHub release and dependency monitoring.",
 };
 
-export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const theme = parseThemePreference((await cookies()).get(THEME_COOKIE)?.value);
+const RootLayout = async ({ children }: LayoutProps<"/">) => {
+  const cookieStore = await cookies();
+  const theme = parseThemePreference(cookieStore.get(THEME_COOKIE)?.value);
 
   return (
     <html lang="en" data-theme={themeAttribute(theme)}>
@@ -25,4 +26,6 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       </body>
     </html>
   );
-}
+};
+
+export default RootLayout;

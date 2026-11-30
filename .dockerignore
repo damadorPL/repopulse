@@ -24,9 +24,8 @@ AGENTS.md
 .agents/
 .githooks/
 .gitmessage
-.oxlintrc.json
-.oxfmtrc.json
-stylelint.config.mjs
+oxlint.config.ts
+oxfmt.config.ts
 scripts/
 deploy/
 .github/

@@ -1,13 +1,11 @@
-import { DelayedError, type Job } from "bullmq";
+import { DelayedError } from "bullmq";
+import type { Job } from "bullmq";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  GitHubRateLimitError,
-  GitHubRepositoryNotFoundError,
-  type fetchReleasesPage,
-  type MappedRelease,
-} from "@repopulse/github";
-import { BACKFILL_DEFAULTS, type BackfillConfig, type ReleaseBackfillJobData } from "@repopulse/queue";
+import { GitHubRateLimitError, GitHubRepositoryNotFoundError } from "@repopulse/github";
+import type { fetchReleasesPage, MappedRelease } from "@repopulse/github";
+import { BACKFILL_DEFAULTS } from "@repopulse/queue";
+import type { BackfillConfig, ReleaseBackfillJobData } from "@repopulse/queue";
 
 import { processReleaseBackfill } from "./release-backfill.processor.js";
 
@@ -17,24 +15,22 @@ const NOW = new Date("2026-10-31T12:00:00Z");
 const HOUR = 60 * 60 * 1000;
 
 /** GitHub release `id` (higher = newer), published `id` hours after a fixed origin. */
-function rel(id: number): MappedRelease {
-  return {
-    githubReleaseId: BigInt(id),
-    tagName: `v${id}`,
-    title: `v${id}`,
-    bodyMarkdown: "",
-    htmlUrl: `https://github.com/acme/widget/releases/tag/v${id}`,
-    isPrerelease: false,
-    isDraft: false,
-    semverType: "PATCH",
-    publishedAt: new Date(NOW.getTime() - 300 * HOUR + id * HOUR),
-  };
-}
+const rel = (id: number): MappedRelease => ({
+  githubReleaseId: BigInt(id),
+  tagName: `v${id}`,
+  title: `v${id}`,
+  bodyMarkdown: "",
+  htmlUrl: `https://github.com/acme/widget/releases/tag/v${id}`,
+  isPrerelease: false,
+  isDraft: false,
+  semverType: "PATCH",
+  publishedAt: new Date(NOW.getTime() - 300 * HOUR + id * HOUR),
+});
 
 const range = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => from - i);
 
 /** In-memory stand-in for the Prisma calls the processor makes. Any other call throws. */
-function fakeDb(options: {
+const fakeDb = (options: {
   stored: number[];
   nextPage?: number | null;
   target?: number;
@@ -42,7 +38,7 @@ function fakeDb(options: {
   subscribers?: string[];
   /** Tag rows ("Releases + tags") by tag name. */
   tagRows?: string[];
-}) {
+}) => {
   const repo = {
     id: "repo1",
     owner: "acme",
@@ -55,7 +51,7 @@ function fakeDb(options: {
   };
   const releases = new Map(options.stored.map((id) => [BigInt(id), rel(id)]));
   const subscribers = options.subscribers ?? ["u1", "u2"];
-  const tagRows = new Set(options.tagRows ?? []);
+  const tagRows = new Set(options.tagRows);
   const promoted: string[] = [];
   const statuses: string[] = [];
 
@@ -64,14 +60,16 @@ function fakeDb(options: {
       findUnique: vi.fn(async () => ({ ...repo, _count: { subscriptions: subscribers.length } })),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(repo, data);
-        if (typeof data.backfillStatus === "string") statuses.push(data.backfillStatus);
+        if (typeof data.backfillStatus === "string") {
+          statuses.push(data.backfillStatus);
+        }
         return repo;
       }),
     },
     release: {
       count: vi.fn(async () => releases.size),
       findFirst: vi.fn(async () => {
-        const newest = [...releases.values()].toSorted((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime())[0];
+        const [newest] = [...releases.values()].toSorted((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
         return newest ? { publishedAt: newest.publishedAt } : null;
       }),
       findMany: vi.fn(
@@ -85,13 +83,13 @@ function fakeDb(options: {
               .filter((id) => releases.has(id))
               .map((githubReleaseId) => ({ githubReleaseId }));
           }
-          return where
-            .tagName!.in.filter((name) => tagRows.has(name))
+          return (where.tagName?.in ?? [])
+            .filter((name) => tagRows.has(name))
             .map((tagName) => ({ id: `tag-${tagName}`, tagName }));
         },
       ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: MappedRelease & { source: string } }) => {
-        const name = where.id.replace(/^tag-/, "");
+        const name = where.id.replace(/^tag-/u, "");
         tagRows.delete(name);
         promoted.push(name);
         releases.set(data.githubReleaseId, data);
@@ -100,7 +98,9 @@ function fakeDb(options: {
       createMany: vi.fn(async ({ data }: { data: MappedRelease[] }) => {
         let count = 0;
         for (const row of data) {
-          if (releases.has(row.githubReleaseId)) continue;
+          if (releases.has(row.githubReleaseId)) {
+            continue;
+          }
           releases.set(row.githubReleaseId, row);
           count += 1;
         }
@@ -113,16 +113,18 @@ function fakeDb(options: {
       ),
     },
     $transaction: vi.fn(async (arg: unknown) =>
-      Array.isArray(arg) ? Promise.all(arg) : (arg as (tx: unknown) => unknown)(prisma),
+      Array.isArray(arg) ? await Promise.all(arg) : (arg as (tx: unknown) => unknown)(prisma),
     ),
   };
   return { prisma, repo, releases, statuses, promoted };
-}
+};
 
 /** A GitHub repository with releases `total`..1, served newest first, 100 per page. */
-function fakeGitHub(total: number, options: { remaining?: number; failOnPage?: number; error?: Error } = {}) {
-  return vi.fn(async ({ page }: { page: number }) => {
-    if (options.error && (options.failOnPage === undefined || options.failOnPage === page)) throw options.error;
+const fakeGitHub = (total: number, options: { remaining?: number; failOnPage?: number; error?: Error } = {}) =>
+  vi.fn(async ({ page }: { page: number }) => {
+    if (options.error && (options.failOnPage === undefined || options.failOnPage === page)) {
+      throw options.error;
+    }
     const ids = range(total, 1).slice((page - 1) * 100, page * 100);
     return {
       releases: ids.map(rel),
@@ -131,41 +133,40 @@ function fakeGitHub(total: number, options: { remaining?: number; failOnPage?: n
       rateLimitResetAt: new Date(NOW.getTime() + 10 * 60_000),
     };
   });
-}
 
-function job(attemptsMade = 0) {
-  return {
+const job = (attemptsMade = 0) =>
+  ({
     data: { repositoryId: "repo1", trigger: "add" },
     attemptsMade,
     opts: { attempts: 3 },
-    moveToDelayed: vi.fn(async () => undefined),
-  } as unknown as Job<ReleaseBackfillJobData> & { moveToDelayed: ReturnType<typeof vi.fn> };
-}
+    moveToDelayed: vi.fn(async () => {}),
+  }) as unknown as Job<ReleaseBackfillJobData> & { moveToDelayed: ReturnType<typeof vi.fn> };
 
-function deps(db: ReturnType<typeof fakeDb>, fetchPage: unknown, config: Partial<BackfillConfig> = {}) {
-  return {
-    prisma: db.prisma as never,
-    redis: { publish: vi.fn(async () => 1) },
-    fetchPage: fetchPage as typeof fetchReleasesPage,
-    config: { ...BACKFILL_DEFAULTS, maxAgeDays: 0, ...config },
-    now: () => NOW,
-  };
-}
+const deps = (db: ReturnType<typeof fakeDb>, fetchPage: unknown, config: Partial<BackfillConfig> = {}) => ({
+  prisma: db.prisma as never,
+  redis: { publish: vi.fn(async () => 1) },
+  fetchPage: fetchPage as typeof fetchReleasesPage,
+  config: { ...BACKFILL_DEFAULTS, maxAgeDays: 0, ...config },
+  now: () => NOW,
+});
 
-describe("processReleaseBackfill", () => {
-  it("skips vanished repositories and resets backfillStatus to NONE when no subscribers remain", async () => {
+describe(processReleaseBackfill, () => {
+  it("skips vanished repositories", async () => {
     const gone = fakeDb({ stored: [1] });
     gone.prisma.repository.findUnique.mockResolvedValueOnce(null as never);
     const github = fakeGitHub(10);
-    await expect(processReleaseBackfill(job(), "token", deps(gone, github))).resolves.toEqual({
+    await expect(processReleaseBackfill(job(), "token", deps(gone, github))).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "REPOSITORY_GONE",
     });
     expect(gone.prisma.repository.update).not.toHaveBeenCalled();
     expect(github).not.toHaveBeenCalled();
+  });
 
+  it("resets backfillStatus to NONE when no subscribers remain", async () => {
+    const github = fakeGitHub(10);
     const empty = fakeDb({ stored: [1], subscribers: [] });
-    await expect(processReleaseBackfill(job(), "token", deps(empty, github))).resolves.toEqual({
+    await expect(processReleaseBackfill(job(), "token", deps(empty, github))).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "NO_SUBSCRIBERS",
     });
@@ -173,17 +174,26 @@ describe("processReleaseBackfill", () => {
     expect(github).not.toHaveBeenCalled();
   });
 
-  it("short-circuits before fetching when storedCount already meets or exceeds the target", async () => {
+  it("short-circuits DONE before fetching when storedCount already meets the target", async () => {
     const dbDone = fakeDb({ stored: range(100, 1), nextPage: 2, target: 100, backfilledAt: NOW });
     const github = fakeGitHub(200);
     const done = await processReleaseBackfill(job(), "token", deps(dbDone, github));
-    expect(done).toEqual({ status: "FINISHED", backfillStatus: "DONE", reason: "TARGET", added: 0, pages: 0 });
+    expect(done).toStrictEqual({ status: "FINISHED", backfillStatus: "DONE", reason: "TARGET", added: 0, pages: 0 });
     expect(dbDone.repo.backfillNextPage).toBe(2);
     expect(github).not.toHaveBeenCalled();
+  });
 
+  it("short-circuits PARTIAL before fetching when storedCount meets the hard cap", async () => {
+    const github = fakeGitHub(200);
     const dbPartial = fakeDb({ stored: range(150, 1), nextPage: 3, target: 200, backfilledAt: NOW });
     const partial = await processReleaseBackfill(job(), "token", deps(dbPartial, github, { hardCap: 150 }));
-    expect(partial).toEqual({ status: "FINISHED", backfillStatus: "PARTIAL", reason: "TARGET", added: 0, pages: 0 });
+    expect(partial).toStrictEqual({
+      status: "FINISHED",
+      backfillStatus: "PARTIAL",
+      reason: "TARGET",
+      added: 0,
+      pages: 0,
+    });
     expect(dbPartial.repo.backfillNextPage).toBe(3);
     expect(github).not.toHaveBeenCalled();
   });
@@ -196,7 +206,13 @@ describe("processReleaseBackfill", () => {
     const db = fakeDb({ stored: range(100, 91) });
     const github = fakeGitHub(100);
     const outcome = await processReleaseBackfill(job(), "token", deps(db, github, { maxAgeDays: 10 }));
-    expect(outcome).toEqual({ status: "FINISHED", backfillStatus: "DONE", reason: "MAX_AGE", added: 31, pages: 1 });
+    expect(outcome).toStrictEqual({
+      status: "FINISHED",
+      backfillStatus: "DONE",
+      reason: "MAX_AGE",
+      added: 31,
+      pages: 1,
+    });
     expect(db.repo).toMatchObject({ backfillStatus: "DONE", backfillNextPage: 1 });
   });
 
@@ -208,15 +224,23 @@ describe("processReleaseBackfill", () => {
 
     const outcome = await processReleaseBackfill(job(), "token", d);
 
-    expect(outcome).toEqual({ status: "FINISHED", backfillStatus: "DONE", reason: "TARGET", added: 90, pages: 1 });
-    expect(db.releases.size).toBe(100);
+    expect(outcome).toStrictEqual({
+      status: "FINISHED",
+      backfillStatus: "DONE",
+      reason: "TARGET",
+      added: 90,
+      pages: 1,
+    });
+    expect({ size: db.releases.size, firstStatus: db.statuses.at(0) }).toStrictEqual({
+      size: 100,
+      firstStatus: "RUNNING",
+    });
     expect(db.repo).toMatchObject({
       backfillStatus: "DONE",
       backfillNextPage: 2,
       backfillTarget: 100,
       backfilledAt: NOW,
     });
-    expect(db.statuses[0]).toBe("RUNNING");
     // No UserReleaseState rows: the fake has no such model, so any write would have thrown.
     expect(d.redis.publish).toHaveBeenCalledTimes(2);
     expect(d.redis.publish).toHaveBeenCalledWith(
@@ -230,12 +254,15 @@ describe("processReleaseBackfill", () => {
     const github = fakeGitHub(250);
 
     const first = await processReleaseBackfill(job(), "token", deps(db, github));
-    expect(github.mock.calls.map(([p]) => p.page)).toEqual([2, 3]);
+    expect(github.mock.calls.map(([p]) => p.page)).toStrictEqual([2, 3]);
     expect(first).toMatchObject({ backfillStatus: "DONE", reason: "COMPLETE", added: 100 + 50 });
     expect(db.repo.backfillNextPage).toBeNull();
-    expect(db.prisma.release.findFirst).toHaveBeenCalledTimes(1);
-    expect(db.prisma.release.count).toHaveBeenCalledTimes(1);
+    expect(db.prisma.release.findFirst).toHaveBeenCalledOnce();
+    expect(db.prisma.release.count).toHaveBeenCalledOnce();
+  });
 
+  it("is idempotent when run again after completion", async () => {
+    const db = fakeDb({ stored: range(250, 1), nextPage: null, target: 300, backfilledAt: NOW });
     const second = await processReleaseBackfill(job(), "token", deps(db, fakeGitHub(250)));
     expect(second).toMatchObject({ backfillStatus: "DONE", reason: "COMPLETE", added: 0 });
     expect(db.releases.size).toBe(250);
@@ -245,7 +272,7 @@ describe("processReleaseBackfill", () => {
     // 251-255 were published after the newest stored release; repo-poll must discover them as new.
     const db = fakeDb({ stored: range(250, 241) });
     await processReleaseBackfill(job(), "token", deps(db, fakeGitHub(255)));
-    expect([...db.releases.keys()].some((id) => id > 250n)).toBe(false);
+    expect([...db.releases.keys()].some((id) => id > 250n)).toBeFalsy();
     expect(db.releases.size).toBe(100);
   });
 
@@ -274,7 +301,7 @@ describe("processReleaseBackfill", () => {
 
     await expect(processReleaseBackfill(j, "token", d)).rejects.toBeInstanceOf(DelayedError);
 
-    expect(j.moveToDelayed).toHaveBeenCalledWith(NOW.getTime() + 10 * 60_000 + 1_000, "token");
+    expect(j.moveToDelayed).toHaveBeenCalledWith(NOW.getTime() + 10 * 60_000 + 1000, "token");
     expect(db.repo).toMatchObject({ backfillStatus: "QUEUED", backfillNextPage: 2 });
     expect(db.releases.size).toBe(100);
   });
@@ -286,14 +313,16 @@ describe("processReleaseBackfill", () => {
 
     await expect(processReleaseBackfill(j, "token", deps(db, github))).rejects.toBeInstanceOf(DelayedError);
 
-    expect(j.moveToDelayed).toHaveBeenCalledWith(NOW.getTime() + 5 * 60_000 + 1_000, "token");
+    expect(j.moveToDelayed).toHaveBeenCalledWith(NOW.getTime() + 5 * 60_000 + 1000, "token");
     expect(db.repo).toMatchObject({ backfillStatus: "QUEUED", backfillNextPage: 3 });
   });
 
   it("flags ERROR on 404", async () => {
     const db = fakeDb({ stored: range(50, 41) });
     const github = fakeGitHub(50, { error: new GitHubRepositoryNotFoundError("acme", "widget") });
-    await expect(processReleaseBackfill(job(), "token", deps(db, github))).resolves.toEqual({ status: "NOT_FOUND" });
+    await expect(processReleaseBackfill(job(), "token", deps(db, github))).resolves.toStrictEqual({
+      status: "NOT_FOUND",
+    });
     expect(db.repo.backfillStatus).toBe("ERROR");
   });
 
@@ -314,13 +343,17 @@ describe("processReleaseBackfill", () => {
     let updateCalls = 0;
     brokenStatus.prisma.repository.update.mockImplementation(async () => {
       updateCalls += 1;
-      if (updateCalls > 1) throw new Error("db down");
+      if (updateCalls > 1) {
+        throw new Error("db down");
+      }
       return brokenStatus.repo;
     });
     await expect(
       processReleaseBackfill(job(2), "token", deps(brokenStatus, fakeGitHub(50, { error }))),
     ).rejects.toThrow(error);
+  });
 
+  it("survives Redis publish failures after committing backfill", async () => {
     const publishFailDb = fakeDb({ stored: range(50, 41) });
     const publishFailDeps = deps(publishFailDb, fakeGitHub(50));
     publishFailDeps.redis.publish.mockRejectedValueOnce(new Error("redis down"));
@@ -331,8 +364,8 @@ describe("processReleaseBackfill", () => {
   it("promotes a stored tag row instead of adding a second entry", async () => {
     const db = fakeDb({ stored: range(50, 46), tagRows: ["v45", "v10"] });
     const outcome = await processReleaseBackfill(job(), "token", deps(db, fakeGitHub(50)));
-    expect(db.promoted.toSorted()).toEqual(["v10", "v45"]);
-    expect(db.prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(db.promoted.toSorted()).toStrictEqual(["v10", "v45"]);
+    expect(db.prisma.$transaction).toHaveBeenCalledOnce();
     expect(outcome).toMatchObject({ reason: "COMPLETE", added: 45 });
     expect(db.releases.size).toBe(50);
   });
@@ -341,13 +374,15 @@ describe("processReleaseBackfill", () => {
     const db = fakeDb({ stored: range(50, 41) });
     const github = fakeGitHub(50);
     const fetchPage = vi.fn(async (params: { page: number; accessToken?: string | null }) => {
-      if (params.accessToken === "plain:t-u1") throw Object.assign(new Error("Bad credentials"), { status: 401 });
-      return github(params);
+      if (params.accessToken === "plain:t-u1") {
+        throw Object.assign(new Error("Bad credentials"), { status: 401 });
+      }
+      return await github(params);
     });
 
     await processReleaseBackfill(job(), "token", deps(db, fetchPage));
 
-    expect(fetchPage.mock.calls.map(([p]) => p.accessToken)).toEqual(["plain:t-u1", "plain:t-u2"]);
+    expect(fetchPage.mock.calls.map(([p]) => p.accessToken)).toStrictEqual(["plain:t-u1", "plain:t-u2"]);
     expect(db.releases.size).toBe(50);
   });
 });

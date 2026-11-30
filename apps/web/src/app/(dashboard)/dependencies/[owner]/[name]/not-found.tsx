@@ -8,7 +8,7 @@ import { requireUser } from "@/server/session";
  * `/dependencies/<owner>/<name>` that is not one of the signed-in user's projects (unknown, removed,
  * or another user's). Not-found files get no params, so the page stays generic.
  */
-export default async function DependencyProjectNotFound() {
+const DependencyProjectNotFound = async () => {
   await requireUser();
   return (
     <div className="mx-auto max-w-5xl space-y-5">
@@ -33,4 +33,6 @@ export default async function DependencyProjectNotFound() {
       </div>
     </div>
   );
-}
+};
+
+export default DependencyProjectNotFound;

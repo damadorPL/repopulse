@@ -4,13 +4,17 @@
  */
 import { execFile } from "node:child_process";
 import os from "node:os";
+import { promisify } from "node:util";
 
-import { MISSING, TOOL_NAMES, type ToolName, type ToolVersions } from "./commands.js";
+import { MISSING, TOOL_NAMES } from "./commands.js";
+import type { ToolName, ToolVersions } from "./commands.js";
 import { log } from "./logger.js";
 
 const VERSION_TIMEOUT_MS = 15_000;
+// oxlint-disable-next-line typescript/strict-void-return -- node:child_process execFile returns ChildProcess alongside its callback for node:util promisify
+const execFileAsync = promisify(execFile);
 
-function runExecFile(
+const runExecFile = async (
   file: string,
   args: readonly string[],
   options: {
@@ -21,21 +25,13 @@ function runExecFile(
     maxBuffer: number;
     windowsHide: boolean;
   },
-): Promise<{ stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(file, args, { ...options, encoding: "utf8" }, (err, stdout, stderr) => {
-      if (err instanceof Error) reject(err);
-      else if (err) reject(new Error("Command failed"));
-      else resolve({ stdout, stderr });
-    });
-  });
-}
+): Promise<{ stdout: string; stderr: string }> => await execFileAsync(file, args, { ...options, encoding: "utf-8" });
 
 /** First `x.y.z` in a `--version` output (`10.9.2`, `uv 0.13.1 (…)`, `Poetry (version 2.5.1)`). */
-export function parseVersionOutput(output: string): string | null {
-  const match = /\b(\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.-]+)?)\b/.exec(output);
-  return match ? match[1]! : null;
-}
+export const parseVersionOutput = (output: string): string | null => {
+  const match = /\b(?<version>\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.-]+)?)\b/u.exec(output);
+  return match?.groups?.version ?? null;
+};
 
 export type VersionRunner = (tool: ToolName) => Promise<string>;
 
@@ -65,16 +61,16 @@ const defaultRunner: VersionRunner = async (tool) => {
   return `${stdout}${stderr}`;
 };
 
-export async function detectToolVersions(run: VersionRunner = defaultRunner): Promise<ToolVersions> {
+export const detectToolVersions = async (run: VersionRunner = defaultRunner): Promise<ToolVersions> => {
   const versions: ToolVersions = { npm: MISSING, pnpm: MISSING, bun: MISSING, uv: MISSING, poetry: MISSING };
   await Promise.all(
     TOOL_NAMES.map(async (tool) => {
       try {
         versions[tool] = parseVersionOutput(await run(tool)) ?? MISSING;
-      } catch (err) {
-        log.error({ tool, err }, `${tool} --version failed`);
+      } catch (error) {
+        log.error({ tool, err: error }, `${tool} --version failed`);
       }
     }),
   );
   return versions;
-}
+};

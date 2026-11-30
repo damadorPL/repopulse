@@ -1,11 +1,7 @@
-import { loadBackfillOverrides, prisma, type BackfillSettingsOverrides, type Prisma } from "@repopulse/db";
-import {
-  applyBackfillOverrides,
-  BACKFILL_LIMITS,
-  readBackfillConfig,
-  type BackfillConfig,
-  type BackfillSettingKey,
-} from "@repopulse/queue";
+import { loadBackfillOverrides, prisma } from "@repopulse/db";
+import type { BackfillSettingsOverrides, Prisma } from "@repopulse/db";
+import { applyBackfillOverrides, BACKFILL_LIMITS, readBackfillConfig } from "@repopulse/queue";
+import type { BackfillConfig, BackfillSettingKey } from "@repopulse/queue";
 
 /**
  * Release history settings (Admin → Release history): the `RELEASE_BACKFILL_*` environment
@@ -14,9 +10,8 @@ import {
  */
 
 /** The settings in effect, as the worker applies them. */
-export async function getBackfillConfig(): Promise<BackfillConfig> {
-  return applyBackfillOverrides(readBackfillConfig(), await loadBackfillOverrides(prisma));
-}
+export const getBackfillConfig = async (): Promise<BackfillConfig> =>
+  applyBackfillOverrides(readBackfillConfig(), await loadBackfillOverrides(prisma));
 
 export type BackfillSettingSource = "admin" | "env" | "default";
 
@@ -56,10 +51,10 @@ const BACKFILL_SETTING_KEYS: readonly BackfillSettingKey[] = [
   "minQuota",
 ];
 
-export function buildBackfillSettingsView(
+export const buildBackfillSettingsView = (
   env: Record<string, string | undefined>,
   overrides: BackfillSettingsOverrides,
-): BackfillSettingView[] {
+): BackfillSettingView[] => {
   const base = readBackfillConfig(env);
   const effective = applyBackfillOverrides(base, overrides);
   return BACKFILL_SETTING_KEYS.map((key) => {
@@ -67,36 +62,34 @@ export function buildBackfillSettingsView(
     const fromEnv = envVar !== null && Boolean(env[envVar]?.trim());
     const override = overrides[key];
     const limits = BACKFILL_LIMITS[key];
+    const fallbackSource = fromEnv ? "env" : "default";
     return {
       key,
       value: effective[key],
       override,
       fallback: base[key],
-      fallbackSource: fromEnv ? "env" : "default",
-      source: override !== null ? "admin" : fromEnv ? "env" : "default",
+      fallbackSource,
+      source: override === null ? fallbackSource : "admin",
       envVar,
       min: limits.min,
       max: limits.max,
     };
   });
-}
+};
 
-export async function getBackfillSettingsView(): Promise<BackfillSettingView[]> {
-  return buildBackfillSettingsView(process.env, await loadBackfillOverrides(prisma));
-}
+export const getBackfillSettingsView = async (): Promise<BackfillSettingView[]> =>
+  buildBackfillSettingsView(process.env, await loadBackfillOverrides(prisma));
 
 /**
  * Repositories "Apply to existing repositories" re-imports: tracked, import finished with older
  * releases left on GitHub, and a target not raised by "Load older releases" beyond the automatic one.
  */
-export function reapplyCandidatesWhere(defaultTarget: number): Prisma.RepositoryWhereInput {
-  return {
-    subscriptions: { some: {} },
-    backfillStatus: "DONE",
-    backfillNextPage: { not: null },
-    backfillTarget: { lte: defaultTarget },
-  };
-}
+export const reapplyCandidatesWhere = (defaultTarget: number): Prisma.RepositoryWhereInput => ({
+  subscriptions: { some: {} },
+  backfillStatus: "DONE",
+  backfillNextPage: { not: null },
+  backfillTarget: { lte: defaultTarget },
+});
 
 export interface ReapplyCandidate {
   id: string;
@@ -109,7 +102,7 @@ export interface ReapplyCandidate {
   oldestRelease: { tagName: string; publishedAt: Date } | null;
 }
 
-export async function getReapplyCandidates(defaultTarget: number): Promise<ReapplyCandidate[]> {
+export const getReapplyCandidates = async (defaultTarget: number): Promise<ReapplyCandidate[]> => {
   const where = reapplyCandidatesWhere(defaultTarget);
   const repositories = await prisma.repository.findMany({
     where,
@@ -149,4 +142,4 @@ export async function getReapplyCandidates(defaultTarget: number): Promise<Reapp
       oldestRelease,
     };
   });
-}
+};

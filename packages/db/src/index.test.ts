@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => {
   const prismaInstance = { $connect: vi.fn(), $disconnect: vi.fn() };
-  const PrismaPgMock = vi.fn(function (this: unknown, poolConfig: unknown, options: unknown) {
+  const createPrismaPgMock = function createPrismaPgMock(poolConfig: unknown, options: unknown) {
     return { poolConfig, options };
-  });
-  const PrismaClientMock = vi.fn(function (this: unknown, clientOptions: unknown) {
+  };
+  const createPrismaClientMock = function createPrismaClientMock(clientOptions: unknown) {
     return { ...prismaInstance, clientOptions };
-  });
+  };
+  const PrismaPgMock = vi.fn(createPrismaPgMock);
+  const PrismaClientMock = vi.fn(createPrismaClientMock);
   return { PrismaPgMock, PrismaClientMock };
 });
 
@@ -40,25 +42,43 @@ describe("db client configuration", () => {
   });
 
   afterEach(() => {
-    if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = originalDatabaseUrl;
-    if (originalPoolMax === undefined) delete process.env.DATABASE_POOL_MAX;
-    else process.env.DATABASE_POOL_MAX = originalPoolMax;
-    if (originalAppName === undefined) delete process.env.DATABASE_APP_NAME;
-    else process.env.DATABASE_APP_NAME = originalAppName;
-    if (originalPgAppName === undefined) delete process.env.PGAPPNAME;
-    else process.env.PGAPPNAME = originalPgAppName;
-    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-    else (process.env as Record<string, string | undefined>).NODE_ENV = originalNodeEnv;
-    if (originalPrisma === undefined) delete globalForPrisma.prisma;
-    else globalForPrisma.prisma = originalPrisma;
+    if (originalDatabaseUrl === undefined) {
+      delete process.env.DATABASE_URL;
+    } else {
+      process.env.DATABASE_URL = originalDatabaseUrl;
+    }
+    if (originalPoolMax === undefined) {
+      delete process.env.DATABASE_POOL_MAX;
+    } else {
+      process.env.DATABASE_POOL_MAX = originalPoolMax;
+    }
+    if (originalAppName === undefined) {
+      delete process.env.DATABASE_APP_NAME;
+    } else {
+      process.env.DATABASE_APP_NAME = originalAppName;
+    }
+    if (originalPgAppName === undefined) {
+      delete process.env.PGAPPNAME;
+    } else {
+      process.env.PGAPPNAME = originalPgAppName;
+    }
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      (process.env as Record<string, string | undefined>).NODE_ENV = originalNodeEnv;
+    }
+    if (originalPrisma === undefined) {
+      delete globalForPrisma.prisma;
+    } else {
+      globalForPrisma.prisma = originalPrisma;
+    }
     vi.restoreAllMocks();
   });
 
-  it("configures PrismaPg pool defaults, error hooks, and Prisma global omit for encrypted columns", async () => {
+  it("configures PrismaPg pool defaults and caches prisma on globalThis", async () => {
     const mod = await import("./index.js");
 
-    expect(hoisted.PrismaPgMock).toHaveBeenCalledTimes(1);
+    expect(hoisted.PrismaPgMock).toHaveBeenCalledOnce();
     const [poolConfig, pgOptions] = hoisted.PrismaPgMock.mock.calls[0] as [
       {
         connectionString?: string;
@@ -69,12 +89,10 @@ describe("db client configuration", () => {
         application_name?: string;
       },
       {
-        onPoolError?: (err: Error) => void;
-        onConnectionError?: (err: Error) => void;
         statementNameGenerator?: unknown;
       },
     ];
-    expect(poolConfig).toEqual({
+    expect(poolConfig).toStrictEqual({
       connectionString: "postgresql://user:pass@localhost:5432/repopulse",
       max: 10,
       idleTimeoutMillis: 30_000,
@@ -83,23 +101,37 @@ describe("db client configuration", () => {
       application_name: "repopulse",
     });
     expect(pgOptions.statementNameGenerator).toBeUndefined();
-    expect(typeof pgOptions.onPoolError).toBe("function");
-    expect(typeof pgOptions.onConnectionError).toBe("function");
     expect(globalForPrisma.prisma).toBe(mod.prisma);
+  });
+
+  it("wires PrismaPg error hooks and Prisma global omit for encrypted columns", async () => {
+    await import("./index.js");
+
+    const [, pgOptions] = hoisted.PrismaPgMock.mock.calls[0] as [
+      unknown,
+      {
+        onPoolError?: (err: Error) => void;
+        onConnectionError?: (err: Error) => void;
+      },
+    ];
+    expect(pgOptions.onPoolError).toBeTypeOf("function");
+    expect(pgOptions.onConnectionError).toBeTypeOf("function");
 
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const poolErr = new Error("pool boom");
     const connErr = new Error("conn boom");
-    pgOptions.onPoolError!(poolErr);
-    pgOptions.onConnectionError!(connErr);
-    expect(errorSpy).toHaveBeenCalledWith("[db] idle pool client error", poolErr);
-    expect(errorSpy).toHaveBeenCalledWith("[db] connection error", connErr);
+    pgOptions.onPoolError?.(poolErr);
+    pgOptions.onConnectionError?.(connErr);
+    expect(errorSpy.mock.calls).toStrictEqual([
+      ["[db] idle pool client error", poolErr],
+      ["[db] connection error", connErr],
+    ]);
 
-    expect(hoisted.PrismaClientMock).toHaveBeenCalledTimes(1);
+    expect(hoisted.PrismaClientMock).toHaveBeenCalledOnce();
     const [clientOptions] = hoisted.PrismaClientMock.mock.calls[0] as [
       { omit?: Record<string, Record<string, boolean>> },
     ];
-    expect(clientOptions.omit).toEqual({
+    expect(clientOptions.omit).toStrictEqual({
       user: {
         githubAccessTokenEncrypted: true,
       },
@@ -135,16 +167,19 @@ describe("db client configuration", () => {
 
   it("falls back to max=10 for invalid DATABASE_POOL_MAX values", async () => {
     const { parsePoolMax } = await import("./index.js");
-    expect(parsePoolMax(undefined)).toBe(10);
-    expect(parsePoolMax("")).toBe(10);
-    expect(parsePoolMax("0")).toBe(10);
-    expect(parsePoolMax("101")).toBe(10);
-    expect(parsePoolMax("-5")).toBe(10);
-    expect(parsePoolMax("12.5")).toBe(10);
-    expect(parsePoolMax("abc")).toBe(10);
-    expect(parsePoolMax("1")).toBe(1);
-    expect(parsePoolMax("100")).toBe(100);
-    expect(parsePoolMax(" 16 ")).toBe(16);
+    const cases: [string | undefined, number][] = [
+      [undefined, 10],
+      ["", 10],
+      ["0", 10],
+      ["101", 10],
+      ["-5", 10],
+      ["12.5", 10],
+      ["abc", 10],
+      ["1", 1],
+      ["100", 100],
+      [" 16 ", 16],
+    ];
+    expect(cases.map(([input]) => parsePoolMax(input))).toStrictEqual(cases.map(([, expected]) => expected));
   });
 
   it("caches prisma unconditionally on globalThis even in production", async () => {

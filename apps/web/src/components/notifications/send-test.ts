@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { sendTestNotificationAction } from "@/server/actions/notifications";
 
 /** Runs "Send Test" with one toast that goes loading → success / error. Resolves to whether it was delivered. */
-export async function sendTestWithToast(ruleId: string, channelLabel: string): Promise<boolean> {
+export const sendTestWithToast = async (ruleId: string, channelLabel: string): Promise<boolean> => {
   const id = toast.loading(`Sending a test notification via ${channelLabel}…`);
   const result = await sendTestNotificationAction({ ruleId });
   if (result.ok) {
@@ -20,4 +20,4 @@ export async function sendTestWithToast(ruleId: string, channelLabel: string): P
     description: result.error.code === "DELIVERY_FAILED" ? result.error.message : undefined,
   });
   return false;
-}
+};

@@ -7,14 +7,8 @@ import { prisma } from "@repopulse/db";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
 import { HEX_COLOR_RE, TAG_NAME_MAX_LENGTH, tagSlug } from "@/lib/tags";
-import {
-  fail,
-  invalidInput,
-  isUniqueConstraintError,
-  ok,
-  toActionError,
-  type ActionResult,
-} from "@/server/action-result";
+import { fail, invalidInput, isUniqueConstraintError, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import type { TagPill } from "@/server/queries/feed";
 
 const id = z.string().min(1).max(64);
@@ -34,19 +28,19 @@ const assignTagsInput = z.object({ subscriptionId: id, tagIds: z.array(id).max(5
 
 const tagSelect = { id: true, name: true, slug: true, colorHex: true } as const;
 
-function duplicate(name: string): ActionResult<never> {
-  return fail("CONFLICT", `You already have a tag named "${name}".`);
-}
+const duplicate = (name: string): ActionResult<never> => fail("CONFLICT", `You already have a tag named "${name}".`);
 
-function revalidateDashboard(): void {
+const revalidateDashboard = (): void => {
   revalidatePath("/", "layout");
-}
+};
 
-export async function createTagAction(input: { name: string; colorHex: string }): Promise<ActionResult<TagPill>> {
+export const createTagAction = async (input: { name: string; colorHex: string }): Promise<ActionResult<TagPill>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = createTagInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const slug = tagSlug(parsed.data.name);
     const tag = await prisma.tag.create({
@@ -56,68 +50,82 @@ export async function createTagAction(input: { name: string; colorHex: string })
     revalidateDashboard();
     return ok(tag);
   } catch (error) {
-    if (isUniqueConstraintError(error)) return duplicate(input.name.trim());
+    if (isUniqueConstraintError(error)) {
+      return duplicate(input.name.trim());
+    }
     return toActionError(error, "createTagAction");
   }
-}
+};
 
 /** Rename and/or recolor. Renaming re-derives the slug, so `?tag=` links to the old slug stop matching. */
-export async function updateTagAction(input: {
+export const updateTagAction = async (input: {
   tagId: string;
   name?: string;
   colorHex?: string;
-}): Promise<ActionResult<TagPill>> {
+}): Promise<ActionResult<TagPill>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = updateTagInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { tagId, name, colorHex: color } = parsed.data;
 
     // updateMany scoped by userId: a single ownership-checked statement.
     const { count } = await prisma.tag.updateMany({
       where: { id: tagId, userId: user.id },
       data: {
-        ...(name !== undefined ? { name, slug: tagSlug(name) } : {}),
-        ...(color ? { colorHex: color.toUpperCase() } : {}),
+        ...(name === undefined ? {} : { name, slug: tagSlug(name) }),
+        ...(color === undefined ? {} : { colorHex: color.toUpperCase() }),
       },
     });
-    if (count === 0) return fail("NOT_FOUND", "Tag not found.");
+    if (count === 0) {
+      return fail("NOT_FOUND", "Tag not found.");
+    }
 
     const tag = await prisma.tag.findUniqueOrThrow({ where: { id: tagId }, select: tagSelect });
     revalidateDashboard();
     return ok(tag);
   } catch (error) {
-    if (isUniqueConstraintError(error)) return duplicate(input.name?.trim() ?? "");
+    if (isUniqueConstraintError(error)) {
+      return duplicate(input.name?.trim() ?? "");
+    }
     return toActionError(error, "updateTagAction");
   }
-}
+};
 
 /** Deletes the tag; its `SubscriptionTag` links cascade and notification rules fall back to `tagId = null`. */
-export async function deleteTagAction(input: { tagId: string }): Promise<ActionResult<{ tagId: string }>> {
+export const deleteTagAction = async (input: { tagId: string }): Promise<ActionResult<{ tagId: string }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = deleteTagInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const { count } = await prisma.tag.deleteMany({ where: { id: parsed.data.tagId, userId: user.id } });
-    if (count === 0) return fail("NOT_FOUND", "Tag not found.");
+    if (count === 0) {
+      return fail("NOT_FOUND", "Tag not found.");
+    }
 
     revalidateDashboard();
     return ok({ tagId: parsed.data.tagId });
   } catch (error) {
     return toActionError(error, "deleteTagAction");
   }
-}
+};
 
 /** Replaces the tag set of one of the user's subscriptions. */
-export async function assignTagsAction(input: {
+export const assignTagsAction = async (input: {
   subscriptionId: string;
   tagIds: string[];
-}): Promise<ActionResult<{ subscriptionId: string; tags: TagPill[] }>> {
+}): Promise<ActionResult<{ subscriptionId: string; tags: TagPill[] }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = assignTagsInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { subscriptionId } = parsed.data;
     const tagIds = [...new Set(parsed.data.tagIds)];
 
@@ -126,7 +134,9 @@ export async function assignTagsAction(input: {
         where: { id: subscriptionId, userId: user.id },
         select: { id: true },
       });
-      if (!subscription) return fail("NOT_FOUND", "Subscription not found.");
+      if (!subscription) {
+        return fail("NOT_FOUND", "Subscription not found.");
+      }
 
       const tags = await tx.tag.findMany({ where: { id: { in: tagIds }, userId: user.id }, select: tagSelect });
       if (tags.length !== tagIds.length) {
@@ -144,9 +154,11 @@ export async function assignTagsAction(input: {
       return ok({ subscriptionId, tags: tags.toSorted((a, b) => a.name.localeCompare(b.name)) });
     });
 
-    if (result.ok) revalidateDashboard();
+    if (result.ok) {
+      revalidateDashboard();
+    }
     return result;
   } catch (error) {
     return toActionError(error, "assignTagsAction");
   }
-}
+};

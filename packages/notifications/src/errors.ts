@@ -17,14 +17,5 @@ export class NotificationDeliveryError extends Error {
   }
 }
 
-/** The destination URL is malformed or points at a blocked (private, loopback, metadata) address. */
-export class WebhookUrlError extends NotificationDeliveryError {
-  constructor(message: string, cause?: unknown) {
-    super(message, { permanent: true, cause });
-    this.name = "WebhookUrlError";
-  }
-}
-
-export function isNotificationDeliveryError(error: unknown): error is NotificationDeliveryError {
-  return error instanceof NotificationDeliveryError;
-}
+export const isNotificationDeliveryError = (error: unknown): error is NotificationDeliveryError =>
+  error instanceof NotificationDeliveryError;

@@ -8,11 +8,11 @@ vi.mock("@repopulse/db", () => ({ prisma }));
 
 const { getNotificationRules } = await import("./notifications");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
 describe("getNotificationRules", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("queries the user's rules, normalizes events, and masks destinations", async () => {
     const createdAt = new Date("2026-11-01T00:00:00Z");
     prisma.notificationRule.findMany.mockResolvedValueOnce([
@@ -50,14 +50,14 @@ describe("getNotificationRules", () => {
 
     const rules = await getNotificationRules("u1");
     expect(prisma.notificationRule.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "u1" } }));
-    expect(rules).toHaveLength(3);
-    expect(rules[0]!.events).toEqual(["RELEASES", "DEPENDENCY_PULL_REQUESTS"]);
-    expect(rules[0]!.destination).not.toContain("super-secret-token");
-    expect(rules[0]!.usesAccountEmail).toBe(false);
-    expect(rules[0]).not.toHaveProperty("destinationUrl");
-    expect(rules[1]!.usesAccountEmail).toBe(true);
-    expect(rules[1]).not.toHaveProperty("destinationUrl");
-    expect(rules[2]!.usesAccountEmail).toBe(false);
-    expect(rules[2]!.destination).toBe("alerts@example.com");
+    const [discordRule, , customEmailRule] = rules;
+    expect(discordRule?.destination).not.toContain("super-secret-token");
+    expect(customEmailRule?.destination).toBe("alerts@example.com");
+    expect(rules.every((rule) => !("destinationUrl" in rule))).toBeTruthy();
+    expect(rules.map((rule) => ({ events: rule.events, usesAccountEmail: rule.usesAccountEmail }))).toStrictEqual([
+      { events: ["RELEASES", "DEPENDENCY_PULL_REQUESTS"], usesAccountEmail: false },
+      { events: ["RELEASES"], usesAccountEmail: true },
+      { events: ["RELEASES"], usesAccountEmail: false },
+    ]);
   });
 });

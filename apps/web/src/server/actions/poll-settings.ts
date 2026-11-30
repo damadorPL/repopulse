@@ -13,8 +13,10 @@ import {
   SCHEDULER_ID,
 } from "@repopulse/queue";
 
-import { invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
-import { getPollSettingsView, type PollSettingsView } from "@/server/poll-settings";
+import { invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
+import { getPollSettingsView } from "@/server/poll-settings";
+import type { PollSettingsView } from "@/server/poll-settings";
 import { getSchedulerQueue, isRealtimeConfigured, withRedisTimeout } from "@/server/realtime";
 import { getSuperAdminOrThrow } from "@/server/session";
 
@@ -36,11 +38,13 @@ export type PollSettingsInput = z.input<typeof pollSettingsInput>;
  * resets to `POLL_INTERVAL_CRON` / default). Updates the BullMQ `repo-scheduler` immediately when
  * Redis is available; otherwise the worker applies the change on its next tick.
  */
-export async function savePollSettingsAction(input: PollSettingsInput): Promise<ActionResult<PollSettingsView>> {
+export const savePollSettingsAction = async (input: PollSettingsInput): Promise<ActionResult<PollSettingsView>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = pollSettingsInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { pollIntervalMinutes } = parsed.data;
 
     await prisma.instanceSettings.upsert({
@@ -74,4 +78,4 @@ export async function savePollSettingsAction(input: PollSettingsInput): Promise<
   } catch (error) {
     return toActionError(error, "savePollSettingsAction");
   }
-}
+};

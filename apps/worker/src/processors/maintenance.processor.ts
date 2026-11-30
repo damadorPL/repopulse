@@ -7,7 +7,7 @@ const log = createLogger("db-maintenance");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const MAINTENANCE_BATCH_SIZE = 5_000;
+export const MAINTENANCE_BATCH_SIZE = 5000;
 export const MAINTENANCE_MAX_BATCHES = 20;
 export const INVITE_RETENTION_DAYS = 30;
 export const BRANCH_WRITE_INTENT_RETENTION_DAYS = 7;
@@ -26,18 +26,20 @@ export interface MaintenanceResult {
   releaseStates: number;
 }
 
-async function deleteInBatches(table: string, deleteBatch: () => Promise<number>): Promise<number> {
+const deleteInBatches = async (table: string, deleteBatch: () => Promise<number>): Promise<number> => {
   let total = 0;
   for (let batch = 0; batch < MAINTENANCE_MAX_BATCHES; batch += 1) {
     const deleted = await deleteBatch();
     total += deleted;
-    if (deleted < MAINTENANCE_BATCH_SIZE) break;
+    if (deleted < MAINTENANCE_BATCH_SIZE) {
+      break;
+    }
   }
   if (total > 0) {
     log.info({ queue: QUEUE_NAMES.scheduler, table, deleted: total }, `pruned ${total} ${table} row(s)`);
   }
   return total;
-}
+};
 
 /**
  * Daily data-lifecycle maintenance job: prunes expired auth tokens, stale branch-write intents,
@@ -45,7 +47,7 @@ async function deleteInBatches(table: string, deleteBatch: () => Promise<number>
  *
  * `COMMIT` release states are never deleted because commit visibility depends on state row presence.
  */
-export async function processMaintenanceTick(deps: MaintenanceDeps): Promise<MaintenanceResult> {
+export const processMaintenanceTick = async (deps: MaintenanceDeps): Promise<MaintenanceResult> => {
   const now = deps.now?.() ?? new Date();
   const inviteCutoff = new Date(now.getTime() - INVITE_RETENTION_DAYS * DAY_MS);
   const intentCutoff = new Date(now.getTime() - BRANCH_WRITE_INTENT_RETENTION_DAYS * DAY_MS);
@@ -53,8 +55,8 @@ export async function processMaintenanceTick(deps: MaintenanceDeps): Promise<Mai
 
   const sessions = await deleteInBatches(
     "Session",
-    () =>
-      deps.prisma.$executeRaw`
+    async () =>
+      await deps.prisma.$executeRaw`
       DELETE FROM "Session"
       WHERE ctid IN (
         SELECT ctid FROM "Session"
@@ -66,8 +68,8 @@ export async function processMaintenanceTick(deps: MaintenanceDeps): Promise<Mai
 
   const verifications = await deleteInBatches(
     "Verification",
-    () =>
-      deps.prisma.$executeRaw`
+    async () =>
+      await deps.prisma.$executeRaw`
       DELETE FROM "Verification"
       WHERE ctid IN (
         SELECT ctid FROM "Verification"
@@ -79,8 +81,8 @@ export async function processMaintenanceTick(deps: MaintenanceDeps): Promise<Mai
 
   const invites = await deleteInBatches(
     "Invite",
-    () =>
-      deps.prisma.$executeRaw`
+    async () =>
+      await deps.prisma.$executeRaw`
       DELETE FROM "Invite"
       WHERE ctid IN (
         SELECT ctid FROM "Invite"
@@ -92,8 +94,8 @@ export async function processMaintenanceTick(deps: MaintenanceDeps): Promise<Mai
 
   const branchWriteIntents = await deleteInBatches(
     "DependencyBranchWriteIntent",
-    () =>
-      deps.prisma.$executeRaw`
+    async () =>
+      await deps.prisma.$executeRaw`
       DELETE FROM "DependencyBranchWriteIntent"
       WHERE ctid IN (
         SELECT ctid FROM "DependencyBranchWriteIntent"
@@ -106,8 +108,8 @@ export async function processMaintenanceTick(deps: MaintenanceDeps): Promise<Mai
   // Never delete COMMIT UserReleaseState rows: commit feed visibility requires a state row.
   const releaseStates = await deleteInBatches(
     "UserReleaseState",
-    () =>
-      deps.prisma.$executeRaw`
+    async () =>
+      await deps.prisma.$executeRaw`
       DELETE FROM "UserReleaseState"
       WHERE ctid IN (
         SELECT urs.ctid FROM "UserReleaseState" urs
@@ -129,4 +131,4 @@ export async function processMaintenanceTick(deps: MaintenanceDeps): Promise<Mai
   };
   log.info({ queue: QUEUE_NAMES.scheduler, ...result }, "daily database maintenance complete");
   return result;
-}
+};

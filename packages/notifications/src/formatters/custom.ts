@@ -24,7 +24,7 @@ export interface CustomWebhookPayload {
 }
 
 /** Generic JSON for user-built integrations (n8n, Home Assistant, scripts). */
-export function formatCustomWebhookPayload(ctx: MessageContext): CustomWebhookPayload {
+export const formatCustomWebhookPayload = (ctx: MessageContext): CustomWebhookPayload => {
   const { release, repository, rule } = ctx;
   return {
     event: "release.published",
@@ -44,4 +44,4 @@ export function formatCustomWebhookPayload(ctx: MessageContext): CustomWebhookPa
     rule: { id: rule.id, tag: rule.tag?.name ?? null },
     links: { repopulse: ctx.readerUrl, github: release.htmlUrl },
   };
-}
+};

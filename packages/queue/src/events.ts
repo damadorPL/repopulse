@@ -5,9 +5,7 @@
  */
 
 /** Redis Pub/Sub channel carrying one user's events. */
-export function userEventsChannel(userId: string): string {
-  return `user:${userId}:events`;
-}
+export const userEventsChannel = (userId: string): string => `user:${userId}:events`;
 
 export type SyncFailureReason = "NOT_FOUND" | "RATE_LIMITED" | "ERROR";
 
@@ -60,49 +58,58 @@ export type RealtimeEvent =
       message?: string;
     };
 
-export function serializeRealtimeEvent(event: RealtimeEvent): string {
-  return JSON.stringify(event);
-}
+export const serializeRealtimeEvent = (event: RealtimeEvent): string => JSON.stringify(event);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-function isCount(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0;
-}
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 type PrEventState = Extract<RealtimeEvent, { type: "DEPS_PULL_REQUEST_UPDATED" }>["state"];
 const PR_EVENT_STATES: ReadonlySet<string> = new Set<PrEventState>(["OPEN", "MERGED", "CLOSED", "EDITED", "FAILED"]);
 
-function isPrEventState(value: unknown): value is PrEventState {
-  return typeof value === "string" && PR_EVENT_STATES.has(value);
-}
+const isPrEventState = (value: unknown): value is PrEventState =>
+  typeof value === "string" && PR_EVENT_STATES.has(value);
 
 /**
  * Parses and validates a serialized event, reconstructing a clean object with only known fields.
  * Returns `null` for anything malformed or unknown.
  */
-export function parseRealtimeEvent(raw: string): RealtimeEvent | null {
+export const parseRealtimeEvent = (raw: string): RealtimeEvent | null => {
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
     return null;
   }
-  if (!isRecord(value) || typeof value.type !== "string") return null;
+  if (!isRecord(value) || typeof value.type !== "string") {
+    return null;
+  }
 
-  if (value.type.startsWith("DEPS_")) return parseDepsEvent(value);
-  if (typeof value.repositoryId !== "string" || typeof value.repositoryName !== "string") return null;
+  if (value.type.startsWith("DEPS_")) {
+    return parseDepsEvent(value);
+  }
+  return parseRepoEvent(value);
+};
+
+/** Repository-scoped release and sync events. */
+const parseRepoEvent = (value: Record<string, unknown>): RealtimeEvent | null => {
+  if (typeof value.repositoryId !== "string" || typeof value.repositoryName !== "string") {
+    return null;
+  }
 
   const { repositoryId, repositoryName } = value;
   switch (value.type) {
-    case "NEW_RELEASE":
-      if (typeof value.tagName !== "string" || typeof value.releaseId !== "string") return null;
+    case "NEW_RELEASE": {
+      if (typeof value.tagName !== "string" || typeof value.releaseId !== "string") {
+        return null;
+      }
       return { type: "NEW_RELEASE", repositoryId, repositoryName, tagName: value.tagName, releaseId: value.releaseId };
-    case "SYNC_STARTED":
+    }
+    case "SYNC_STARTED": {
       return { type: "SYNC_STARTED", repositoryId, repositoryName };
-    case "SYNC_COMPLETED":
+    }
+    case "SYNC_COMPLETED": {
       if (
         (value.result !== "NOT_MODIFIED" && value.result !== "UPDATED") ||
         typeof value.newReleases !== "number" ||
@@ -117,7 +124,8 @@ export function parseRealtimeEvent(raw: string): RealtimeEvent | null {
         result: value.result,
         newReleases: value.newReleases,
       };
-    case "SYNC_FAILED":
+    }
+    case "SYNC_FAILED": {
       if (
         (value.reason !== "NOT_FOUND" && value.reason !== "RATE_LIMITED" && value.reason !== "ERROR") ||
         typeof value.message !== "string"
@@ -125,25 +133,38 @@ export function parseRealtimeEvent(raw: string): RealtimeEvent | null {
         return null;
       }
       return { type: "SYNC_FAILED", repositoryId, repositoryName, reason: value.reason, message: value.message };
-    case "HISTORY_BACKFILLED":
-      if (typeof value.added !== "number" || !Number.isFinite(value.added)) return null;
+    }
+    case "HISTORY_BACKFILLED": {
+      if (typeof value.added !== "number" || !Number.isFinite(value.added)) {
+        return null;
+      }
       return { type: "HISTORY_BACKFILLED", repositoryId, repositoryName, added: value.added };
-    default:
+    }
+    default: {
       return null;
+    }
   }
-}
+};
 
 /** The `DEPS_*` events carry a project instead of a repository. */
-function parseDepsEvent(value: Record<string, unknown>): RealtimeEvent | null {
-  if (typeof value.projectId !== "string" || typeof value.fullName !== "string") return null;
+const parseDepsEvent = (value: Record<string, unknown>): RealtimeEvent | null => {
+  if (typeof value.projectId !== "string" || typeof value.fullName !== "string") {
+    return null;
+  }
   const { projectId, fullName } = value;
   switch (value.type) {
-    case "DEPS_SCAN_COMPLETED":
-      if (!isCount(value.outdated) || !isCount(value.majors)) return null;
+    case "DEPS_SCAN_COMPLETED": {
+      if (!isCount(value.outdated) || !isCount(value.majors)) {
+        return null;
+      }
       return { type: "DEPS_SCAN_COMPLETED", projectId, fullName, outdated: value.outdated, majors: value.majors };
-    case "DEPS_SCAN_FAILED":
-      if (typeof value.message !== "string") return null;
+    }
+    case "DEPS_SCAN_FAILED": {
+      if (typeof value.message !== "string") {
+        return null;
+      }
       return { type: "DEPS_SCAN_FAILED", projectId, fullName, message: value.message };
+    }
     case "DEPS_PULL_REQUEST_UPDATED": {
       if (
         typeof value.groupKey !== "string" ||
@@ -162,10 +183,11 @@ function parseDepsEvent(value: Record<string, unknown>): RealtimeEvent | null {
         state: value.state,
         number: value.number,
         htmlUrl: value.htmlUrl,
-        ...(value.message !== undefined ? { message: value.message } : {}),
+        ...(value.message === undefined ? {} : { message: value.message }),
       };
     }
-    default:
+    default: {
       return null;
+    }
   }
-}
+};

@@ -4,7 +4,7 @@ import { createFakePrisma, PROJECT_DEFAULTS } from "../testing/fake-prisma.js";
 import { NOW } from "../testing/fixtures.js";
 import { processDepsSchedulerTick, SCHEDULER_BATCH_SIZE, STALE_SCANNING_MS } from "./deps-scheduler.processor.js";
 
-function setup(depsEnabled = true) {
+const setup = (depsEnabled = true) => {
   const prisma = createFakePrisma();
   prisma.instanceSettings.rows.push({ id: 1, depsEnabled });
   const project = (id: string, data: Record<string, unknown>) =>
@@ -12,24 +12,24 @@ function setup(depsEnabled = true) {
   const scanQueue = {
     addBulk: vi.fn(
       async (
-        _jobs: Array<{
+        _jobs: {
           data: { projectId: string };
           opts?: { deduplication?: { id: string; keepLastIfActive?: boolean }; priority?: number };
-        }>,
+        }[],
       ) => [],
     ),
   };
   return { prisma, project, scanQueue, deps: { prisma: prisma as never, scanQueue, now: () => NOW } };
-}
+};
 
 const queued = (scanQueue: ReturnType<typeof setup>["scanQueue"]) =>
   scanQueue.addBulk.mock.calls.flatMap(([jobs]) => jobs.map((j) => j.data.projectId)).toSorted();
 
-describe("processDepsSchedulerTick", () => {
+describe(processDepsSchedulerTick, () => {
   it("does nothing while the module is disabled", async () => {
     const { deps, project, scanQueue } = setup(false);
     project("p1", { nextScanAt: null });
-    await expect(processDepsSchedulerTick(deps)).resolves.toEqual({ status: "DISABLED" });
+    await expect(processDepsSchedulerTick(deps)).resolves.toStrictEqual({ status: "DISABLED" });
     expect(scanQueue.addBulk).not.toHaveBeenCalled();
   });
 
@@ -60,27 +60,31 @@ describe("processDepsSchedulerTick", () => {
       updatedAt: new Date(NOW.getTime() - STALE_SCANNING_MS - 1),
     });
 
-    await expect(processDepsSchedulerTick(deps)).resolves.toEqual({ status: "OK", due: 5 });
-    expect(queued(scanQueue)).toEqual(["due", "errored", "never", "stale", "stale-future"]);
-    const [first] = scanQueue.addBulk.mock.calls[0]![0];
-    expect(first!.opts).toEqual({
-      deduplication: { id: expect.stringMatching(/^deps-scan-/), keepLastIfActive: true },
+    await expect(processDepsSchedulerTick(deps)).resolves.toStrictEqual({ status: "OK", due: 5 });
+    expect(queued(scanQueue)).toStrictEqual(["due", "errored", "never", "stale", "stale-future"]);
+    const first = scanQueue.addBulk.mock.calls.at(0)?.[0].at(0);
+    expect(first?.opts).toStrictEqual({
+      deduplication: { id: expect.stringMatching(/^deps-scan-/u), keepLastIfActive: true },
       priority: 10,
     });
   });
 
   it("works through large sets in batches and orders nulls first for non-scanning projects", async () => {
     const { deps, project, scanQueue } = setup();
-    for (let i = 0; i < SCHEDULER_BATCH_SIZE + 5; i++) {
+    for (let i = 0; i < SCHEDULER_BATCH_SIZE + 5; i += 1) {
       project(`p${String(i).padStart(4, "0")}`, {
         nextScanAt: i < 5 ? new Date(NOW.getTime() - (10 - i) * 1000) : null,
       });
     }
-    await expect(processDepsSchedulerTick(deps)).resolves.toEqual({ status: "OK", due: SCHEDULER_BATCH_SIZE + 5 });
+    await expect(processDepsSchedulerTick(deps)).resolves.toStrictEqual({
+      status: "OK",
+      due: SCHEDULER_BATCH_SIZE + 5,
+    });
     expect(scanQueue.addBulk).toHaveBeenCalledTimes(2);
     expect(new Set(queued(scanQueue)).size).toBe(SCHEDULER_BATCH_SIZE + 5);
-    const firstBatchIds = scanQueue.addBulk.mock.calls[0]![0].map((j) => j.data.projectId);
-    expect(firstBatchIds.slice(0, 5)).toEqual(["p0005", "p0006", "p0007", "p0008", "p0009"]);
+    const firstBatch = scanQueue.addBulk.mock.calls.at(0)?.[0] ?? [];
+    const firstBatchIds = firstBatch.map((j) => j.data.projectId);
+    expect(firstBatchIds.slice(0, 5)).toStrictEqual(["p0005", "p0006", "p0007", "p0008", "p0009"]);
   });
 
   it("deduplicates projects returned by both non-scanning and stale-scanning passes", async () => {
@@ -90,8 +94,8 @@ describe("processDepsSchedulerTick", () => {
       .mockResolvedValueOnce([{ id: "p1" }, { id: "p2" }] as never)
       .mockResolvedValueOnce([{ id: "p2" }, { id: "p3" }] as never);
 
-    await expect(processDepsSchedulerTick(deps)).resolves.toEqual({ status: "OK", due: 3 });
+    await expect(processDepsSchedulerTick(deps)).resolves.toStrictEqual({ status: "OK", due: 3 });
     expect(findMany).toHaveBeenCalledTimes(2);
-    expect(queued(scanQueue)).toEqual(["p1", "p2", "p3"]);
+    expect(queued(scanQueue)).toStrictEqual(["p1", "p2", "p3"]);
   });
 });

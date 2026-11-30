@@ -20,11 +20,11 @@ import type { GitHubQuotaResult } from "@/server/queries/github-quota";
 
 const numberFormat = new Intl.NumberFormat("en");
 
-export function GitHubQuotaCard({ initialQuota, minQuota }: { initialQuota: GitHubQuotaResult; minQuota: number }) {
+export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitHubQuotaResult; minQuota: number }) => {
   const [quotaResult, setQuotaResult] = useState<GitHubQuotaResult>(initialQuota);
   const [pending, startTransition] = useTransition();
 
-  function refresh() {
+  const refresh = () => {
     startTransition(async () => {
       const result = await refreshGitHubQuotaAction();
       if (!result.ok) {
@@ -37,7 +37,7 @@ export function GitHubQuotaCard({ initialQuota, minQuota }: { initialQuota: GitH
         description: `${numberFormat.format(result.data.remaining)} of ${numberFormat.format(result.data.limit)} requests remaining.`,
       });
     });
-  }
+  };
 
   if (!quotaResult.ok) {
     return (
@@ -74,6 +74,13 @@ export function GitHubQuotaCard({ initialQuota, minQuota }: { initialQuota: GitH
   const percentage =
     quota.limit > 0 ? Math.max(0, Math.min(100, Math.round((quota.remaining / quota.limit) * 100))) : 0;
 
+  let barColor = "bg-emerald-500";
+  if (isBelowMin) {
+    barColor = "bg-rose-500";
+  } else if (percentage < 25) {
+    barColor = "bg-amber-500";
+  }
+
   return (
     <section aria-labelledby="quota-heading" className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -86,7 +93,8 @@ export function GitHubQuotaCard({ initialQuota, minQuota }: { initialQuota: GitH
         <div className="flex flex-wrap items-center gap-2">
           {quota.authenticated ? (
             <Badge variant="outline" className="text-xs">
-              {quota.login ? `@${quota.login}` : "Authenticated"} ({numberFormat.format(quota.limit)}/hr)
+              {quota.login !== null && quota.login !== "" ? `@${quota.login}` : "Authenticated"} (
+              {numberFormat.format(quota.limit)}/hr)
             </Badge>
           ) : (
             <Badge variant="secondary" className="text-xs">
@@ -161,13 +169,7 @@ export function GitHubQuotaCard({ initialQuota, minQuota }: { initialQuota: GitH
           <span className="font-mono tabular-nums">{percentage}%</span>
         </div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-          <div
-            className={cn(
-              "h-full transition-all duration-300",
-              isBelowMin ? "bg-rose-500" : percentage < 25 ? "bg-amber-500" : "bg-emerald-500",
-            )}
-            style={{ width: `${percentage}%` }}
-          />
+          <div className={cn("h-full transition-all duration-300", barColor)} style={{ width: `${percentage}%` }} />
         </div>
       </div>
 
@@ -178,4 +180,4 @@ export function GitHubQuotaCard({ initialQuota, minQuota }: { initialQuota: GitH
       </p>
     </section>
   );
-}
+};

@@ -1,4 +1,5 @@
-import { enqueueDeduplicated, JOB_NAMES, releaseBackfillJobId, type ReleaseBackfillJobData } from "@repopulse/queue";
+import { enqueueDeduplicated, JOB_NAMES, releaseBackfillJobId } from "@repopulse/queue";
+import type { ReleaseBackfillJobData } from "@repopulse/queue";
 
 import { getReleaseBackfillQueue, withRedisTimeout } from "@/server/realtime";
 
@@ -15,7 +16,7 @@ import { getReleaseBackfillQueue, withRedisTimeout } from "@/server/realtime";
  *
  * Rejects with `RealtimeUnavailableError` when Redis is not configured or does not answer.
  */
-export async function enqueueReleaseBackfill(data: ReleaseBackfillJobData, priority: number): Promise<void> {
+export const enqueueReleaseBackfill = async (data: ReleaseBackfillJobData, priority: number): Promise<void> => {
   const queue = getReleaseBackfillQueue();
   await withRedisTimeout(
     enqueueDeduplicated({
@@ -26,4 +27,4 @@ export async function enqueueReleaseBackfill(data: ReleaseBackfillJobData, prior
       priority,
     }),
   );
-}
+};

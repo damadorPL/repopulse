@@ -9,7 +9,7 @@ import "./globals.css";
  * Root-level error boundary rendered when the root layout itself fails.
  * Must define its own `<html>` and `<body>` tags.
  */
-export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+const GlobalError = ({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) => {
   useEffect(() => {
     console.error("[global-error]", error);
   }, [error]);
@@ -23,13 +23,15 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
           <p className="mt-2 text-sm text-muted-foreground">
             An unexpected error prevented RepoPulse from loading. Try again, or reload the page.
           </p>
-          {error.digest ? (
+          {error.digest !== undefined && error.digest.length > 0 ? (
             <p className="mt-3 font-mono text-xs text-muted-foreground">Error ID: {error.digest}</p>
           ) : null}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <button
               type="button"
-              onClick={() => reset()}
+              onClick={() => {
+                reset();
+              }}
               className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
             >
               Try again
@@ -45,4 +47,6 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
       </body>
     </html>
   );
-}
+};
+
+export default GlobalError;

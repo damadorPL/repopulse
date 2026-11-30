@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-class UnauthorizedError extends Error {}
-class ForbiddenError extends Error {}
-class RealtimeUnavailableError extends Error {}
+const makeErrorClass = (name: string) =>
+  class extends Error {
+    override name = name;
+  };
+
+const UnauthorizedError = makeErrorClass("UnauthorizedError");
+const ForbiddenError = makeErrorClass("ForbiddenError");
+const RealtimeUnavailableError = makeErrorClass("RealtimeUnavailableError");
 
 const currentUser = { id: "u1" };
 
@@ -22,9 +27,9 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@repopulse/db", () => ({ prisma }));
 vi.mock("@repopulse/github", () => ({
-  GitHubRateLimitError: class extends Error {},
-  GitHubRepositoryNotFoundError: class extends Error {},
-  InvalidRepositoryInputError: class extends Error {},
+  GitHubRateLimitError: makeErrorClass("GitHubRateLimitError"),
+  GitHubRepositoryNotFoundError: makeErrorClass("GitHubRepositoryNotFoundError"),
+  InvalidRepositoryInputError: makeErrorClass("InvalidRepositoryInputError"),
 }));
 vi.mock("@/server/backfill-queue", () => ({ enqueueReleaseBackfill }));
 vi.mock("@/server/backfill-settings", () => ({ getBackfillConfig }));
@@ -32,20 +37,20 @@ vi.mock("@/server/realtime", () => ({ RealtimeUnavailableError }));
 
 const { requestDeepBackfillAction } = await import("./backfill");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  getBackfillConfig.mockResolvedValue({
-    defaultTarget: 100,
-    maxAgeDays: 365,
-    hardCap: 500,
-    minQuota: 500,
-    deepStep: 100,
-    deepCooldownMinutes: 10,
-  });
-  prisma.repository.updateMany.mockResolvedValue({ count: 1 });
-});
-
 describe("requestDeepBackfillAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getBackfillConfig.mockResolvedValue({
+      defaultTarget: 100,
+      maxAgeDays: 365,
+      hardCap: 500,
+      minQuota: 500,
+      deepStep: 100,
+      deepCooldownMinutes: 10,
+    });
+    prisma.repository.updateMany.mockResolvedValue({ count: 1 });
+  });
+
   it("returns NOT_FOUND when user is not subscribed to the repository", async () => {
     prisma.userSubscription.findUnique.mockResolvedValueOnce(null);
     const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
@@ -66,7 +71,7 @@ describe("requestDeepBackfillAction", () => {
       },
     });
     const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
-    expect(result).toEqual({ ok: true, data: { status: "IN_PROGRESS", fullName: "acme/web" } });
+    expect(result).toStrictEqual({ ok: true, data: { status: "IN_PROGRESS", fullName: "acme/web" } });
     expect(prisma.repository.updateMany).not.toHaveBeenCalled();
   });
 
@@ -80,7 +85,7 @@ describe("requestDeepBackfillAction", () => {
         backfillRequestedAt: null,
       },
     });
-    await expect(requestDeepBackfillAction({ repositoryId: "repo1" })).resolves.toEqual({
+    await expect(requestDeepBackfillAction({ repositoryId: "repo1" })).resolves.toStrictEqual({
       ok: true,
       data: { status: "AT_CAP", fullName: "acme/web", hardCap: 500 },
     });
@@ -94,7 +99,7 @@ describe("requestDeepBackfillAction", () => {
         backfillRequestedAt: null,
       },
     });
-    await expect(requestDeepBackfillAction({ repositoryId: "repo1" })).resolves.toEqual({
+    await expect(requestDeepBackfillAction({ repositoryId: "repo1" })).resolves.toStrictEqual({
       ok: true,
       data: { status: "AT_CAP", fullName: "acme/web", hardCap: 500 },
     });
@@ -110,7 +115,7 @@ describe("requestDeepBackfillAction", () => {
         backfillRequestedAt: null,
       },
     });
-    await expect(requestDeepBackfillAction({ repositoryId: "repo1" })).resolves.toEqual({
+    await expect(requestDeepBackfillAction({ repositoryId: "repo1" })).resolves.toStrictEqual({
       ok: true,
       data: { status: "COMPLETE", fullName: "acme/web" },
     });
@@ -130,7 +135,7 @@ describe("requestDeepBackfillAction", () => {
       });
 
       const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
-      expect(result).toEqual({
+      expect(result).toStrictEqual({
         ok: true,
         data: { status: "QUEUED", fullName: "acme/web", target: 100, retry: true },
       });
@@ -150,7 +155,7 @@ describe("requestDeepBackfillAction", () => {
     });
 
     const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       ok: true,
       data: { status: "QUEUED", fullName: "acme/web", target: 500, retry: false },
     });
@@ -197,7 +202,7 @@ describe("requestDeepBackfillAction", () => {
     enqueueReleaseBackfill.mockRejectedValueOnce(new RealtimeUnavailableError("Redis down"));
 
     const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
-    expect(result).toEqual({ ok: false, error: { code: "UNAVAILABLE", message: "Redis down" } });
+    expect(result).toStrictEqual({ ok: false, error: { code: "UNAVAILABLE", message: "Redis down" } });
     expect(prisma.repository.updateMany).toHaveBeenCalledTimes(2);
     expect(prisma.repository.updateMany).toHaveBeenLastCalledWith({
       where: { id: "repo1", backfillStatus: "QUEUED", backfillRequestedAt: expect.any(Date) },

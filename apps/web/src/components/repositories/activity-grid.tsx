@@ -14,10 +14,8 @@ import {
   describeDay,
   levelFor,
   monthLabels,
-  type ActivityItem,
-  type ActivitySource,
-  type DayBucket,
 } from "@/lib/activity-grid";
+import type { ActivityItem, ActivitySource, DayBucket } from "@/lib/activity-grid";
 import { feedHref } from "@/lib/feed-filters";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +31,7 @@ const LEVEL_CLASSES = [
   "bg-(--activity-4)",
 ] as const;
 
-const SOURCE_FILTERS: ReadonlyArray<{ value: ActivitySource | "ALL"; label: string }> = [
+const SOURCE_FILTERS: readonly { value: ActivitySource | "ALL"; label: string }[] = [
   { value: "ALL", label: "All" },
   { value: "RELEASE", label: "Releases" },
   { value: "TAG", label: "Tags" },
@@ -50,7 +48,7 @@ const WEEKDAY_ROWS = [
   { key: "sat", label: "" },
 ] as const;
 
-function ActivityHeatmap({
+const ActivityHeatmap = ({
   weeks,
   months,
   buckets,
@@ -62,62 +60,66 @@ function ActivityHeatmap({
   buckets: Map<string, DayBucket>;
   thresholds: ReturnType<typeof activityThresholds>;
   onOpenBucket: (bucket: DayBucket) => void;
-}) {
-  return (
-    <div className="inline-grid min-w-max grid-cols-[auto_1fr] gap-x-2 text-[10px] text-muted-foreground">
-      <span />
-      <div className="relative h-4" style={{ width: `${weeks.length * 13 - 3}px` }} aria-hidden>
-        {months.map((month) => (
-          <span
-            key={`${month.index}-${month.label}`}
-            className="absolute top-0"
-            style={{ left: `${month.index * 13}px` }}
-          >
-            {month.label}
-          </span>
-        ))}
-      </div>
-      <div className="grid grid-rows-7 gap-[3px]" aria-hidden>
-        {WEEKDAY_ROWS.map((row) => (
-          <span key={row.key} className="h-2.5 leading-[10px]">
-            {row.label}
-          </span>
-        ))}
-      </div>
-      <div
-        className="grid grid-flow-col grid-rows-7 gap-[3px]"
-        role="group"
-        aria-label="Updates per day over the last year"
-      >
-        {weeks.flatMap((week) =>
-          week.map((day) => {
-            if (day.outOfRange) return <span key={day.key} className="size-2.5" aria-hidden />;
-            const bucket = buckets.get(day.key);
-            const level = levelFor(bucket?.count ?? 0, thresholds);
-            const label = describeDay(day.date, bucket);
-            return (
-              <button
-                key={day.key}
-                type="button"
-                title={label}
-                aria-label={label}
-                disabled={!bucket}
-                onClick={() => bucket && onOpenBucket(bucket)}
-                className={cn(
-                  "size-2.5 rounded-[2px] outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
-                  LEVEL_CLASSES[level],
-                  bucket?.hasMajor && "ring-1 ring-amber-500 ring-offset-1 ring-offset-card dark:ring-amber-400",
-                )}
-              />
-            );
-          }),
-        )}
-      </div>
+}) => (
+  <div className="inline-grid min-w-max grid-cols-[auto_1fr] gap-x-2 text-[10px] text-muted-foreground">
+    <span />
+    <div className="relative h-4" style={{ width: `${weeks.length * 13 - 3}px` }} aria-hidden>
+      {months.map((month) => (
+        <span
+          key={`${month.index}-${month.label}`}
+          className="absolute top-0"
+          style={{ left: `${month.index * 13}px` }}
+        >
+          {month.label}
+        </span>
+      ))}
     </div>
-  );
-}
+    <div className="grid grid-rows-7 gap-[3px]" aria-hidden>
+      {WEEKDAY_ROWS.map((row) => (
+        <span key={row.key} className="h-2.5 leading-[10px]">
+          {row.label}
+        </span>
+      ))}
+    </div>
+    <div
+      className="grid grid-flow-col grid-rows-7 gap-[3px]"
+      role="group"
+      aria-label="Updates per day over the last year"
+    >
+      {weeks.flatMap((week) =>
+        week.map((day) => {
+          if (day.outOfRange) {
+            return <span key={day.key} className="size-2.5" aria-hidden />;
+          }
+          const bucket = buckets.get(day.key);
+          const level = levelFor(bucket?.count ?? 0, thresholds);
+          const label = describeDay(day.date, bucket);
+          return (
+            <button
+              key={day.key}
+              type="button"
+              title={label}
+              aria-label={label}
+              disabled={!bucket}
+              onClick={() => {
+                if (bucket) {
+                  onOpenBucket(bucket);
+                }
+              }}
+              className={cn(
+                "size-2.5 rounded-[2px] outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
+                LEVEL_CLASSES[level],
+                bucket?.hasMajor === true && "ring-1 ring-amber-500 ring-offset-1 ring-offset-card dark:ring-amber-400",
+              )}
+            />
+          );
+        }),
+      )}
+    </div>
+  </div>
+);
 
-function ClientActivityHeatmap({ repositoryId, items }: { repositoryId: string; items: ActivityItem[] }) {
+const ClientActivityHeatmap = ({ repositoryId, items }: { repositoryId: string; items: ActivityItem[] }) => {
   use(CLIENT_ACTIVITY_GRID);
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -130,7 +132,9 @@ function ClientActivityHeatmap({ repositoryId, items }: { repositoryId: string; 
   // Newest week in view on narrow screens.
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollLeft = el.scrollWidth;
+    if (el) {
+      el.scrollLeft = el.scrollWidth;
+    }
   }, []);
 
   return (
@@ -140,13 +144,15 @@ function ClientActivityHeatmap({ repositoryId, items }: { repositoryId: string; 
         months={months}
         buckets={buckets}
         thresholds={thresholds}
-        onOpenBucket={(bucket) => router.push(feedHref({ repositoryId }, bucket.newestId))}
+        onOpenBucket={(bucket) => {
+          router.push(feedHref({ repositoryId }, bucket.newestId));
+        }}
       />
     </div>
   );
-}
+};
 
-function ClientActivityHistoryNote({
+const ClientActivityHistoryNote = ({
   firstStoredAt,
   truncated,
   shownCount,
@@ -158,19 +164,22 @@ function ClientActivityHistoryNote({
   shownCount: number;
   total: number;
   showHistoryLink: boolean;
-}) {
+}) => {
   use(CLIENT_ACTIVITY_GRID);
   const weeks = buildWeeks(getClientNow());
   // "Shallow" history: the stored rows start inside the grid window, so older squares are empty for lack of data.
-  const firstStored = firstStoredAt ? new Date(firstStoredAt) : null;
-  const shallow = weeks.length > 0 && firstStored !== null && firstStored > weeks[0]![0]!.date;
+  const firstDay = weeks[0]?.[0];
+  const firstStored = firstStoredAt !== null && firstStoredAt !== "" ? new Date(firstStoredAt) : null;
+  const shallow = firstDay !== undefined && firstStored !== null && firstStored > firstDay.date;
 
-  if (!shallow && !truncated) return null;
+  if (!shallow && !truncated) {
+    return null;
+  }
   return (
     <p className="text-xs text-muted-foreground">
-      {truncated
+      {truncated || firstStored === null
         ? `Showing the newest ${shownCount.toLocaleString("en")} updates of the last year.`
-        : `Based on ${total.toLocaleString("en")} stored update${total === 1 ? "" : "s"} since ${format(firstStored!, "d MMM yyyy")}.`}{" "}
+        : `Based on ${total.toLocaleString("en")} stored update${total === 1 ? "" : "s"} since ${format(firstStored, "d MMM yyyy")}.`}{" "}
       {shallow && showHistoryLink ? (
         <Link href="#history" className="font-medium text-foreground hover:underline">
           Load older releases to fill the grid.
@@ -178,14 +187,14 @@ function ClientActivityHistoryNote({
       ) : null}
     </p>
   );
-}
+};
 
 /**
  * GitHub-style heatmap of a repository's updates over the last 53 weeks. Bucketed in the
  * browser by local day. A day with a major release gets a ring; clicking a day opens its newest
  * item in the reader.
  */
-export function ActivityGrid({
+export const ActivityGrid = ({
   repositoryId,
   items,
   sources,
@@ -203,7 +212,7 @@ export function ActivityGrid({
   truncated: boolean;
   /** Link the shallow-history note to the History section ("Load older releases"). */
   showHistoryLink: boolean;
-}) {
+}) => {
   const [source, setSource] = useState<ActivitySource | "ALL">("ALL");
 
   const filtered = source === "ALL" ? items : items.filter((item) => item.source === source);
@@ -229,7 +238,9 @@ export function ActivityGrid({
                 key={option.value}
                 type="button"
                 aria-pressed={source === option.value}
-                onClick={() => setSource(option.value)}
+                onClick={() => {
+                  setSource(option.value);
+                }}
                 className={cn(
                   "rounded-full border px-2 py-0.5 transition-colors",
                   source === option.value
@@ -268,4 +279,4 @@ export function ActivityGrid({
       </Suspense>
     </div>
   );
-}
+};

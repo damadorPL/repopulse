@@ -7,7 +7,7 @@ import { getSmtpSettingsView } from "@/server/smtp-settings";
 
 export const metadata: Metadata = { title: "Email · Admin · RepoPulse" };
 
-export default async function AdminEmailPage() {
+const AdminEmailPage = async () => {
   const admin = await requireSuperAdmin();
   const settings = await getSmtpSettingsView();
 
@@ -31,4 +31,6 @@ export default async function AdminEmailPage() {
       </p>
     </div>
   );
-}
+};
+
+export default AdminEmailPage;

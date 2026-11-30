@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { filterUpdateRows, type UpdateTableFilters } from "@/lib/dependency-list-filters";
+import { filterUpdateRows } from "@/lib/dependency-list-filters";
+import type { UpdateTableFilters } from "@/lib/dependency-list-filters";
 import {
   changelogUrl,
   DEPENDENCY_KINDS,
@@ -21,8 +22,8 @@ import {
   registryUrl,
   STATUS_META,
   statusExplanation,
-  type DependencyUpdateStatusValue,
 } from "@/lib/dependency-settings";
+import type { DependencyUpdateStatusValue } from "@/lib/dependency-settings";
 import { cn } from "@/lib/utils";
 import { ignoreDependencyAction } from "@/server/actions/dependencies";
 import { addRepositoryAction } from "@/server/actions/repositories";
@@ -50,7 +51,7 @@ const STATUS_TONE: Record<DependencyUpdateStatusValue, string> = {
   UNSUPPORTED_SOURCE: "text-muted-foreground",
 };
 
-function FilterSelect<T extends string>({
+const FilterSelect = <T extends string>({
   label,
   value,
   onChange,
@@ -59,41 +60,38 @@ function FilterSelect<T extends string>({
   label: string;
   value: T | undefined;
   onChange: (value: T | undefined) => void;
-  options: ReadonlyArray<{ value: T; label: string }>;
-}) {
-  return (
-    <Select
-      value={value ?? ALL}
-      onValueChange={(next) => {
-        const matched = options.find((option) => option.value === next);
-        onChange(matched?.value);
-      }}
-    >
-      <SelectTrigger className="h-8 w-auto min-w-32 text-xs" aria-label={label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL}>All {label.toLowerCase()}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
+  options: readonly { value: T; label: string }[];
+}) => (
+  <Select
+    value={value ?? ALL}
+    onValueChange={(next) => {
+      const matched = options.find((option) => option.value === next);
+      onChange(matched?.value);
+    }}
+  >
+    <SelectTrigger className="h-8 w-auto min-w-32 text-xs" aria-label={label}>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      <SelectItem value={ALL}>All {label.toLowerCase()}</SelectItem>
+      {options.map((option) => (
+        <SelectItem key={option.value} value={option.value}>
+          {option.label}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+);
 
-function Version({ value, className }: { value: string | null; className?: string }) {
-  return value ? (
+const Version = ({ value, className }: { value: string | null; className?: string }) =>
+  value !== null && value !== "" ? (
     <code className={cn("font-mono text-xs", className)}>{value}</code>
   ) : (
     <span className="text-muted-foreground">—</span>
   );
-}
 
 /** Row actions: ignore this version / the dependency, changelog, and "Track releases" (the bridge back to the feed). */
-function RowActions({
+const RowActions = ({
   projectId,
   row,
   tracked,
@@ -106,45 +104,58 @@ function RowActions({
   tracked: boolean;
   onUnauthorized: () => void;
   onTracked: () => void;
-}) {
+}) => {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const version = row.targetVersion ?? row.latestVersion;
   const changelog = changelogUrl(row.sourceRepoUrl);
   const source = githubRepoFromUrl(row.sourceRepoUrl);
 
-  function handle(code: string, message: string) {
-    if (code === "UNAUTHORIZED") onUnauthorized();
+  const handle = (code: string, message: string) => {
+    if (code === "UNAUTHORIZED") {
+      onUnauthorized();
+    }
     toast.error(message);
-  }
+  };
 
-  function ignore(versions?: string) {
+  const ignore = (versions?: string) => {
     startTransition(async () => {
       const result = await ignoreDependencyAction({ projectId, name: row.name, versions });
-      if (!result.ok) return handle(result.error.code, result.error.message);
+      if (!result.ok) {
+        handle(result.error.code, result.error.message);
+        return;
+      }
       setOpen(false);
-      toast.success(versions ? `Ignoring ${row.name} ${versions}` : `Ignoring ${row.name}`, {
-        description: result.data.rescanQueued
-          ? "Re-checking the project for other versions…"
-          : "Remove the rule in Settings to undo.",
-      });
+      toast.success(
+        versions !== undefined && versions !== "" ? `Ignoring ${row.name} ${versions}` : `Ignoring ${row.name}`,
+        {
+          description: result.data.rescanQueued
+            ? "Re-checking the project for other versions…"
+            : "Remove the rule in Settings to undo.",
+        },
+      );
     });
-  }
+  };
 
-  function track() {
-    if (!source) return;
+  const track = () => {
+    if (!source) {
+      return;
+    }
     startTransition(async () => {
       const result = await addRepositoryAction({
         repoUrlOrSlug: source.fullName,
         includePrereleases: false,
         tagIds: [],
       });
-      if (!result.ok) return handle(result.error.code, result.error.message);
+      if (!result.ok) {
+        handle(result.error.code, result.error.message);
+        return;
+      }
       setOpen(false);
       toast.success(`Tracking the releases of ${result.data.fullName}`);
       onTracked();
     });
-  }
+  };
 
   const canIgnore = row.status !== "IGNORED" && row.status !== "UNSUPPORTED_SOURCE";
   return (
@@ -156,11 +167,13 @@ function RowActions({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-60 p-1">
         <div className="grid text-sm">
-          {canIgnore && version ? (
+          {canIgnore && version !== null && version !== "" ? (
             <button
               type="button"
               className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
-              onClick={() => ignore(row.ecosystem === "PYPI" ? `==${version}` : version)}
+              onClick={() => {
+                ignore(row.ecosystem === "PYPI" ? `==${version}` : version);
+              }}
               disabled={pending}
             >
               <BanIcon className="size-4 text-muted-foreground" aria-hidden />
@@ -171,14 +184,16 @@ function RowActions({
             <button
               type="button"
               className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
-              onClick={() => ignore()}
+              onClick={() => {
+                ignore();
+              }}
               disabled={pending}
             >
               <BanIcon className="size-4 text-muted-foreground" aria-hidden />
               Ignore {row.name}
             </button>
           ) : null}
-          {changelog ? (
+          {changelog !== null && changelog !== "" ? (
             <a
               href={changelog}
               target="_blank"
@@ -214,13 +229,13 @@ function RowActions({
       </PopoverContent>
     </Popover>
   );
-}
+};
 
 /**
  * The outdated table of a project, grouped by manifest, with level / kind / ecosystem /
  * status filters (client state) and row actions.
  */
-export function OutdatedTable({
+export const OutdatedTable = ({
   projectId,
   rows,
   manifests,
@@ -232,7 +247,7 @@ export function OutdatedTable({
   manifests: DependencyManifestView[];
   minReleaseAgeDays: number;
   trackedFullNames: string[];
-}) {
+}) => {
   const router = useRouter();
   const [filters, setFilters] = useState<UpdateTableFilters>({});
   const deferredFilters = useDeferredValue(filters);
@@ -248,9 +263,15 @@ export function OutdatedTable({
     }))
     .filter((group) => group.rows.length > 0);
 
-  const onUnauthorized = () => router.push("/login");
-  const onTracked = () => router.refresh();
-  const set = (patch: Partial<UpdateTableFilters>) => setFilters((current) => ({ ...current, ...patch }));
+  const onUnauthorized = () => {
+    router.push("/login");
+  };
+  const onTracked = () => {
+    router.refresh();
+  };
+  const set = (patch: Partial<UpdateTableFilters>) => {
+    setFilters((current) => ({ ...current, ...patch }));
+  };
   const active =
     filters.level !== undefined ||
     filters.kind !== undefined ||
@@ -264,7 +285,9 @@ export function OutdatedTable({
         <Input
           type="search"
           value={filters.q ?? ""}
-          onChange={(event) => set({ q: event.target.value || undefined })}
+          onChange={(event) => {
+            set({ q: event.target.value || undefined });
+          }}
           placeholder="Filter by name"
           aria-label="Filter dependencies by name"
           className="h-8 w-44 text-xs"
@@ -273,7 +296,9 @@ export function OutdatedTable({
         <FilterSelect
           label="Levels"
           value={filters.level}
-          onChange={(level) => set({ level })}
+          onChange={(level) => {
+            set({ level });
+          }}
           options={[
             { value: "MAJOR", label: "Major" },
             { value: "MINOR", label: "Minor" },
@@ -284,14 +309,18 @@ export function OutdatedTable({
         <FilterSelect
           label="Kinds"
           value={filters.kind}
-          onChange={(kind) => set({ kind })}
+          onChange={(kind) => {
+            set({ kind });
+          }}
           options={DEPENDENCY_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
         />
         {ecosystems.length > 1 ? (
           <FilterSelect
             label="Ecosystems"
             value={filters.ecosystem}
-            onChange={(ecosystem) => set({ ecosystem })}
+            onChange={(ecosystem) => {
+              set({ ecosystem });
+            }}
             options={[
               { value: "NPM", label: "npm" },
               { value: "PYPI", label: "PyPI" },
@@ -301,11 +330,19 @@ export function OutdatedTable({
         <FilterSelect
           label="Statuses"
           value={filters.status}
-          onChange={(status) => set({ status })}
+          onChange={(status) => {
+            set({ status });
+          }}
           options={DEPENDENCY_UPDATE_STATUSES.map((status) => ({ value: status, label: STATUS_META[status].label }))}
         />
         {active ? (
-          <Button variant="ghost" size="sm" onClick={() => setFilters({})}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setFilters({});
+            }}
+          >
             Clear
           </Button>
         ) : null}
@@ -383,7 +420,9 @@ export function OutdatedTable({
                         <span className={STATUS_TONE[row.status]} title={STATUS_META[row.status].hint}>
                           {STATUS_META[row.status].label}
                         </span>
-                        {explanation ? <span className="block text-muted-foreground">{explanation}</span> : null}
+                        {explanation !== null && explanation !== "" ? (
+                          <span className="block text-muted-foreground">{explanation}</span>
+                        ) : null}
                       </td>
                       <td className="px-2 py-1 text-right">
                         <RowActions
@@ -404,4 +443,4 @@ export function OutdatedTable({
       )}
     </div>
   );
-}
+};

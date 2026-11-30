@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { MAX_LOCKFILE_BYTES, MAX_SANDBOX_BODY_BYTES, type LockRequest } from "@repopulse/deps";
+import { MAX_LOCKFILE_BYTES, MAX_SANDBOX_BODY_BYTES } from "@repopulse/deps";
+import type { LockRequest } from "@repopulse/deps";
 
 import {
   createSandboxClient,
@@ -8,10 +9,10 @@ import {
   SandboxLockError,
   SandboxUnavailableError,
   validateLockfile,
-  type LockfileExpectation,
 } from "./sandbox-client.js";
+import type { LockfileExpectation } from "./sandbox-client.js";
 
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64");
+const b64 = (text: string) => Buffer.from(text, "utf-8").toString("base64");
 
 const REQUEST: LockRequest = {
   packageManager: "NPM",
@@ -21,25 +22,28 @@ const REQUEST: LockRequest = {
   expectLockfile: "package-lock.json",
 };
 
-function respond(status: number, body: unknown) {
-  return vi.fn(
+const respond = (status: number, body: unknown) =>
+  vi.fn(
     async (_url: string | URL | Request, _init?: RequestInit) =>
       new Response(typeof body === "string" ? body : JSON.stringify(body), { status }),
   );
-}
 
 describe("createSandboxClient().lock", () => {
   it("posts the request with the bearer token and returns the decoded lockfile", async () => {
     const fetch = respond(200, { ok: true, lockfile: { path: "package-lock.json", contentBase64: b64("LOCK") } });
     const client = createSandboxClient({ baseUrl: "http://deps-sandbox:3003/", token: "sandbox-token", fetch });
-    await expect(client.lock(REQUEST)).resolves.toEqual({ path: "package-lock.json", text: "LOCK" });
-    const [url, init] = fetch.mock.calls[0]!;
+    await expect(client.lock(REQUEST)).resolves.toStrictEqual({ path: "package-lock.json", text: "LOCK" });
+    const firstCall = fetch.mock.calls.at(0);
+    if (firstCall === undefined) {
+      throw new Error("Expected fetch call");
+    }
+    const [url, init] = firstCall;
     expect(url).toBe("http://deps-sandbox:3003/v1/lock");
     expect(init).toMatchObject({
       method: "POST",
       headers: { Authorization: "Bearer sandbox-token", "Content-Type": "application/json" },
     });
-    expect(JSON.parse(init!.body as string)).toMatchObject({
+    expect(JSON.parse(init?.body as string)).toMatchObject({
       packageManager: "NPM",
       lockfileOnly: false,
       expectLockfile: "package-lock.json",
@@ -61,7 +65,7 @@ describe("createSandboxClient().lock", () => {
       token: "t",
       fetch: respond(422, { ok: false, code: "COMMAND_FAILED", stderrTail: "npm ERR! E404" }),
     });
-    const error = await client.lock(REQUEST).catch((e: unknown) => e);
+    const error = await client.lock(REQUEST).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(SandboxLockError);
     expect(error).toMatchObject({ code: "COMMAND_FAILED", stderrTail: "npm ERR! E404" });
     expect((error as Error).message).not.toContain("E404");
@@ -90,7 +94,7 @@ describe("createSandboxClient().lock", () => {
       throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
     });
     const client = createSandboxClient({ baseUrl: "http://s", token: "very-secret", fetch, timeoutMs: 10 });
-    const error = await client.lock(REQUEST).catch((e: unknown) => e);
+    const error = await client.lock(REQUEST).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(SandboxUnavailableError);
     expect((error as Error).message).not.toContain("very-secret");
 
@@ -107,7 +111,7 @@ describe("createSandboxClient().lock", () => {
     await expect(abortClient.lock(REQUEST, controller.signal)).rejects.toBe(abortErr);
   });
 
-  it("rejects oversized requests (> MAX_SANDBOX_BODY_BYTES), oversized responses, and 503 non-JSON responses", async () => {
+  it("rejects oversized requests (> MAX_SANDBOX_BODY_BYTES) and oversized decoded responses", async () => {
     const fetch = respond(200, {});
     const client = createSandboxClient({ baseUrl: "http://s", token: "t", fetch });
     const hugeFiles = Array.from({ length: 12 }, (_, i) => ({
@@ -132,8 +136,9 @@ describe("createSandboxClient().lock", () => {
       name: "SandboxLockError",
       code: "INVALID_LOCKFILE",
     });
+  });
 
-    // 503 with non-JSON or non-contract JSON maps to SandboxBusyError
+  it("maps 503 non-JSON and non-contract JSON responses to SandboxBusyError", async () => {
     const busyHtml = createSandboxClient({
       baseUrl: "http://s",
       token: "t",
@@ -156,7 +161,7 @@ describe("createSandboxClient().health", () => {
       token: "",
       fetch: respond(200, { status: "ok", tools: { npm: "11.0.0" } }),
     });
-    await expect(ok.health()).resolves.toEqual({ status: "ok", tools: { npm: "11.0.0" } });
+    await expect(ok.health()).resolves.toStrictEqual({ status: "ok", tools: { npm: "11.0.0" } });
     const down = createSandboxClient({
       baseUrl: "http://s",
       token: "",
@@ -176,7 +181,7 @@ describe("createSandboxClient().health", () => {
   });
 });
 
-describe("validateLockfile", () => {
+describe(validateLockfile, () => {
   const lock = (version: string, lockfileVersion = 3) =>
     JSON.stringify({
       lockfileVersion,
@@ -197,7 +202,9 @@ describe("validateLockfile", () => {
   };
 
   it("accepts a lockfile at the expected path, same format, targets resolved", () => {
-    expect(() => validateLockfile({ path: "package-lock.json", text: lock("1.3.0") }, expectation)).not.toThrow();
+    expect(() => {
+      validateLockfile({ path: "package-lock.json", text: lock("1.3.0") }, expectation);
+    }).not.toThrow();
   });
 
   it.each([
@@ -206,7 +213,9 @@ describe("validateLockfile", () => {
     ["an unresolved target", { path: "package-lock.json", text: lock("1.2.0") }, "resolves to 1.2.0"],
     ["an unparsable file", { path: "package-lock.json", text: "{not json" }, "could not be parsed"],
   ])("rejects %s", (_label, result, message) => {
-    expect(() => validateLockfile(result, expectation)).toThrow(message);
+    expect(() => {
+      validateLockfile(result, expectation);
+    }).toThrow(message);
   });
 
   it("accepts a regenerated multi-document pnpm-lock.yaml", () => {
@@ -230,7 +239,7 @@ describe("validateLockfile", () => {
       "        version: 4.6.7",
       "",
     ].join("\n");
-    expect(() =>
+    expect(() => {
       validateLockfile(
         { path: "pnpm-lock.yaml", text: multiDocPnpm },
         {
@@ -246,7 +255,7 @@ describe("validateLockfile", () => {
             },
           ],
         },
-      ),
-    ).not.toThrow();
+      );
+    }).not.toThrow();
   });
 });

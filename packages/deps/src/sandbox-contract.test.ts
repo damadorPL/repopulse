@@ -12,9 +12,9 @@ const VALID_REQUEST = {
   expectLockfile: "package-lock.json",
 };
 
-describe("lockRequestSchema", () => {
+describe("lockRequestSchema validation", () => {
   it("accepts a valid request and defaults lockfileOnly to false", () => {
-    expect(lockRequestSchema.parse(VALID_REQUEST)).toEqual({
+    expect(lockRequestSchema.parse(VALID_REQUEST)).toStrictEqual({
       ...VALID_REQUEST,
       lockfileOnly: false,
     });
@@ -47,71 +47,70 @@ describe("lockRequestSchema", () => {
       expect(
         sandboxFileSchema.safeParse({ path: bad, contentBase64: "" }).success,
         `file.path=${JSON.stringify(bad)}`,
-      ).toBe(false);
+      ).toBeFalsy();
       expect(
         lockRequestSchema.safeParse({ ...VALID_REQUEST, expectLockfile: bad }).success,
         `expectLockfile=${JSON.stringify(bad)}`,
-      ).toBe(false);
+      ).toBeFalsy();
     }
 
     for (const badWorkdir of badPaths.filter((p) => p !== "")) {
       expect(
         lockRequestSchema.safeParse({ ...VALID_REQUEST, workdir: badWorkdir }).success,
         `workdir=${JSON.stringify(badWorkdir)}`,
-      ).toBe(false);
+      ).toBeFalsy();
     }
   });
 
   it("enforces array and string length bounds on files and upgrade", () => {
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [] }).success).toBe(false);
     const tooManyFiles = Array.from({ length: MAX_SANDBOX_FILES + 1 }, (_, i) => ({
       path: `p${i}/package.json`,
       contentBase64: "",
     }));
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, files: tooManyFiles }).success).toBe(false);
-
     const tooManyUpgrades = Array.from({ length: 1001 }, (_, i) => ({ name: `pkg-${i}`, version: "1.0.0" }));
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: tooManyUpgrades }).success).toBe(false);
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "", version: "1.0.0" }] }).success).toBe(
-      false,
-    );
-    expect(
+    expect([
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [] }).success,
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, files: tooManyFiles }).success,
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: tooManyUpgrades }).success,
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "", version: "1.0.0" }] }).success,
       lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a".repeat(215), version: "1.0.0" }] }).success,
-    ).toBe(false);
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "" }] }).success).toBe(
-      false,
-    );
-    expect(
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "" }] }).success,
       lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "1".repeat(129) }] }).success,
-    ).toBe(false);
+    ]).toStrictEqual([false, false, false, false, false, false, false]);
   });
 
   it("rejects unknown keys via .strict()", () => {
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, token: "secret" }).success).toBe(false);
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [{ ...VALID_FILE, extra: 1 }] }).success).toBe(false);
+    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, token: "secret" }).success).toBeFalsy();
+    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [{ ...VALID_FILE, extra: 1 }] }).success).toBeFalsy();
     expect(
       lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "1.0.0", extra: true }] })
         .success,
-    ).toBe(false);
+    ).toBeFalsy();
   });
 });
 
 describe("lockResponseSchema and sandboxHealthSchema", () => {
   it("validates ok:true and ok:false responses and rejects unknown keys or invalid paths", () => {
-    expect(lockResponseSchema.parse({ ok: true, lockfile: VALID_FILE })).toEqual({ ok: true, lockfile: VALID_FILE });
-    expect(lockResponseSchema.parse({ ok: false, code: "BUSY" })).toEqual({ ok: false, code: "BUSY", stderrTail: "" });
-
-    expect(
-      lockResponseSchema.safeParse({ ok: true, lockfile: { path: "../etc/passwd", contentBase64: "" } }).success,
-    ).toBe(false);
-    expect(lockResponseSchema.safeParse({ ok: true, lockfile: VALID_FILE, extra: 1 }).success).toBe(false);
-    expect(lockResponseSchema.safeParse({ ok: false, code: "BUSY", extra: 1 }).success).toBe(false);
-    expect(lockResponseSchema.safeParse({ ok: false, code: "BUSY", stderrTail: "x".repeat(4097) }).success).toBe(false);
-    expect(lockResponseSchema.safeParse({ ok: false, code: "UNKNOWN_CODE" }).success).toBe(false);
-
-    expect(sandboxHealthSchema.parse({ status: "ok", tools: { npm: "11.0.0" } })).toEqual({
+    expect(lockResponseSchema.parse({ ok: true, lockfile: VALID_FILE })).toStrictEqual({
+      ok: true,
+      lockfile: VALID_FILE,
+    });
+    expect(lockResponseSchema.parse({ ok: false, code: "BUSY" })).toStrictEqual({
+      ok: false,
+      code: "BUSY",
+      stderrTail: "",
+    });
+    expect(sandboxHealthSchema.parse({ status: "ok", tools: { npm: "11.0.0" } })).toStrictEqual({
       status: "ok",
       tools: { npm: "11.0.0" },
     });
+
+    expect([
+      lockResponseSchema.safeParse({ ok: true, lockfile: { path: "../etc/passwd", contentBase64: "" } }).success,
+      lockResponseSchema.safeParse({ ok: true, lockfile: VALID_FILE, extra: 1 }).success,
+      lockResponseSchema.safeParse({ ok: false, code: "BUSY", extra: 1 }).success,
+      lockResponseSchema.safeParse({ ok: false, code: "BUSY", stderrTail: "x".repeat(4097) }).success,
+      lockResponseSchema.safeParse({ ok: false, code: "UNKNOWN_CODE" }).success,
+    ]).toStrictEqual([false, false, false, false, false]);
   });
 });

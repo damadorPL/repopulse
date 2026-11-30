@@ -8,9 +8,8 @@ export const DO_NOT_RETRY_STATUSES = [400, 401, 403, 404, 422];
 const ResilientOctokit = Octokit.plugin(retry);
 
 /** Instantiates the retry-enabled Octokit client while keeping the return type as standard {@link Octokit}. */
-export function instantiateOctokit(options: ConstructorParameters<typeof Octokit>[0]): Octokit {
-  return new ResilientOctokit(options);
-}
+export const instantiateOctokit = (options: ConstructorParameters<typeof Octokit>[0]): Octokit =>
+  new ResilientOctokit(options);
 
 export interface CreateOctokitOptions {
   /** GitHub OAuth / personal access token. Unauthenticated requests get 60 req/h. */
@@ -27,28 +26,34 @@ export interface CreateOctokitOptions {
   retryAfterBaseValue?: number | undefined;
 }
 
-const noop = () => {};
+const noop = (): void => undefined;
 
 /** Wraps `baseFetch` with a client-level `signal` and/or per-attempt `timeoutMs` via `AbortSignal.any`. */
-export function wrapFetchWithSignal(
+export const wrapFetchWithSignal = (
   baseFetch: typeof globalThis.fetch,
   options: { timeoutMs?: number; signal?: AbortSignal },
-): typeof globalThis.fetch {
+): typeof globalThis.fetch => {
   if (options.timeoutMs !== undefined && (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)) {
     throw new RangeError("timeoutMs must be a positive finite number.");
   }
   if (options.timeoutMs === undefined && options.signal === undefined) {
     return baseFetch;
   }
-  return (input, init) => {
+  return async (input, init) => {
     const signals: AbortSignal[] = [];
-    if (options.signal) signals.push(options.signal);
-    if (init?.signal) signals.push(init.signal);
-    if (options.timeoutMs !== undefined) signals.push(AbortSignal.timeout(options.timeoutMs));
+    if (options.signal) {
+      signals.push(options.signal);
+    }
+    if (init?.signal) {
+      signals.push(init.signal);
+    }
+    if (options.timeoutMs !== undefined) {
+      signals.push(AbortSignal.timeout(options.timeoutMs));
+    }
     const signal = signals.length === 1 ? signals[0] : AbortSignal.any(signals);
-    return baseFetch(input, { ...init, ...(signal !== undefined ? { signal } : {}) });
+    return await baseFetch(input, { ...init, ...(signal === undefined ? {} : { signal }) });
   };
-}
+};
 
 /**
  * Creates an Octokit REST client with the RepoPulse user agent and `@octokit/plugin-retry`.
@@ -57,14 +62,14 @@ export function wrapFetchWithSignal(
  * would print a line for every `304 Not Modified` poll. Errors are always re-thrown
  * to the caller, so error/info/debug logging is silenced here and callers log what matters.
  */
-export function createOctokit(options: CreateOctokitOptions = {}): Octokit {
+export const createOctokit = (options: CreateOctokitOptions = {}): Octokit => {
   const retries = options.retries ?? (options.fetch ? 0 : DEFAULT_GITHUB_RETRIES);
   const needsWrappedFetch =
     options.fetch !== undefined || options.timeoutMs !== undefined || options.signal !== undefined;
   const fetchFn = needsWrappedFetch
     ? wrapFetchWithSignal(options.fetch ?? globalThis.fetch, {
-        ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
+        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
       })
     : undefined;
   return instantiateOctokit({
@@ -78,11 +83,11 @@ export function createOctokit(options: CreateOctokitOptions = {}): Octokit {
       enabled: retries > 0,
       retries,
       doNotRetry: DO_NOT_RETRY_STATUSES,
-      ...(options.retryAfterBaseValue !== undefined ? { retryAfterBaseValue: options.retryAfterBaseValue } : {}),
+      ...(options.retryAfterBaseValue === undefined ? {} : { retryAfterBaseValue: options.retryAfterBaseValue }),
     },
     ...(fetchFn ? { request: { fetch: fetchFn } } : {}),
   });
-}
+};
 
 type HeaderValue = string | number | string[] | undefined | null;
 export type ResponseHeaders = Record<string, HeaderValue>;
@@ -93,7 +98,7 @@ export interface RateLimitInfo {
   resetAt: Date | null;
 }
 
-function headerNumber(headers: ResponseHeaders | undefined, name: string): number | null {
+const headerNumber = (headers: ResponseHeaders | undefined, name: string): number | null => {
   const raw = headers?.[name];
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (value === undefined || value === null || value === "") {
@@ -101,17 +106,17 @@ function headerNumber(headers: ResponseHeaders | undefined, name: string): numbe
   }
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
-}
+};
 
 /** Reads GitHub's `x-ratelimit-*` headers from a response (or error response). */
-export function getRateLimitInfo(headers: ResponseHeaders | undefined): RateLimitInfo {
+export const getRateLimitInfo = (headers: ResponseHeaders | undefined): RateLimitInfo => {
   const reset = headerNumber(headers, "x-ratelimit-reset");
   return {
     limit: headerNumber(headers, "x-ratelimit-limit"),
     remaining: headerNumber(headers, "x-ratelimit-remaining"),
     resetAt: reset === null ? null : new Date(reset * 1000),
   };
-}
+};
 
 /** Shape of Octokit's `RequestError`, duck-typed so we don't depend on a specific instance. */
 export interface GitHubHttpError {
@@ -119,6 +124,5 @@ export interface GitHubHttpError {
   response?: { headers?: ResponseHeaders };
 }
 
-export function isGitHubHttpError(error: unknown): error is GitHubHttpError {
-  return typeof error === "object" && error !== null && "status" in error && typeof error.status === "number";
-}
+export const isGitHubHttpError = (error: unknown): error is GitHubHttpError =>
+  typeof error === "object" && error !== null && "status" in error && typeof error.status === "number";

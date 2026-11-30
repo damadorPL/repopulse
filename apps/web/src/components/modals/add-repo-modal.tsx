@@ -2,7 +2,8 @@
 
 import { CheckIcon, LoaderCircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type ReactNode, type SubmitEvent } from "react";
+import { useRef, useState, useTransition } from "react";
+import type { ReactNode, RefObject, SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { TagDot } from "@/components/feed/tag-pill";
@@ -22,13 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { feedHref } from "@/lib/feed-filters";
 import { isExpandedCombobox } from "@/lib/repo-paths";
-import {
-  NOTHING_TRACKED_MESSAGE,
-  PATHS_OPTION,
-  TRACK_MODE_OPTIONS,
-  tracksSomething,
-  type TrackModeValue,
-} from "@/lib/track-modes";
+import { NOTHING_TRACKED_MESSAGE, PATHS_OPTION, TRACK_MODE_OPTIONS, tracksSomething } from "@/lib/track-modes";
+import type { TrackModeValue } from "@/lib/track-modes";
 import { cn } from "@/lib/utils";
 import { validateWatchedPaths } from "@/lib/watched-paths";
 import { addRepositoryAction } from "@/server/actions/repositories";
@@ -37,26 +33,28 @@ import type { TagPill } from "@/server/queries/feed";
 type TrackingChoice = Exclude<TrackModeValue, "NONE"> | "PATHS";
 
 /** The tracking choices of the dialog: one release mode at most, plus "Files / folders". */
-const TRACKING_CHOICES: ReadonlyArray<{ key: TrackingChoice; label: string; hint: string }> = [
+const TRACKING_CHOICES: readonly { key: TrackingChoice; label: string; hint: string }[] = [
   ...TRACK_MODE_OPTIONS.flatMap((option) =>
     option.value === "NONE" ? [] : [{ key: option.value, label: option.label, hint: option.hint }],
   ),
   { key: "PATHS", label: PATHS_OPTION.label, hint: PATHS_OPTION.hint },
 ];
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-function describeAddedRepository(
+const describeAddedRepository = (
   data: { releasesCount: number; commitsCount: number; importingPaths: boolean },
   tracksReleases: boolean,
   trackMode: TrackModeValue,
   tracksPaths: boolean,
-): string {
+): string => {
   const parts: string[] = [];
-  if (tracksReleases) parts.push(`${plural(data.releasesCount, "release")} imported.`);
-  if (trackMode === "TAGS_AND_COMMITS") parts.push("Git tags without a release are imported in the background.");
+  if (tracksReleases) {
+    parts.push(`${plural(data.releasesCount, "release")} imported.`);
+  }
+  if (trackMode === "TAGS_AND_COMMITS") {
+    parts.push("Git tags without a release are imported in the background.");
+  }
   if (tracksPaths) {
     parts.push(
       data.importingPaths
@@ -65,9 +63,9 @@ function describeAddedRepository(
     );
   }
   return parts.join(" ");
-}
+};
 
-function TrackingChoicesFieldset({
+const TrackingChoicesFieldset = ({
   trackMode,
   tracksPaths,
   tracksAnything,
@@ -77,55 +75,56 @@ function TrackingChoicesFieldset({
   tracksPaths: boolean;
   tracksAnything: boolean;
   onChoose: (key: TrackingChoice, checked: boolean) => void;
-}) {
-  return (
-    <fieldset className="grid gap-2" aria-describedby="add-repo-tracking-help">
-      <legend className="mb-2 text-sm font-medium">What to track</legend>
-      <div className="grid gap-2 sm:grid-cols-3">
-        {TRACKING_CHOICES.map((choice) => {
-          const selected = choice.key === "PATHS" ? tracksPaths : trackMode === choice.key;
-          return (
-            <label
-              key={choice.key}
+}) => (
+  <fieldset className="grid gap-2" aria-describedby="add-repo-tracking-help">
+    <legend className="mb-2 text-sm font-medium">What to track</legend>
+    <div className="grid gap-2 sm:grid-cols-3">
+      {TRACKING_CHOICES.map((choice) => {
+        const selected = choice.key === "PATHS" ? tracksPaths : trackMode === choice.key;
+
+        return (
+          <label
+            key={choice.key}
+            className={cn(
+              "relative grid cursor-pointer gap-0.5 rounded-md border p-2.5 pr-8 text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
+              selected ? "border-foreground/40 bg-secondary" : "hover:bg-accent",
+            )}
+          >
+            <input
+              type="checkbox"
+              name="add-repo-tracking"
+              value={choice.key}
+              checked={selected}
+              onChange={(event) => {
+                onChoose(choice.key, event.target.checked);
+              }}
+              className="sr-only"
+            />
+            <span
+              aria-hidden
               className={cn(
-                "relative grid cursor-pointer gap-0.5 rounded-md border p-2.5 pr-8 text-sm transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
-                selected ? "border-foreground/40 bg-secondary" : "hover:bg-accent",
+                "absolute top-2.5 right-2.5 flex size-4 items-center justify-center rounded-[4px] border",
+                selected ? "border-primary bg-primary text-primary-foreground" : "border-input",
               )}
             >
-              <input
-                type="checkbox"
-                name="add-repo-tracking"
-                value={choice.key}
-                checked={selected}
-                onChange={(event) => onChoose(choice.key, event.target.checked)}
-                className="sr-only"
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  "absolute top-2.5 right-2.5 flex size-4 items-center justify-center rounded-[4px] border",
-                  selected ? "border-primary bg-primary text-primary-foreground" : "border-input",
-                )}
-              >
-                {selected ? <CheckIcon className="size-3" /> : null}
-              </span>
-              <span className="font-medium">{choice.label}</span>
-              <span className="text-xs text-muted-foreground">{choice.hint}</span>
-            </label>
-          );
-        })}
-      </div>
-      <p
-        id="add-repo-tracking-help"
-        className={cn("text-xs", tracksAnything ? "text-muted-foreground" : "text-destructive")}
-      >
-        {tracksAnything ? "Pick releases or releases + tags, files / folders, or both." : NOTHING_TRACKED_MESSAGE}
-      </p>
-    </fieldset>
-  );
-}
+              {selected ? <CheckIcon className="size-3" /> : null}
+            </span>
+            <span className="font-medium">{choice.label}</span>
+            <span className="text-xs text-muted-foreground">{choice.hint}</span>
+          </label>
+        );
+      })}
+    </div>
+    <p
+      id="add-repo-tracking-help"
+      className={cn("text-xs", tracksAnything ? "text-muted-foreground" : "text-destructive")}
+    >
+      {tracksAnything ? "Pick releases or releases + tags, files / folders, or both." : NOTHING_TRACKED_MESSAGE}
+    </p>
+  </fieldset>
+);
 
-function TagSelectorFieldset({
+const TagSelectorFieldset = ({
   tags,
   tagIds,
   onToggle,
@@ -133,8 +132,10 @@ function TagSelectorFieldset({
   tags: TagPill[];
   tagIds: string[];
   onToggle: (id: string) => void;
-}) {
-  if (tags.length === 0) return null;
+}) => {
+  if (tags.length === 0) {
+    return null;
+  }
   const selectedTagIds = new Set(tagIds);
 
   return (
@@ -143,12 +144,15 @@ function TagSelectorFieldset({
       <div className="flex flex-wrap gap-1.5">
         {tags.map((tag) => {
           const selected = selectedTagIds.has(tag.id);
+
           return (
             <button
               key={tag.id}
               type="button"
               aria-pressed={selected}
-              onClick={() => onToggle(tag.id)}
+              onClick={() => {
+                onToggle(tag.id);
+              }}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
                 selected ? "border-foreground/40 bg-secondary font-medium" : "text-muted-foreground hover:bg-accent",
@@ -162,10 +166,117 @@ function TagSelectorFieldset({
       </div>
     </fieldset>
   );
-}
+};
+
+const isAddRepoSubmitDisabled = ({
+  pending,
+  repo,
+  tracksAnything,
+  tracksPaths,
+  pathsCount,
+  pathsDraft,
+}: {
+  pending: boolean;
+  repo: string;
+  tracksAnything: boolean;
+  tracksPaths: boolean;
+  pathsCount: number;
+  pathsDraft: string;
+}): boolean => pending || !repo.trim() || !tracksAnything || (tracksPaths && pathsCount === 0 && !pathsDraft.trim());
+
+const RepoSlugField = ({
+  inputRef,
+  repo,
+  error,
+  onRepoChange,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  repo: string;
+  error: string | null;
+  onRepoChange: (repo: string) => void;
+}) => {
+  const hasError = error !== null && error !== "";
+
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="add-repo-input">Repository</Label>
+      <Input
+        ref={inputRef}
+        id="add-repo-input"
+        value={repo}
+        onChange={(e) => {
+          onRepoChange(e.target.value);
+        }}
+        placeholder="vercel/next.js or https://github.com/vercel/next.js"
+        autoComplete="off"
+        spellCheck={false}
+        required
+        aria-invalid={hasError ? true : undefined}
+        aria-describedby={hasError ? "add-repo-error" : undefined}
+      />
+      {hasError ? (
+        <p id="add-repo-error" role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+const AddRepoWatchedPathsSection = ({
+  repo,
+  paths,
+  pathsDraft,
+  pathsError,
+  onPathsChange,
+  onDraftChange,
+}: {
+  repo: string;
+  paths: string[];
+  pathsDraft: string;
+  pathsError: string | null;
+  onPathsChange: (next: string[]) => void;
+  onDraftChange: (next: string) => void;
+}) => (
+  <div className="grid gap-2">
+    <Label htmlFor="add-repo-paths">Files or folders</Label>
+    <WatchedPathsPicker
+      id="add-repo-paths"
+      repo={repo.trim() || null}
+      debounceMs={600}
+      paths={paths}
+      onPathsChange={onPathsChange}
+      draft={pathsDraft}
+      onDraftChange={onDraftChange}
+      error={pathsError}
+      describedBy="add-repo-paths-help"
+    />
+    <p id="add-repo-paths-help" className="text-xs text-muted-foreground">
+      Type to search the default branch, or browse its folders. A folder matches every file inside it. Each commit that
+      changes a watched path shows up with its changed files.
+    </p>
+  </div>
+);
+
+const AddRepoFooter = ({
+  disabled,
+  pending,
+  pendingLabel,
+}: {
+  disabled: boolean;
+  pending: boolean;
+  pendingLabel: string;
+}) => (
+  <DialogFooter>
+    <Button type="submit" disabled={disabled}>
+      {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
+      {pending ? pendingLabel : "Add repository"}
+    </Button>
+  </DialogFooter>
+);
 
 /** "Add repository" dialog; `children` is the trigger element. `defaultRepo` prefills the repository field. */
-export function AddRepoModal({
+export const AddRepoModal = ({
   tags,
   children,
   defaultRepo = "",
@@ -173,7 +284,7 @@ export function AddRepoModal({
   tags: TagPill[];
   children: ReactNode;
   defaultRepo?: string;
-}) {
+}) => {
   const router = useRouter();
   const repoInputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -190,7 +301,7 @@ export function AddRepoModal({
   const tracksReleases = trackMode !== "NONE";
   const tracksAnything = tracksSomething(trackMode, tracksPaths);
 
-  function reset() {
+  const reset = () => {
     setRepo(defaultRepo);
     setIncludePrereleases(false);
     setTrackMode("RELEASES");
@@ -200,24 +311,29 @@ export function AddRepoModal({
     setTagIds([]);
     setError(null);
     setPathsError(null);
-  }
+  };
 
   /** "Releases only" and "Releases + tags" exclude each other; "Files / folders" combines with either. */
-  function choose(key: TrackingChoice, checked: boolean) {
-    if (key === "PATHS") setTracksPaths(checked);
-    else setTrackMode(checked ? key : "NONE");
+  const choose = (key: TrackingChoice, checked: boolean) => {
+    if (key === "PATHS") {
+      setTracksPaths(checked);
+    } else {
+      setTrackMode(checked ? key : "NONE");
+    }
     setPathsError(null);
-  }
+  };
 
-  function toggleTag(id: string) {
+  const toggleTag = (id: string) => {
     setTagIds((current) => (current.includes(id) ? current.filter((t) => t !== id) : [...current, id]));
-  }
+  };
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     setPathsError(null);
-    if (!tracksAnything) return;
+    if (!tracksAnything) {
+      return;
+    }
     let watchedPaths: string[] = [];
     if (tracksPaths) {
       // Include text typed but not yet added as a chip.
@@ -239,7 +355,9 @@ export function AddRepoModal({
         tagIds,
       });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         setError(result.error.message);
         toast.error(result.error.message);
         return;
@@ -247,20 +365,38 @@ export function AddRepoModal({
       const { fullName, repositoryId } = result.data;
       toast.success(`Now tracking ${fullName}`, {
         description: describeAddedRepository(result.data, tracksReleases, trackMode, tracksPaths),
-        action: { label: "View", onClick: () => router.push(feedHref({ repositoryId })) },
+        action: {
+          label: "View",
+          onClick: () => {
+            router.push(feedHref({ repositoryId }));
+          },
+        },
       });
       setOpen(false);
       reset();
     });
-  }
+  };
+
+  const submitDisabled = isAddRepoSubmitDisabled({
+    pending,
+    repo,
+    tracksAnything,
+    tracksPaths,
+    pathsCount: paths.length,
+    pathsDraft,
+  });
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (pending) return;
+        if (pending) {
+          return;
+        }
         setOpen(next);
-        if (!next) reset();
+        if (!next) {
+          reset();
+        }
       }}
     >
       <DialogTrigger asChild>{children}</DialogTrigger>
@@ -270,7 +406,9 @@ export function AddRepoModal({
           repoInputRef.current?.focus();
         }}
         onEscapeKeyDown={(event) => {
-          if (isExpandedCombobox(event.target)) event.preventDefault();
+          if (isExpandedCombobox(event.target)) {
+            event.preventDefault();
+          }
         }}
       >
         <form onSubmit={submit} className="grid gap-5">
@@ -281,26 +419,7 @@ export function AddRepoModal({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-2">
-            <Label htmlFor="add-repo-input">Repository</Label>
-            <Input
-              ref={repoInputRef}
-              id="add-repo-input"
-              value={repo}
-              onChange={(e) => setRepo(e.target.value)}
-              placeholder="vercel/next.js or https://github.com/vercel/next.js"
-              autoComplete="off"
-              spellCheck={false}
-              required
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? "add-repo-error" : undefined}
-            />
-            {error ? (
-              <p id="add-repo-error" role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-          </div>
+          <RepoSlugField inputRef={repoInputRef} repo={repo} error={error} onRepoChange={setRepo} />
 
           <TrackingChoicesFieldset
             trackMode={trackMode}
@@ -310,54 +429,43 @@ export function AddRepoModal({
           />
 
           {tracksPaths ? (
-            <div className="grid gap-2">
-              <Label htmlFor="add-repo-paths">Files or folders</Label>
-              <WatchedPathsPicker
-                id="add-repo-paths"
-                repo={repo.trim() || null}
-                debounceMs={600}
-                paths={paths}
-                onPathsChange={(next) => {
-                  setPaths(next);
-                  setPathsError(null);
-                }}
-                draft={pathsDraft}
-                onDraftChange={(next) => {
-                  setPathsDraft(next);
-                  setPathsError(null);
-                }}
-                error={pathsError}
-                describedBy="add-repo-paths-help"
-              />
-              <p id="add-repo-paths-help" className="text-xs text-muted-foreground">
-                Type to search the default branch, or browse its folders. A folder matches every file inside it. Each
-                commit that changes a watched path shows up with its changed files.
-              </p>
-            </div>
+            <AddRepoWatchedPathsSection
+              repo={repo}
+              paths={paths}
+              pathsDraft={pathsDraft}
+              pathsError={pathsError}
+              onPathsChange={(next) => {
+                setPaths(next);
+                setPathsError(null);
+              }}
+              onDraftChange={(next) => {
+                setPathsDraft(next);
+                setPathsError(null);
+              }}
+            />
           ) : null}
 
           {tracksReleases ? (
             <Label className="font-normal">
-              <Checkbox checked={includePrereleases} onCheckedChange={(v) => setIncludePrereleases(v === true)} />
+              <Checkbox
+                checked={includePrereleases}
+                onCheckedChange={(v) => {
+                  setIncludePrereleases(v === true);
+                }}
+              />
               Include pre-releases (alpha, beta, rc)
             </Label>
           ) : null}
 
           <TagSelectorFieldset tags={tags} tagIds={tagIds} onToggle={toggleTag} />
 
-          <DialogFooter>
-            <Button
-              type="submit"
-              disabled={
-                pending || !repo.trim() || !tracksAnything || (tracksPaths && paths.length === 0 && !pathsDraft.trim())
-              }
-            >
-              {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
-              {pending ? (tracksReleases ? "Fetching releases…" : "Adding…") : "Add repository"}
-            </Button>
-          </DialogFooter>
+          <AddRepoFooter
+            disabled={submitDisabled}
+            pending={pending}
+            pendingLabel={tracksReleases ? "Fetching releases…" : "Adding…"}
+          />
         </form>
       </DialogContent>
     </Dialog>
   );
-}
+};

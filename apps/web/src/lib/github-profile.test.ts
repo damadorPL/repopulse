@@ -2,17 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { mapGitHubProfileToUser } from "./github-profile";
 
-describe("mapGitHubProfileToUser", () => {
+describe(mapGitHubProfileToUser, () => {
   it("coerces numeric GitHub profile IDs to strings", () => {
     expect(
       mapGitHubProfileToUser({
-        id: 16166558,
+        id: 16_166_558,
         login: "damadorPL",
         name: "Krzysztof Radzikowski",
         email: "krzysztof@example.com",
         avatar_url: "https://avatars.githubusercontent.com/u/16166558?v=4",
       }),
-    ).toEqual({
+    ).toStrictEqual({
       githubId: "16166558",
       githubLogin: "damadorPL",
       name: "Krzysztof Radzikowski",
@@ -30,7 +30,7 @@ describe("mapGitHubProfileToUser", () => {
         email: null,
         avatar_url: "",
       }),
-    ).toEqual({
+    ).toStrictEqual({
       githubId: "42",
       githubLogin: null,
       name: "",
@@ -42,13 +42,13 @@ describe("mapGitHubProfileToUser", () => {
   it("uses numeric ID and login for fallback noreply email when email is missing", () => {
     expect(
       mapGitHubProfileToUser({
-        id: 12345,
+        id: 12_345,
         login: "octocat",
         name: null,
         email: undefined,
         avatar_url: null,
       }),
-    ).toEqual({
+    ).toStrictEqual({
       githubId: "12345",
       githubLogin: "octocat",
       name: "octocat",

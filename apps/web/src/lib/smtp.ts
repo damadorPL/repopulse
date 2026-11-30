@@ -14,9 +14,8 @@ export const SMTP_SECURITY_HINTS: Record<SmtpSecurity, string> = {
   starttls: "Upgrades to TLS when the server offers it. Usually port 587 or 25.",
 };
 
-const HOSTNAME_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
-const IPV6_RE = /^\[?[0-9a-f:.]+\]?$/i;
+const HOSTNAME_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/iu;
+const IPV6_RE = /^\[?[0-9a-f:.]+\]?$/iu;
 
-export function isValidSmtpHost(value: string): boolean {
-  return HOSTNAME_RE.test(value) || (value.includes(":") && IPV6_RE.test(value));
-}
+export const isValidSmtpHost = (value: string): boolean =>
+  HOSTNAME_RE.test(value) || (value.includes(":") && IPV6_RE.test(value));

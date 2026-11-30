@@ -18,8 +18,8 @@ try {
     },
     strict: true,
   }));
-} catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 
@@ -36,41 +36,49 @@ if (values.out === "") {
 const outPath = values.out ?? null;
 const writeGithubOutput = values["github-output"];
 
-const webPkg = JSON.parse(readFileSync(path.join(root, "apps", "web", "package.json"), "utf8"));
+const webPkg = JSON.parse(readFileSync(path.join(root, "apps", "web", "package.json"), "utf-8"));
 const version = typeof webPkg.version === "string" ? webPkg.version.trim() : "";
-if (!/^\d+(?:\.\d+){2,3}(?:-[A-Za-z0-9.]+)?$/.test(version)) {
+if (!/^\d+(?:\.\d+){2,3}(?:-[A-Za-z0-9.]+)?$/u.test(version)) {
   console.error(`Invalid version in apps/web/package.json: "${version}"`);
   process.exit(1);
 }
 
 const tag = `v${version}`;
-const changelog = readFileSync(path.join(root, "CHANGELOG.md"), "utf8").replace(/\r\n?/g, "\n");
+const changelog = readFileSync(path.join(root, "CHANGELOG.md"), "utf-8").replaceAll(/\r\n?/gu, "\n");
 const lines = changelog.split("\n");
 
-function parseSectionHeading(line) {
-  if (!line.startsWith("## [")) return null;
+const parseSectionHeading = (line) => {
+  if (!line.startsWith("## [")) {
+    return null;
+  }
   const close = line.indexOf("]", 4);
-  if (close === -1) return null;
+  if (close === -1) {
+    return null;
+  }
   const headingVersion = line.slice(4, close).trim();
   const rest = line.slice(close + 1).trim();
   let summary = "";
-  const match = /^[—-]\s*\d{4}-\d{2}-\d{2}\s*[—-]\s*(.+)$/.exec(rest);
-  if (match) summary = match[1].trim();
+  const match = /^[—-]\s*\d{4}-\d{2}-\d{2}\s*[—-]\s*(?<summary>.+)$/u.exec(rest);
+  if (match?.groups?.summary !== undefined) {
+    summary = match.groups.summary.trim();
+  }
   return { version: headingVersion, summary };
-}
+};
 
 let startLine = -1;
 let endLine = lines.length;
 let summary = "";
 let prevVersion = "";
 
-for (let i = 0; i < lines.length; i++) {
+for (let i = 0; i < lines.length; i += 1) {
   const parsed = parseSectionHeading(lines[i]);
-  if (!parsed) continue;
+  if (!parsed) {
+    continue;
+  }
   if (startLine === -1) {
     if (parsed.version === version) {
       startLine = i + 1;
-      summary = parsed.summary;
+      ({ summary } = parsed);
     }
   } else {
     endLine = i;
@@ -100,7 +108,7 @@ if (startLine !== -1) {
 const title = summary ? `${tag} — ${summary}` : tag;
 
 if (outPath) {
-  writeFileSync(outPath, notes ? `${notes}\n` : "", "utf8");
+  writeFileSync(outPath, notes ? `${notes}\n` : "", "utf-8");
 }
 
 if (writeGithubOutput) {
@@ -119,7 +127,7 @@ if (writeGithubOutput) {
     `has_notes=${hasNotes ? "true" : "false"}`,
     "",
   ].join("\n");
-  appendFileSync(outputFile, block, "utf8");
+  appendFileSync(outputFile, block, "utf-8");
 } else {
   console.log(JSON.stringify({ version, tag, title, prevVersion: prevVersion || null, hasNotes, notes }, null, 2));
 }

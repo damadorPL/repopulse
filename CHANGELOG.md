@@ -12,6 +12,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
   - Added shared polling schedule resolution (`resolvePollSchedule`, `repollAfterMsForInterval`, `pollScheduleRepeatOpts`, `pollScheduleKey`) in `@repopulse/queue`.
   - Updated **Admin → Polling & history** (`/admin/history`) with `PollSettingsForm` (quick presets + custom minutes input + reset to `POLL_INTERVAL_CRON` / 30 min default) and `savePollSettingsAction`, updating the BullMQ `repo-scheduler` in Redis right away and syncing automatically on worker ticks without a restart.
 
+### Changed
+
+- **Ultracite linting/formatting migration & codebase cleanup (`oxlint.config.ts`, `oxfmt.config.ts`, `apps/*`, `packages/*`, `scripts/*`)**:
+  - Migrated Oxlint and Oxfmt configurations to Ultracite presets (`ultracite/oxlint/*`, `ultracite/oxfmt`) with pinned toolchain versions, added `pnpm check` / `pnpm fix` scripts, updated workspace `lint` scripts and docs, and removed Stylelint (`lint:css` and `stylelint.config.mjs`).
+  - Resolved all surfaced Ultracite Oxlint and TypeScript strictness diagnostics across `apps/*`, `packages/*`, and `scripts/*` (including `func-style`, `strict-boolean-expressions`, `no-non-null-assertion`, `prefer-named-capture-group`, `require-unicode-regexp`, `max-classes-per-file`, `complexity`, and strict Vitest assertions).
+
 ### Fixed
 
 - **GitHub quota card rate-limit badge (`apps/web/src/components/admin/github-quota-card.tsx`)**: Display the live `quota.limit` returned by GitHub instead of hardcoded `5,000/hr` / `60/hr` labels.

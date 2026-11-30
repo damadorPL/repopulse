@@ -3,8 +3,14 @@ import type { Route } from "next";
 import { toRoute } from "./route";
 
 /** Only allow same-origin relative paths as a post-login destination. */
-export function safeCallbackUrl(value: string | undefined): Route {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+export const safeCallbackUrl = (value: string | undefined): Route => {
+  if (
+    value === undefined ||
+    value.length === 0 ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\")
+  ) {
     return "/";
   }
   try {
@@ -15,4 +21,4 @@ export function safeCallbackUrl(value: string | undefined): Route {
   } catch {
     return "/";
   }
-}
+};

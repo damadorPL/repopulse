@@ -1,16 +1,11 @@
 import { prisma } from "@repopulse/db";
 
-import { ACTIVITY_WINDOW_DAYS, type ActivityItem } from "@/lib/activity-grid";
+import { ACTIVITY_WINDOW_DAYS } from "@/lib/activity-grid";
+import type { ActivityItem } from "@/lib/activity-grid";
 import { getBackfillConfig } from "@/server/backfill-settings";
 
-import {
-  loadTrackedRepositories,
-  visibleReleasesWhere,
-  visibleReleasesWhereForSubscriptions,
-  type SubscriptionVisibility,
-  type TagPill,
-  type TrackedRepository,
-} from "./feed";
+import { loadTrackedRepositories, visibleReleasesWhere, visibleReleasesWhereForSubscriptions } from "./feed";
+import type { SubscriptionVisibility, TagPill, TrackedRepository } from "./feed";
 
 /**
  * Read queries of the repository settings page, `/repositories/[owner]/[name]`. The URL
@@ -27,10 +22,10 @@ export interface RepositorySettings extends TrackedRepository {
 }
 
 /** GitHub owner and repository names: letters, digits, `.`, `-` and `_`. */
-const NAME_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+const NAME_RE = /^[A-Za-z0-9_.-]{1,100}$/u;
 
 /** Decodes a route segment defensively and checks it is a plausible GitHub name. */
-export function parseRepoSegment(segment: string): string | null {
+export const parseRepoSegment = (segment: string): string | null => {
   let value = segment;
   if (value.includes("%")) {
     try {
@@ -40,20 +35,22 @@ export function parseRepoSegment(segment: string): string | null {
     }
   }
   return NAME_RE.test(value) && value !== "." && value !== ".." ? value : null;
-}
+};
 
 /**
  * The user's subscription to `owner/name` with everything the settings page shows, or `null` when
  * the repository is unknown or the user does not subscribe to it.
  */
-export async function getRepositorySettings(
+export const getRepositorySettings = async (
   userId: string,
   owner: string,
   name: string,
-): Promise<RepositorySettings | null> {
+): Promise<RepositorySettings | null> => {
   const ownerName = parseRepoSegment(owner);
   const repoName = parseRepoSegment(name);
-  if (!ownerName || !repoName) return null;
+  if (ownerName === null || repoName === null) {
+    return null;
+  }
 
   const targetFullName = `${ownerName}/${repoName}`;
   const targetFullNameLower = targetFullName.toLowerCase();
@@ -63,7 +60,9 @@ export async function getRepositorySettings(
     select: { id: true, fullName: true },
   });
   const repository = repositoryCandidates.find((r) => r.fullName.toLowerCase() === targetFullNameLower) ?? null;
-  if (!repository) return null;
+  if (!repository) {
+    return null;
+  }
 
   // `loadTrackedRepositories` always adds `userId`: another user's subscription can never match.
   const [tracked, tags, { hardCap }] = await Promise.all([
@@ -71,15 +70,17 @@ export async function getRepositorySettings(
     prisma.tag.findMany({ where: { userId }, select: { id: true, name: true, slug: true, colorHex: true } }),
     getBackfillConfig(),
   ]);
-  const subscription = tracked[0];
-  if (!subscription) return null;
+  const [subscription] = tracked;
+  if (!subscription) {
+    return null;
+  }
 
   return {
     ...subscription,
     allTags: tags.toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })),
     hardCap,
   };
-}
+};
 
 /** Most items the activity grid receives; a busy "Files / folders" subscription can have far more. */
 const ACTIVITY_ITEMS_CAP = 5000;
@@ -100,12 +101,12 @@ export interface RepositoryActivity {
  * the feed and the unread counters agree (commit rows count only with a state row of the user).
  * Timestamps only: the browser buckets them by its local day.
  */
-export async function getRepositoryActivity(
+export const getRepositoryActivity = async (
   userId: string,
   repositoryId: string,
   now: Date = new Date(),
   subscription?: SubscriptionVisibility,
-): Promise<RepositoryActivity> {
+): Promise<RepositoryActivity> => {
   const scopedVisibility = subscription
     ? visibleReleasesWhereForSubscriptions(userId, [subscription])
     : visibleReleasesWhere(userId, { repositoryId });
@@ -135,4 +136,4 @@ export async function getRepositoryActivity(
     total: summary._count._all,
     firstStoredAt: summary._min.publishedAt,
   };
-}
+};

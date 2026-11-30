@@ -2,6 +2,7 @@
 
 import { LoaderCircleIcon, RotateCcwClockIcon, TriangleExclamationPointIcon } from "lucide-react";
 import { useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -12,32 +13,41 @@ import type { RepositoryHistory } from "@/server/queries/feed";
 // UTC, so the server render and the browser agree on the month.
 const monthYear = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-function describe(history: RepositoryHistory, releaseCount: number): string {
+const describe = (history: RepositoryHistory, releaseCount: number): string => {
   switch (history.status) {
-    case "NONE":
+    case "NONE": {
       return "History import pending";
+    }
     case "QUEUED":
-    case "RUNNING":
+    case "RUNNING": {
       return "Importing history…";
-    case "PARTIAL":
+    }
+    case "PARTIAL": {
       return `Partial history: ${plural(releaseCount, "newest release")}`;
-    case "ERROR":
+    }
+    case "ERROR": {
       return "History import failed";
-    case "DONE":
-      if (releaseCount === 0) return "History: no releases yet";
+    }
+    case "DONE": {
+      if (releaseCount === 0) {
+        return "History: no releases yet";
+      }
       return `History: ${plural(releaseCount, "release")}${history.oldestAt ? ` since ${monthYear.format(history.oldestAt)}` : ""}`;
+    }
+    default: {
+      history.status satisfies never;
+      return "";
+    }
   }
-}
+};
 
 /**
  * The repository card's history line: backfill status, plus "Load older releases" while GitHub has
  * more and the hard cap is not reached, or "Retry" after a failed import.
  */
-export function HistoryStatus({
+export const HistoryStatus = ({
   repositoryId,
   history,
   releaseCount,
@@ -47,13 +57,18 @@ export function HistoryStatus({
   history: RepositoryHistory;
   releaseCount: number;
   canLoadOlder: boolean;
-}) {
+}) => {
   const [pending, startTransition] = useTransition();
   const importing = history.status === "QUEUED" || history.status === "RUNNING";
   const failed = history.status === "ERROR";
-  const action = failed ? "Retry" : canLoadOlder ? "Load older releases" : null;
+  let action: string | null = null;
+  if (failed) {
+    action = "Retry";
+  } else if (canLoadOlder) {
+    action = "Load older releases";
+  }
 
-  function request() {
+  const request = () => {
     startTransition(async () => {
       const result = await requestDeepBackfillAction({ repositoryId });
       if (!result.ok) {
@@ -62,47 +77,57 @@ export function HistoryStatus({
       }
       const { data } = result;
       switch (data.status) {
-        case "QUEUED":
+        case "QUEUED": {
           toast.info(`Importing ${data.retry ? "the release history" : "older releases"} of ${data.fullName}…`, {
             description: "They appear in the feed as already read, without notifications.",
           });
           break;
-        case "COOLDOWN":
+        }
+        case "COOLDOWN": {
           toast.info(`Older releases of ${data.fullName} were requested recently`, {
             description: `History imports are limited to one every ${data.cooldownMinutes === 1 ? "minute" : `${data.cooldownMinutes} minutes`}. Try again in ${formatWait(data.retryAfterSeconds)}.`,
           });
           break;
-        case "IN_PROGRESS":
+        }
+        case "IN_PROGRESS": {
           toast.info(`The history of ${data.fullName} is already being imported.`);
           break;
-        case "COMPLETE":
+        }
+        case "COMPLETE": {
           toast.info(`The full release history of ${data.fullName} is already imported.`);
           break;
-        case "AT_CAP":
+        }
+        case "AT_CAP": {
           toast.info(`${data.fullName} already holds the maximum of ${data.hardCap} releases.`);
           break;
+        }
+        default: {
+          data satisfies never;
+          break;
+        }
       }
     });
+  };
+
+  let icon: ReactNode = <RotateCcwClockIcon className="size-3.5" aria-hidden />;
+  if (importing) {
+    icon = <LoaderCircleIcon className="size-3.5 motion-safe:animate-spin" aria-hidden />;
+  } else if (failed) {
+    icon = <TriangleExclamationPointIcon className="size-3.5" aria-hidden />;
   }
 
   return (
     <div className={failed ? "flex items-center gap-1 text-amber-700 dark:text-amber-400" : "flex items-center gap-1"}>
       <dt className="sr-only">History</dt>
-      {importing ? (
-        <LoaderCircleIcon className="size-3.5 motion-safe:animate-spin" aria-hidden />
-      ) : failed ? (
-        <TriangleExclamationPointIcon className="size-3.5" aria-hidden />
-      ) : (
-        <RotateCcwClockIcon className="size-3.5" aria-hidden />
-      )}
+      {icon}
       <dd className="flex items-center gap-1.5">
         {describe(history, releaseCount)}
-        {action ? (
+        {action === null ? null : (
           <Button variant="link" size="sm" className="h-auto px-0 text-xs" onClick={request} disabled={pending}>
             {pending ? "Requesting…" : action}
           </Button>
-        ) : null}
+        )}
       </dd>
     </div>
   );
-}
+};

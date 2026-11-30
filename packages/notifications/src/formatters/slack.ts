@@ -9,32 +9,31 @@ type TextObject = { type: "plain_text"; text: string; emoji?: boolean } | { type
 
 export interface SlackWebhookPayload {
   text: string;
-  blocks: Array<
+  blocks: (
     | { type: "header"; text: TextObject }
     | { type: "context"; elements: TextObject[] }
     | { type: "section"; text: TextObject }
     | {
         type: "actions";
-        elements: Array<{ type: "button"; text: TextObject; url: string; style?: "primary"; action_id: string }>;
+        elements: { type: "button"; text: TextObject; url: string; style?: "primary"; action_id: string }[];
       }
-  >;
+  )[];
   unfurl_links: boolean;
   unfurl_media: boolean;
 }
 
-function escapeSlack(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+const escapeSlack = (text: string): string =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** Slack Block Kit: header (repo + version), context line, summary section, two link buttons. */
-export function formatSlackPayload(ctx: MessageContext): SlackWebhookPayload {
+export const formatSlackPayload = (ctx: MessageContext): SlackWebhookPayload => {
   const { release, repository, rule } = ctx;
   const headline = `${repository.fullName} ${release.tagName}`;
   const context = [
     `*${releaseKindLabel(release)}*`,
-    release.title && release.title !== release.tagName ? escapeSlack(release.title) : null,
-    rule.tag ? `Tag: ${escapeSlack(rule.tag.name)}` : null,
-    ctx.test ? "_Test notification_" : null,
+    release.title !== "" && release.title !== release.tagName ? escapeSlack(release.title) : null,
+    rule.tag !== null && rule.tag !== undefined ? `Tag: ${escapeSlack(rule.tag.name)}` : null,
+    ctx.test === true ? "_Test notification_" : null,
   ]
     .filter(Boolean)
     .join("  ·  ");
@@ -71,4 +70,4 @@ export function formatSlackPayload(ctx: MessageContext): SlackWebhookPayload {
     unfurl_links: false,
     unfurl_media: false,
   };
-}
+};

@@ -27,35 +27,40 @@ export interface CommitStatePlan {
  * Pure planner. `commits` must be sorted newest first. Existing states of matching commits are
  * kept as they are (read or unread).
  */
-export function planCommitStates(
-  commits: ReadonlyArray<{ id: string; changedPaths: string[] }>,
+export const planCommitStates = (
+  commits: readonly { id: string; changedPaths: string[] }[],
   watchedPaths: readonly string[],
   existingStateIds: ReadonlySet<string>,
   limit = INITIAL_RELEASES_LIMIT,
-): CommitStatePlan {
+): CommitStatePlan => {
   const plan: CommitStatePlan = { unread: [], read: [], prune: [], matching: 0 };
   for (const commit of commits) {
     if (!commitMatchesAnyPath(commit.changedPaths, watchedPaths)) {
-      if (existingStateIds.has(commit.id)) plan.prune.push(commit.id);
+      if (existingStateIds.has(commit.id)) {
+        plan.prune.push(commit.id);
+      }
       continue;
     }
-    const rank = plan.matching++;
-    if (existingStateIds.has(commit.id)) continue;
+    const rank = plan.matching;
+    plan.matching += 1;
+    if (existingStateIds.has(commit.id)) {
+      continue;
+    }
     (rank < limit ? plan.unread : plan.read).push(commit.id);
   }
   return plan;
-}
+};
 
-const COMMIT_STATES_SCAN_LIMIT = 5_000;
-const COMMIT_STATES_CREATE_BATCH = 2_000;
+const COMMIT_STATES_SCAN_LIMIT = 5000;
+const COMMIT_STATES_CREATE_BATCH = 2000;
 
 /** Applies {@link planCommitStates} for one user and repository inside a transaction. */
-export async function syncCommitStates(
+export const syncCommitStates = async (
   tx: Prisma.TransactionClient,
   userId: string,
   repositoryId: string,
   watchedPaths: readonly string[],
-): Promise<CommitStatePlan> {
+): Promise<CommitStatePlan> => {
   const [commits, states] = await Promise.all([
     tx.release.findMany({
       where: { repositoryId, source: "COMMIT" },
@@ -77,27 +82,30 @@ export async function syncCommitStates(
     ...plan.unread.map((releaseId) => ({ userId, releaseId, isRead: false })),
     ...plan.read.map((releaseId) => ({ userId, releaseId, isRead: true })),
   ];
-  const batches: Array<typeof seed> = [];
+  const batches: (typeof seed)[] = [];
   for (let i = 0; i < seed.length; i += COMMIT_STATES_CREATE_BATCH) {
     batches.push(seed.slice(i, i + COMMIT_STATES_CREATE_BATCH));
   }
   await Promise.all(
-    batches.map((data) =>
-      tx.userReleaseState.createMany({
-        data,
-        skipDuplicates: true,
-      }),
+    batches.map(
+      async (data) =>
+        await tx.userReleaseState.createMany({
+          data,
+          skipDuplicates: true,
+        }),
     ),
   );
   return plan;
-}
+};
 
 /** Whether a poll must run to import commits of `watchedPaths` that were never polled. */
-export function needsPathImport(
+export const needsPathImport = (
   watchedPaths: readonly string[],
   repository: { polledPaths: string[]; lastPathsPolledAt: Date | null },
-): boolean {
-  if (repository.lastPathsPolledAt === null) return true;
+): boolean => {
+  if (repository.lastPathsPolledAt === null) {
+    return true;
+  }
   const polled = new Set(repository.polledPaths);
   return watchedPaths.some((path) => !polled.has(path));
-}
+};

@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { applyBackfillOverrides, BACKFILL_DEFAULTS, readBackfillConfig } from "./backfill.js";
 import { depsNotifyJobId, depsScanJobId, depsUpdateJobId } from "./deps.js";
-import { parseRealtimeEvent, serializeRealtimeEvent, userEventsChannel, type RealtimeEvent } from "./events.js";
+import { parseRealtimeEvent, serializeRealtimeEvent, userEventsChannel } from "./events.js";
+import type { RealtimeEvent } from "./events.js";
 import { notificationJobId, releaseBackfillJobId, repoPollJobId } from "./names.js";
 import { createRedisConnection, publishUserEvent } from "./redis.js";
 
@@ -19,23 +20,26 @@ describe("userEventsChannel & publishUserEvent", () => {
   });
 });
 
-describe("createRedisConnection", () => {
+describe(createRedisConnection, () => {
   it("throws when REDIS_URL is unset or empty", () => {
     const prev = process.env.REDIS_URL;
     try {
       delete process.env.REDIS_URL;
-      expect(() => createRedisConnection()).toThrow(/REDIS_URL is not set/);
-      expect(() => createRedisConnection({ url: "" })).toThrow(/REDIS_URL is not set/);
+      expect(() => createRedisConnection()).toThrow(/REDIS_URL is not set/u);
+      expect(() => createRedisConnection({ url: "" })).toThrow(/REDIS_URL is not set/u);
     } finally {
-      if (prev === undefined) delete process.env.REDIS_URL;
-      else process.env.REDIS_URL = prev;
+      if (prev === undefined) {
+        delete process.env.REDIS_URL;
+      } else {
+        process.env.REDIS_URL = prev;
+      }
     }
   });
 
   it("constructs Redis with maxRetriesPerRequest: null and enableReadyCheck: false by default and allows override", () => {
     const conn = createRedisConnection({ url: "redis://127.0.0.1:6379", lazyConnect: true });
     expect(conn.options.maxRetriesPerRequest).toBeNull();
-    expect(conn.options.enableReadyCheck).toBe(false);
+    expect(conn.options.enableReadyCheck).toBeFalsy();
     conn.disconnect();
 
     const custom = createRedisConnection({
@@ -45,17 +49,20 @@ describe("createRedisConnection", () => {
       enableReadyCheck: true,
     });
     expect(custom.options.maxRetriesPerRequest).toBe(2);
-    expect(custom.options.enableReadyCheck).toBe(true);
+    expect(custom.options.enableReadyCheck).toBeTruthy();
     custom.disconnect();
   });
 });
 
 describe("job ids", () => {
-  it("never contain ':' (rejected by BullMQ for custom ids) and sanitizes special chars", () => {
+  it("builds repo, notification, and backfill job ids without ':'", () => {
     expect(repoPollJobId("clx123")).toBe("poll-clx123");
     expect(notificationJobId("r1", "rel1")).toBe("notify-r1-rel1");
     expect(repoPollJobId("a")).not.toContain(":");
     expect(releaseBackfillJobId("clx123")).toBe("backfill-clx123");
+  });
+
+  it("builds dependency job ids and sanitizes special chars", () => {
     expect(depsScanJobId("p1")).toBe("deps-scan-p1");
     expect(depsUpdateJobId("p1", "major-react")).toBe("deps-update-p1-major-react");
     expect(depsNotifyJobId({ ruleId: "r1", projectId: "p1", kind: "digest", scanId: "s1", updateIds: [] })).toBe(
@@ -74,7 +81,7 @@ describe("job ids", () => {
   });
 });
 
-describe("parseRealtimeEvent", () => {
+describe(parseRealtimeEvent, () => {
   const events: RealtimeEvent[] = [
     { type: "NEW_RELEASE", repositoryId: "r", repositoryName: "a/b", tagName: "v1.0.0", releaseId: "x" },
     { type: "SYNC_STARTED", repositoryId: "r", repositoryName: "a/b" },
@@ -135,13 +142,13 @@ describe("parseRealtimeEvent", () => {
   ];
 
   it.each(events)("round-trips $type ($state$result$reason)", (event) => {
-    expect(parseRealtimeEvent(serializeRealtimeEvent(event))).toEqual(event);
+    expect(parseRealtimeEvent(serializeRealtimeEvent(event))).toStrictEqual(event);
   });
 
   it.each(events)("strips unknown extra fields from $type ($state$result$reason)", (event) => {
     const raw = JSON.stringify({ ...event, extra: "should-not-leak", admin: true, nested: { a: 1 } });
     const parsed = parseRealtimeEvent(raw);
-    expect(parsed).toEqual(event);
+    expect(parsed).toStrictEqual(event);
     expect(parsed).not.toHaveProperty("extra");
     expect(parsed).not.toHaveProperty("admin");
     expect(parsed).not.toHaveProperty("nested");
@@ -272,11 +279,11 @@ describe("parseRealtimeEvent", () => {
   });
 });
 
-describe("readBackfillConfig", () => {
+describe(readBackfillConfig, () => {
   it("uses the documented defaults and ignores whitespace-only env vars", () => {
-    expect(readBackfillConfig({})).toEqual(BACKFILL_DEFAULTS);
-    expect(readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "   " })).toEqual(BACKFILL_DEFAULTS);
-    expect(BACKFILL_DEFAULTS).toEqual({
+    expect(readBackfillConfig({})).toStrictEqual(BACKFILL_DEFAULTS);
+    expect(readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "   " })).toStrictEqual(BACKFILL_DEFAULTS);
+    expect(BACKFILL_DEFAULTS).toStrictEqual({
       defaultTarget: 100,
       maxAgeDays: 365,
       hardCap: 1000,
@@ -294,27 +301,34 @@ describe("readBackfillConfig", () => {
         RELEASE_BACKFILL_HARD_CAP: "200",
         RELEASE_BACKFILL_MIN_QUOTA: " 50 ",
       }),
-    ).toEqual({ defaultTarget: 200, maxAgeDays: 0, hardCap: 200, minQuota: 50, deepStep: 200, deepCooldownMinutes: 5 });
+    ).toStrictEqual({
+      defaultTarget: 200,
+      maxAgeDays: 0,
+      hardCap: 200,
+      minQuota: 50,
+      deepStep: 200,
+      deepCooldownMinutes: 5,
+    });
 
     expect(readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "0" })).toMatchObject({ hardCap: 1, defaultTarget: 1 });
   });
 
   it("rejects invalid or float values", () => {
-    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "-1" })).toThrow(/RELEASE_BACKFILL_HARD_CAP/);
-    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "10.5" })).toThrow(/RELEASE_BACKFILL_HARD_CAP/);
-    expect(() => readBackfillConfig({ RELEASE_BACKFILL_MIN_QUOTA: "lots" })).toThrow(/RELEASE_BACKFILL_MIN_QUOTA/);
+    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "-1" })).toThrow(/RELEASE_BACKFILL_HARD_CAP/u);
+    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "10.5" })).toThrow(/RELEASE_BACKFILL_HARD_CAP/u);
+    expect(() => readBackfillConfig({ RELEASE_BACKFILL_MIN_QUOTA: "lots" })).toThrow(/RELEASE_BACKFILL_MIN_QUOTA/u);
   });
 });
 
-describe("applyBackfillOverrides", () => {
+describe(applyBackfillOverrides, () => {
   it("keeps the base values without overrides or with NaN/Infinity", () => {
-    expect(applyBackfillOverrides(BACKFILL_DEFAULTS, null)).toEqual(BACKFILL_DEFAULTS);
-    expect(applyBackfillOverrides(BACKFILL_DEFAULTS, { hardCap: null, deepStep: undefined })).toEqual(
+    expect(applyBackfillOverrides(BACKFILL_DEFAULTS, null)).toStrictEqual(BACKFILL_DEFAULTS);
+    expect(applyBackfillOverrides(BACKFILL_DEFAULTS, { hardCap: null, deepStep: undefined })).toStrictEqual(
       BACKFILL_DEFAULTS,
     );
     expect(
       applyBackfillOverrides(BACKFILL_DEFAULTS, { hardCap: Number.NaN, maxAgeDays: Number.POSITIVE_INFINITY }),
-    ).toEqual(BACKFILL_DEFAULTS);
+    ).toStrictEqual(BACKFILL_DEFAULTS);
   });
 
   it("applies each override and keeps the default target within the hard cap", () => {
@@ -325,7 +339,7 @@ describe("applyBackfillOverrides", () => {
         maxAgeDays: 0,
         deepCooldownMinutes: 0,
       }),
-    ).toEqual({
+    ).toStrictEqual({
       ...BACKFILL_DEFAULTS,
       defaultTarget: 300,
       hardCap: 300,
@@ -346,13 +360,13 @@ describe("applyBackfillOverrides", () => {
       deepStep: 99_999,
       deepCooldownMinutes: 99_999,
     });
-    expect(high).toEqual({
+    expect(high).toStrictEqual({
       defaultTarget: 100_000,
       maxAgeDays: 36_500,
       hardCap: 100_000,
       minQuota: 15_000,
       deepStep: 10_000,
-      deepCooldownMinutes: 1_440,
+      deepCooldownMinutes: 1440,
     });
   });
 });

@@ -1,14 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const MAX_HEADER_LENGTH = 100;
 const CONVENTIONAL_HEADER_RE =
-  /^(feat|fix|docs|chore|refactor|perf|test|ci|build|style|revert)(?:\([a-z0-9._/-]+\))?!?:\s+\S/;
-const RELEASE_HEADER_RE = /^chore(?:\([^)]+\))?:\s+release\b/i;
-const EXEMPT_HEADER_RE = /^(?:Merge\b|Revert "|(?:fixup|squash|amend)!\s)/;
-const SCISSORS_LINE_RE = /^# -{20,} >8 -{20,}$/;
+  /^(?:feat|fix|docs|chore|refactor|perf|test|ci|build|style|revert)(?:\([a-z0-9._/-]+\))?!?:\s+\S/u;
+const RELEASE_HEADER_RE = /^chore(?:\([^)]+\))?:\s+release\b/iu;
+const EXEMPT_HEADER_RE = /^(?:Merge\b|Revert "|(?:fixup|squash|amend)!\s)/u;
+const SCISSORS_LINE_RE = /^# -{20,} >8 -{20,}$/u;
 
 interface CommitMsgValidationResult {
   ok: boolean;
@@ -23,13 +23,17 @@ interface CommitMsgLintDeps {
 }
 
 /** Strips Git scissors sections, comment lines, and surrounding blank lines from a raw commit message. */
-export function stripCommitComments(raw: string): string[] {
-  const normalized = raw.replace(/\r\n?/g, "\n");
+export const stripCommitComments = (raw: string): string[] => {
+  const normalized = raw.replaceAll(/\r\n?/gu, "\n");
   const lines: string[] = [];
 
   for (const line of normalized.split("\n")) {
-    if (SCISSORS_LINE_RE.test(line)) break;
-    if (line.startsWith("#")) continue;
+    if (SCISSORS_LINE_RE.test(line)) {
+      break;
+    }
+    if (line.startsWith("#")) {
+      continue;
+    }
     lines.push(line);
   }
 
@@ -41,16 +45,16 @@ export function stripCommitComments(raw: string): string[] {
   }
 
   return lines;
-}
+};
 
 /** Validates a commit message against Conventional Commits and RepoPulse's body rules. */
-export function validateCommitMessage(
+export const validateCommitMessage = (
   rawMessage: string,
   options: { stagedFileCount: number },
-): CommitMsgValidationResult {
+): CommitMsgValidationResult => {
   const lines = stripCommitComments(rawMessage);
   const header = lines.at(0);
-  if (!header) {
+  if (header === undefined || header.length === 0) {
     return { ok: false, errors: ["Commit message cannot be empty."] };
   }
 
@@ -87,35 +91,39 @@ export function validateCommitMessage(
   }
 
   return { ok: errors.length === 0, errors };
-}
+};
 
-function getStagedFileCount(cwd: string): number {
+const getStagedFileCount = (cwd: string): number => {
   try {
     const out = execFileSync("git", ["diff", "--cached", "--name-only"], {
       cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
     });
     return out
-      .split(/\r?\n/)
+      .split(/\r?\n/u)
       .map((line) => line.trim())
       .filter((line) => line.length > 0).length;
   } catch {
     return 0;
   }
-}
+};
 
 /** Reads the commit message file and validates it, returning exit code `0` on success. */
-export function runCommitMsgLint(deps: CommitMsgLintDeps = {}): number {
+export const runCommitMsgLint = (deps: CommitMsgLintDeps = {}): number => {
   const cwd = deps.cwd ?? process.cwd();
   const messageFilePath = deps.messageFilePath ?? process.argv[2];
-  const logError = deps.logError ?? ((msg: string) => console.error(msg));
+  const logError =
+    deps.logError ??
+    ((msg: string) => {
+      console.error(msg);
+    });
 
-  if (!messageFilePath) {
+  if (messageFilePath === undefined || messageFilePath.length === 0) {
     logError("[commit-msg] Missing path to commit message file.");
     return 1;
   }
 
-  const rawMessage = readFileSync(resolve(cwd, messageFilePath), "utf8");
+  const rawMessage = readFileSync(path.resolve(cwd, messageFilePath), "utf-8");
   const stagedFileCount = (deps.getStagedFileCount ?? getStagedFileCount)(cwd);
   const result = validateCommitMessage(rawMessage, { stagedFileCount });
 
@@ -128,14 +136,16 @@ export function runCommitMsgLint(deps: CommitMsgLintDeps = {}): number {
   }
 
   return 0;
-}
+};
 
-function isDirectExecution(metaUrl: string): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  const entryUrl = pathToFileURL(resolve(entry)).href;
+const isDirectExecution = (metaUrl: string): boolean => {
+  const [, entry] = process.argv;
+  if (entry === undefined || entry.length === 0) {
+    return false;
+  }
+  const entryUrl = pathToFileURL(path.resolve(entry)).href;
   return process.platform === "win32" ? entryUrl.toLowerCase() === metaUrl.toLowerCase() : entryUrl === metaUrl;
-}
+};
 
 if (isDirectExecution(import.meta.url)) {
   const exitCode = runCommitMsgLint();

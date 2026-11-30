@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createUserReleaseStatesInBatches, USER_RELEASE_STATE_BATCH_SIZE } from "./batch-db.js";
 
-describe("createUserReleaseStatesInBatches", () => {
+describe(createUserReleaseStatesInBatches, () => {
   it("skips createMany when there are no rows", async () => {
     const createMany = vi.fn(async () => ({ count: 0 }));
     await createUserReleaseStatesInBatches({ userReleaseState: { createMany } } as never, []);
@@ -20,9 +20,11 @@ describe("createUserReleaseStatesInBatches", () => {
     await createUserReleaseStatesInBatches({ userReleaseState: { createMany } } as never, rows);
 
     expect(createMany).toHaveBeenCalledTimes(3);
-    expect(createMany.mock.calls[0]![0]).toMatchObject({ skipDuplicates: true });
-    expect(createMany.mock.calls[0]![0].data).toHaveLength(USER_RELEASE_STATE_BATCH_SIZE);
-    expect(createMany.mock.calls[1]![0].data).toHaveLength(USER_RELEASE_STATE_BATCH_SIZE);
-    expect(createMany.mock.calls[2]![0].data).toHaveLength(500);
+    expect(createMany.mock.calls.at(0)?.at(0)).toMatchObject({ skipDuplicates: true });
+    expect(createMany.mock.calls.map(([arg]) => arg.data.length)).toStrictEqual([
+      USER_RELEASE_STATE_BATCH_SIZE,
+      USER_RELEASE_STATE_BATCH_SIZE,
+      500,
+    ]);
   });
 });

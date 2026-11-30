@@ -10,7 +10,7 @@ import { requireSuperAdmin } from "@/server/session";
 
 export const metadata: Metadata = { title: "Polling & history · Admin · RepoPulse" };
 
-export default async function AdminHistoryPage() {
+const AdminHistoryPage = async () => {
   const admin = await requireSuperAdmin();
   const [settings, pollSettings] = await Promise.all([getBackfillSettingsView(), getPollSettingsView()]);
   const byKey = new Map(settings.map((s) => [s.key, s.value]));
@@ -42,4 +42,6 @@ export default async function AdminHistoryPage() {
       </p>
     </div>
   );
-}
+};
+
+export default AdminHistoryPage;

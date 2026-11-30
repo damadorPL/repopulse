@@ -6,9 +6,11 @@ import { z } from "zod";
 import { INSTANCE_SETTINGS_ID, prisma } from "@repopulse/db";
 
 import { INVITE_EXPIRY_DAYS, INVITE_NOTE_MAX_LENGTH, MAX_PENDING_INVITES } from "@/lib/invites";
-import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import { generateInviteToken, hashInviteToken } from "@/server/invite-tokens";
-import { inviteSelect, toInviteView, type InviteView } from "@/server/queries/access";
+import { inviteSelect, toInviteView } from "@/server/queries/access";
+import type { InviteView } from "@/server/queries/access";
 import { getSuperAdminOrThrow } from "@/server/session";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,18 +32,20 @@ const createInviteInput = z.object({
 });
 const deleteInviteInput = z.object({ inviteId: z.string().min(1).max(64) });
 
-function revalidateAccess(): void {
+const revalidateAccess = (): void => {
   revalidatePath("/admin/access");
   revalidatePath("/admin");
-}
+};
 
-export async function setPublicRegistrationAction(input: {
+export const setPublicRegistrationAction = async (input: {
   enabled: boolean;
-}): Promise<ActionResult<{ enabled: boolean }>> {
+}): Promise<ActionResult<{ enabled: boolean }>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = setRegistrationInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const { publicRegistration } = await prisma.instanceSettings.upsert({
       where: { id: INSTANCE_SETTINGS_ID },
@@ -54,17 +58,19 @@ export async function setPublicRegistrationAction(input: {
   } catch (error) {
     return toActionError(error, "setPublicRegistrationAction");
   }
-}
+};
 
 /** Returns the raw token once; only its hash is stored, so the link can't be shown again. */
-export async function createInviteAction(input: {
+export const createInviteAction = async (input: {
   note?: string;
   expiresInDays: number;
-}): Promise<ActionResult<{ invite: InviteView; token: string }>> {
+}): Promise<ActionResult<{ invite: InviteView; token: string }>> => {
   try {
     const admin = await getSuperAdminOrThrow();
     const parsed = createInviteInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const now = new Date();
     const pending = await prisma.invite.count({ where: { usedAt: null, expiresAt: { gt: now } } });
@@ -87,20 +93,24 @@ export async function createInviteAction(input: {
   } catch (error) {
     return toActionError(error, "createInviteAction");
   }
-}
+};
 
 /** Revokes a pending link, or clears a used / expired one from the list. Accounts are never touched. */
-export async function deleteInviteAction(input: { inviteId: string }): Promise<ActionResult<null>> {
+export const deleteInviteAction = async (input: { inviteId: string }): Promise<ActionResult<null>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = deleteInviteInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const { count } = await prisma.invite.deleteMany({ where: { id: parsed.data.inviteId } });
-    if (count === 0) return fail("NOT_FOUND", "Invite not found.");
+    if (count === 0) {
+      return fail("NOT_FOUND", "Invite not found.");
+    }
     revalidateAccess();
     return ok(null);
   } catch (error) {
     return toActionError(error, "deleteInviteAction");
   }
-}
+};

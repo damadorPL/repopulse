@@ -11,11 +11,13 @@ import {
   QUEUE_NAMES,
   readPollIntervalCron,
   SCHEDULER_ID,
-  type NotificationQueue,
-  type PollSchedule,
-  type ReleaseBackfillQueue,
-  type RepoPollQueue,
-  type SchedulerQueue,
+} from "@repopulse/queue";
+import type {
+  NotificationQueue,
+  PollSchedule,
+  ReleaseBackfillQueue,
+  RepoPollQueue,
+  SchedulerQueue,
 } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
@@ -31,32 +33,30 @@ export interface Queues {
   releaseBackfillQueue: ReleaseBackfillQueue;
 }
 
-function queueErrorHandler(name: string): (err: Error) => void {
+const queueErrorHandler = (name: string): ((err: Error) => void) => {
   const log = createLogger(`queue:${name}`);
-  return (err) => log.error({ queue: name, err }, "queue error");
-}
-
-export function createQueues(connection: ConnectionOptions): Queues {
-  return {
-    schedulerQueue: createSchedulerQueue(connection, queueErrorHandler(QUEUE_NAMES.scheduler)),
-    repoPollQueue: createRepoPollQueue(connection, queueErrorHandler(QUEUE_NAMES.repoPoll)),
-    notificationQueue: createNotificationQueue(connection, queueErrorHandler(QUEUE_NAMES.notification)),
-    releaseBackfillQueue: createReleaseBackfillQueue(connection, queueErrorHandler(QUEUE_NAMES.releaseBackfill)),
+  return (err) => {
+    log.error({ queue: name, err }, "queue error");
   };
-}
+};
 
-export function closeQueues(queues: Queues): Promise<void[]> {
-  return Promise.all([
+export const createQueues = (connection: ConnectionOptions): Queues => ({
+  schedulerQueue: createSchedulerQueue(connection, queueErrorHandler(QUEUE_NAMES.scheduler)),
+  repoPollQueue: createRepoPollQueue(connection, queueErrorHandler(QUEUE_NAMES.repoPoll)),
+  notificationQueue: createNotificationQueue(connection, queueErrorHandler(QUEUE_NAMES.notification)),
+  releaseBackfillQueue: createReleaseBackfillQueue(connection, queueErrorHandler(QUEUE_NAMES.releaseBackfill)),
+});
+
+export const closeQueues = async (queues: Queues): Promise<void> => {
+  await Promise.all([
     queues.schedulerQueue.close(),
     queues.repoPollQueue.close(),
     queues.notificationQueue.close(),
     queues.releaseBackfillQueue.close(),
   ]);
-}
+};
 
-export function pollIntervalCron(): string {
-  return readPollIntervalCron().pattern;
-}
+export const pollIntervalCron = (): string => readPollIntervalCron().pattern;
 
 export const MAINTENANCE_SCHEDULER_ID = "db-maintenance";
 export const MAINTENANCE_CRON = "17 3 * * *";
@@ -65,40 +65,34 @@ export const MAINTENANCE_CRON = "17 3 * * *";
  * Updates the repeatable scan on `repo-scheduler` to match `schedule`. Upserting by a fixed id
  * replaces the previous repeat configuration across restarts and live admin edits.
  */
-export async function syncPollSchedule(schedulerQueue: SchedulerQueue, schedule: PollSchedule): Promise<void> {
+export const syncPollSchedule = async (schedulerQueue: SchedulerQueue, schedule: PollSchedule): Promise<void> => {
   await schedulerQueue.upsertJobScheduler(SCHEDULER_ID, pollScheduleRepeatOpts(schedule), {
     name: JOB_NAMES.scan,
     data: {},
   });
-}
+};
 
 /**
  * Registers (or updates) the repeatable scan on `repo-scheduler` and enqueues a deduplicated
  * one-off startup scan so a fresh deploy does not wait a full interval for its first poll.
  */
-export async function registerSchedule(
+export const registerSchedule = async (
   schedulerQueue: SchedulerQueue,
   scheduleOrCron: string | PollSchedule,
-): Promise<void> {
-  if (typeof scheduleOrCron === "string") {
-    await schedulerQueue.upsertJobScheduler(
-      SCHEDULER_ID,
-      { pattern: scheduleOrCron },
-      { name: JOB_NAMES.scan, data: {} },
-    );
-  } else {
-    await syncPollSchedule(schedulerQueue, scheduleOrCron);
-  }
+): Promise<void> => {
+  await (typeof scheduleOrCron === "string"
+    ? schedulerQueue.upsertJobScheduler(SCHEDULER_ID, { pattern: scheduleOrCron }, { name: JOB_NAMES.scan, data: {} })
+    : syncPollSchedule(schedulerQueue, scheduleOrCron));
   await schedulerQueue.add(JOB_NAMES.scan, {}, deduplicatedJobOptions(`${SCHEDULER_ID}-startup`));
-}
+};
 
 /**
  * Registers (or updates) the daily data-lifecycle maintenance job on `repo-scheduler`.
  */
-export async function registerMaintenanceSchedule(schedulerQueue: SchedulerQueue): Promise<void> {
+export const registerMaintenanceSchedule = async (schedulerQueue: SchedulerQueue): Promise<void> => {
   await schedulerQueue.upsertJobScheduler(
     MAINTENANCE_SCHEDULER_ID,
     { pattern: MAINTENANCE_CRON },
     { name: MAINTENANCE_SCHEDULER_ID, data: {} },
   );
-}
+};

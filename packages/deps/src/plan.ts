@@ -42,36 +42,40 @@ export interface IgnoreRule {
   versions?: string | undefined;
 }
 
-const IGNORE_PATTERN = /^\*?[A-Za-z0-9@/._-]+\*?$/;
+const IGNORE_PATTERN = /^\*?[A-Za-z0-9@/._-]+\*?$/u;
 const IGNORE_PATTERN_MAX_LENGTH = 214;
 
 /** `true` for a valid ignore-rule name pattern (`*` alone ignores everything). */
-export function isValidIgnorePattern(pattern: string): boolean {
-  return (
-    pattern.length > 0 &&
-    pattern.length <= IGNORE_PATTERN_MAX_LENGTH &&
-    (pattern === "*" || IGNORE_PATTERN.test(pattern))
-  );
-}
+export const isValidIgnorePattern = (pattern: string): boolean =>
+  pattern.length > 0 &&
+  pattern.length <= IGNORE_PATTERN_MAX_LENGTH &&
+  (pattern === "*" || IGNORE_PATTERN.test(pattern));
 
 /** `true` when `versions` is a valid range in npm, PEP 440 or Poetry syntax. */
-function isValidIgnoreVersions(versions: string): boolean {
-  return isValidRange("npm", versions) || isValidRange("pep440", versions) || isValidRange("poetry", versions);
-}
+const isValidIgnoreVersions = (versions: string): boolean =>
+  isValidRange("npm", versions) || isValidRange("pep440", versions) || isValidRange("poetry", versions);
 
 /** Case-insensitive glob match; PyPI names (and the pattern) are PEP 503-normalized first. */
-export function ignorePatternMatches(pattern: string, name: string, ecosystem: DependencyEcosystem): boolean {
-  if (pattern === "*") return true;
+export const ignorePatternMatches = (pattern: string, name: string, ecosystem: DependencyEcosystem): boolean => {
+  if (pattern === "*") {
+    return true;
+  }
   const normalize = (value: string): string => (ecosystem === "PYPI" ? normalizePypiName(value) : value.toLowerCase());
   const leading = pattern.startsWith("*");
   const trailing = pattern.endsWith("*") && pattern.length > 1;
   const core = normalize(pattern.slice(leading ? 1 : 0, trailing ? -1 : undefined));
   const value = normalize(name);
-  if (leading && trailing) return value.includes(core);
-  if (leading) return value.endsWith(core);
-  if (trailing) return value.startsWith(core);
+  if (leading && trailing) {
+    return value.includes(core);
+  }
+  if (leading) {
+    return value.endsWith(core);
+  }
+  if (trailing) {
+    return value.startsWith(core);
+  }
   return value === core;
-}
+};
 
 /** zod schema for one ignore rule (shared with the web settings form). */
 export const ignoreRuleSchema = z.strictObject({
@@ -99,31 +103,49 @@ export const ignoreRulesSchema = z.array(ignoreRuleSchema).max(MAX_IGNORE_RULES)
 const LEVEL_RANK: Record<DepsUpdateLevel, number> = { PATCH: 1, MINOR: 2, MAJOR: 3 };
 
 /** Numeric size of an update ignoring pre-release labels: 3 major (or minor on 0.x), 2 minor, 1 patch / other. */
-function updateRank(current: string, target: string, ecosystem: DependencyEcosystem): number {
+const updateRank = (current: string, target: string, ecosystem: DependencyEcosystem): number => {
   const from = versionCore(ecosystem, current);
   const to = versionCore(ecosystem, target);
-  if (!from || !to) return LEVEL_RANK.MAJOR;
-  if (from.major !== to.major) return LEVEL_RANK.MAJOR;
-  if (from.minor !== to.minor) return from.major === 0 ? LEVEL_RANK.MAJOR : LEVEL_RANK.MINOR;
+  if (!from || !to) {
+    return LEVEL_RANK.MAJOR;
+  }
+  if (from.major !== to.major) {
+    return LEVEL_RANK.MAJOR;
+  }
+  if (from.minor !== to.minor) {
+    return from.major === 0 ? LEVEL_RANK.MAJOR : LEVEL_RANK.MINOR;
+  }
   return LEVEL_RANK.PATCH;
-}
+};
 
 /**
  * `SemverType` of `current → target`, with the thresholds of `classifySemver` in `@repopulse/github`: `MAJOR` when
  * the major changes (or the minor on `0.x`), `MINOR`, `PATCH` (any other release-segment change, PEP 440
  * post-releases), `PRERELEASE` when the target is a pre-release, `OTHER` when nothing comparable changed.
  */
-export function classifyUpdate(current: string, target: string, ecosystem: DependencyEcosystem): SemverType {
-  if (isPrereleaseVersion(ecosystem, target)) return "PRERELEASE";
+export const classifyUpdate = (current: string, target: string, ecosystem: DependencyEcosystem): SemverType => {
+  if (isPrereleaseVersion(ecosystem, target)) {
+    return "PRERELEASE";
+  }
   const from = versionCore(ecosystem, current);
   const to = versionCore(ecosystem, target);
-  if (!from || !to) return "OTHER";
-  if (from.major !== to.major) return "MAJOR";
-  if (from.minor !== to.minor) return from.major === 0 ? "MAJOR" : "MINOR";
-  if (from.patch !== to.patch) return "PATCH";
-  if (compareVersions(ecosystem, current, target) !== 0) return "PATCH";
+  if (!from || !to) {
+    return "OTHER";
+  }
+  if (from.major !== to.major) {
+    return "MAJOR";
+  }
+  if (from.minor !== to.minor) {
+    return from.major === 0 ? "MAJOR" : "MINOR";
+  }
+  if (from.patch !== to.patch) {
+    return "PATCH";
+  }
+  if (compareVersions(ecosystem, current, target) !== 0) {
+    return "PATCH";
+  }
   return "OTHER";
-}
+};
 
 // ---------------------------------------------------------------------------
 // Target selection
@@ -184,41 +206,167 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Python versions probed to decide whether two `requires-python` specifiers overlap. */
 const PYTHON_PROBES: string[] = ["2.7.0", "2.7.18"];
-for (let minor = 0; minor <= 25; minor++) PYTHON_PROBES.push(`3.${minor}.0`, `3.${minor}.99`);
+for (let minor = 0; minor <= 25; minor += 1) {
+  PYTHON_PROBES.push(`3.${minor}.0`, `3.${minor}.99`);
+}
 
 /** `true` when some Python version satisfies both specifiers (probed at `x.y.0` and `x.y.99`). */
-export function requiresPythonOverlaps(
+export const requiresPythonOverlaps = (
   fileSpec: string,
   projectSpec: string,
   projectSyntax: "pep440" | "poetry" = "pep440",
-): boolean {
-  if (!isValidPep440Constraint(fileSpec) || !isValidPep440Constraint(projectSpec, projectSyntax)) return true;
+): boolean => {
+  if (!isValidPep440Constraint(fileSpec) || !isValidPep440Constraint(projectSpec, projectSyntax)) {
+    return true;
+  }
   return PYTHON_PROBES.some(
     (python) => pep440Satisfies(python, fileSpec) && pep440Satisfies(python, projectSpec, projectSyntax),
   );
-}
+};
 
-function sameMajorMinor(ecosystem: DependencyEcosystem, a: string, b: string): boolean {
+const sameMajorMinor = (ecosystem: DependencyEcosystem, a: string, b: string): boolean => {
   const x = versionCore(ecosystem, a);
   const y = versionCore(ecosystem, b);
   return x !== null && y !== null && x.major === y.major && x.minor === y.minor;
-}
+};
 
-function baseSelection(partial: Partial<TargetSelection> & { status: SelectionStatus }): TargetSelection {
-  return {
-    currentVersion: null,
-    currentFromLockfile: false,
-    wantedVersion: null,
-    targetVersion: null,
-    consideredVersion: null,
-    latestVersion: null,
-    level: null,
-    targetReleasedAt: null,
-    newDeclared: null,
-    reason: null,
-    ...partial,
-  };
-}
+const baseSelection = (partial: Partial<TargetSelection> & { status: SelectionStatus }): TargetSelection => ({
+  currentVersion: null,
+  currentFromLockfile: false,
+  wantedVersion: null,
+  targetVersion: null,
+  consideredVersion: null,
+  latestVersion: null,
+  level: null,
+  targetReleasedAt: null,
+  newDeclared: null,
+  reason: null,
+  ...partial,
+});
+
+const filterUsableCandidates = (
+  candidates: readonly RegistryVersion[],
+  ecosystem: DependencyEcosystem,
+  policy: DepsPolicy,
+  current: string | null,
+  currentIsPrerelease: boolean,
+): RegistryVersion[] => {
+  const projectPython = ecosystem === "PYPI" ? (policy.requiresPython ?? null) : null;
+  return candidates.filter((candidate) => {
+    if (candidate.deprecated || candidate.yanked) {
+      return false;
+    }
+    if (isPrereleaseVersion(ecosystem, candidate.version)) {
+      if (!policy.includePrereleases || !currentIsPrerelease || current === null) {
+        return false;
+      }
+      if (!sameMajorMinor(ecosystem, candidate.version, current)) {
+        return false;
+      }
+    }
+    if (
+      projectPython !== null &&
+      projectPython !== "" &&
+      candidate.requiresPython !== null &&
+      !candidate.requiresPython.some((spec) => requiresPythonOverlaps(spec, projectPython, policy.requiresPythonSyntax))
+    ) {
+      return false;
+    }
+    return true;
+  });
+};
+
+const applyIgnoreRules = (
+  usable: readonly RegistryVersion[],
+  dependency: PlanDependency,
+  ignoreRules: readonly IgnoreRule[],
+  common: Pick<TargetSelection, "currentVersion" | "currentFromLockfile" | "wantedVersion" | "latestVersion">,
+): { remaining: readonly RegistryVersion[] } | { ignored: TargetSelection } => {
+  let remaining = usable;
+  for (const rule of ignoreRules) {
+    if (!ignorePatternMatches(rule.name, dependency.name, dependency.ecosystem)) {
+      continue;
+    }
+    if (rule.versions === undefined || rule.versions === "") {
+      return { ignored: baseSelection({ ...common, status: "IGNORED", reason: `Ignored by rule "${rule.name}"` }) };
+    }
+    const range = rule.versions;
+    remaining = remaining.filter((candidate) => !satisfiesRange(dependency.rangeSyntax, candidate.version, range));
+  }
+  return { remaining };
+};
+
+const pickTargetInRange = (
+  eligible: readonly RegistryVersion[],
+  rangeSyntax: RangeSyntax,
+  declared: string,
+  lockfileOnly: boolean,
+): { target: RegistryVersion | undefined; newDeclared: string | null } => {
+  for (let index = eligible.length - 1; index >= 0; index -= 1) {
+    const candidate = eligible[index];
+    if (!candidate) {
+      continue;
+    }
+    if (lockfileOnly) {
+      if (satisfiesRange(rangeSyntax, candidate.version, declared)) {
+        return { target: candidate, newDeclared: declared };
+      }
+    } else {
+      const bump = bumpRange(rangeSyntax, declared, candidate.version);
+      if (bump.outcome !== "blocked") {
+        return { target: candidate, newDeclared: bump.outcome === "bumped" ? bump.declared : declared };
+      }
+    }
+  }
+  return { target: undefined, newDeclared: null };
+};
+
+const finalizeSelection = (
+  eligible: readonly RegistryVersion[],
+  dependency: PlanDependency,
+  policy: DepsPolicy,
+  current: string,
+  common: Pick<TargetSelection, "currentVersion" | "currentFromLockfile" | "wantedVersion" | "latestVersion">,
+  describe: (version: RegistryVersion | undefined) => Partial<TargetSelection>,
+): TargetSelection => {
+  const { ecosystem, declared, rangeSyntax } = dependency;
+  const lockfileOnly = policy.rangeStrategy === "LOCKFILE_ONLY" || dependency.kind === "PEER";
+  const { target, newDeclared } = pickTargetInRange(eligible, rangeSyntax, declared, lockfileOnly);
+  if (!target) {
+    const blocked = eligible.at(-1);
+    const blockedVersion = blocked?.version ?? "";
+    return baseSelection({
+      ...common,
+      ...describe(blocked),
+      status: "BLOCKED_BY_RANGE",
+      reason: lockfileOnly
+        ? `${blockedVersion} is outside the declared range "${declared}"`
+        : `The declared range "${declared}" excludes ${blockedVersion}`,
+    });
+  }
+
+  if (
+    dependency.dismissedVersion !== undefined &&
+    dependency.dismissedVersion !== null &&
+    dependency.dismissedVersion !== "" &&
+    compareVersions(ecosystem, target.version, dependency.dismissedVersion) === 0
+  ) {
+    return baseSelection({
+      ...common,
+      ...describe(target),
+      targetVersion: target.version,
+      status: "DISMISSED",
+      reason: `The pull request for ${target.version} was closed`,
+    });
+  }
+  return baseSelection({
+    ...common,
+    ...describe(target),
+    targetVersion: target.version,
+    newDeclared,
+    status: "OUTDATED",
+  });
+};
 
 /**
  * Picks the update target of one dependency (evaluated in order):
@@ -234,12 +382,12 @@ function baseSelection(partial: Partial<TargetSelection> & { status: SelectionSt
  *    admits is used instead when there is one, else `BLOCKED_BY_RANGE`;
  * 7. a target equal to `dismissedVersion` → `DISMISSED`.
  */
-export function selectTarget(
+export const selectTarget = (
   candidates: readonly RegistryVersion[],
   dependency: PlanDependency,
   policy: DepsPolicy,
   now: Date,
-): TargetSelection {
+): TargetSelection => {
   const { ecosystem, declared, rangeSyntax } = dependency;
   if (!dependency.supported) {
     return baseSelection({
@@ -253,24 +401,7 @@ export function selectTarget(
   const compare = (a: string, b: string): number => compareVersions(ecosystem, a, b);
 
   // Step 1.
-  const projectPython = ecosystem === "PYPI" ? (policy.requiresPython ?? null) : null;
-  const usable = candidates.filter((candidate) => {
-    if (candidate.deprecated || candidate.yanked) return false;
-    if (isPrereleaseVersion(ecosystem, candidate.version)) {
-      if (!policy.includePrereleases || !currentIsPrerelease) return false;
-      if (!sameMajorMinor(ecosystem, candidate.version, current)) return false;
-    }
-    if (projectPython && candidate.requiresPython) {
-      if (
-        !candidate.requiresPython.some((spec) =>
-          requiresPythonOverlaps(spec, projectPython, policy.requiresPythonSyntax),
-        )
-      ) {
-        return false;
-      }
-    }
-    return true;
-  });
+  const usable = filterUsableCandidates(candidates, ecosystem, policy, current, currentIsPrerelease);
   const sortedUsable = usable.toSorted((a, b) => compare(a.version, b.version));
   const latestVersion = sortedUsable.at(-1)?.version ?? null;
   const wantedVersion = maxSatisfying(
@@ -281,15 +412,11 @@ export function selectTarget(
   const common = { currentVersion: current, currentFromLockfile: fromLockfile, wantedVersion, latestVersion };
 
   // Step 2.
-  let remaining = usable;
-  for (const rule of policy.ignoreRules) {
-    if (!ignorePatternMatches(rule.name, dependency.name, ecosystem)) continue;
-    if (!rule.versions) {
-      return baseSelection({ ...common, status: "IGNORED", reason: `Ignored by rule "${rule.name}"` });
-    }
-    const range = rule.versions;
-    remaining = remaining.filter((candidate) => !satisfiesRange(rangeSyntax, candidate.version, range));
+  const ignoreOutcome = applyIgnoreRules(usable, dependency, policy.ignoreRules, common);
+  if ("ignored" in ignoreOutcome) {
+    return ignoreOutcome.ignored;
   }
+  const { remaining } = ignoreOutcome;
 
   // Step 3.
   if (current === null) {
@@ -301,7 +428,9 @@ export function selectTarget(
   }
   const above = remaining.filter((candidate) => compare(candidate.version, current) > 0);
   const newest = above.at(-1);
-  if (!newest) return baseSelection({ ...common, status: "UP_TO_DATE" });
+  if (!newest) {
+    return baseSelection({ ...common, status: "UP_TO_DATE" });
+  }
 
   const describe = (version: RegistryVersion | undefined): Partial<TargetSelection> =>
     version
@@ -329,8 +458,8 @@ export function selectTarget(
   const oldEnough = (candidate: RegistryVersion): boolean =>
     candidate.publishedAt === null || candidate.publishedAt.getTime() <= cutoff;
   const eligible = withinLevel.filter(oldEnough);
-  const preferred = withinLevel.at(-1)!;
-  if (eligible.length === 0) {
+  const preferred = withinLevel.at(-1);
+  if (eligible.length === 0 && preferred) {
     return baseSelection({
       ...common,
       ...describe(preferred),
@@ -339,57 +468,9 @@ export function selectTarget(
     });
   }
 
-  // Step 6.
-  const lockfileOnly = policy.rangeStrategy === "LOCKFILE_ONLY" || dependency.kind === "PEER";
-  let target: RegistryVersion | undefined;
-  let newDeclared: string | null = null;
-  for (let index = eligible.length - 1; index >= 0; index--) {
-    const candidate = eligible[index]!;
-    if (lockfileOnly) {
-      if (satisfiesRange(rangeSyntax, candidate.version, declared)) {
-        target = candidate;
-        newDeclared = declared;
-        break;
-      }
-    } else {
-      const bump = bumpRange(rangeSyntax, declared, candidate.version);
-      if (bump.outcome !== "blocked") {
-        target = candidate;
-        newDeclared = bump.outcome === "bumped" ? bump.declared : declared;
-        break;
-      }
-    }
-  }
-  if (!target) {
-    const blocked = eligible.at(-1)!;
-    return baseSelection({
-      ...common,
-      ...describe(blocked),
-      status: "BLOCKED_BY_RANGE",
-      reason: lockfileOnly
-        ? `${blocked.version} is outside the declared range "${declared}"`
-        : `The declared range "${declared}" excludes ${blocked.version}`,
-    });
-  }
-
-  // Step 7.
-  if (dependency.dismissedVersion && compare(target.version, dependency.dismissedVersion) === 0) {
-    return baseSelection({
-      ...common,
-      ...describe(target),
-      targetVersion: target.version,
-      status: "DISMISSED",
-      reason: `The pull request for ${target.version} was closed`,
-    });
-  }
-  return baseSelection({
-    ...common,
-    ...describe(target),
-    targetVersion: target.version,
-    newDeclared,
-    status: "OUTDATED",
-  });
-}
+  // Steps 6 & 7.
+  return finalizeSelection(eligible, dependency, policy, current, common, describe);
+};
 
 export interface PolicyInput {
   dependency: PlanDependency;
@@ -400,13 +481,12 @@ export interface PolicyInput {
 }
 
 /** {@link selectTarget} over many dependencies; a registry miss → `UNSUPPORTED_SOURCE`. */
-export function applyPolicy(items: readonly PolicyInput[], policy: DepsPolicy, now: Date): TargetSelection[] {
-  return items.map((item) =>
+export const applyPolicy = (items: readonly PolicyInput[], policy: DepsPolicy, now: Date): TargetSelection[] =>
+  items.map((item) =>
     item.candidates === null
       ? baseSelection({ status: "UNSUPPORTED_SOURCE", reason: item.notFoundReason ?? "Not on the public registry" })
       : selectTarget(item.candidates, item.dependency, policy, now),
   );
-}
 
 // ---------------------------------------------------------------------------
 // Grouping
@@ -430,22 +510,24 @@ export interface UpdateGroup<T extends GroupableUpdate> {
 }
 
 /** `@types/node` → `types-node`; `[a-z0-9-]`, at most 60 characters, never empty. */
-export function slugifyGroupName(name: string): string {
-  const collapsed = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+export const slugifyGroupName = (name: string): string => {
+  const collapsed = name.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-");
   const slug = trimChar(trimChar(collapsed, "-").slice(0, 60), "-");
   return slug === "" ? "dep" : slug;
-}
+};
 
 /** `true` for a valid group key (also the branch suffix). */
-export function isValidGroupKey(key: string): boolean {
-  return /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/.test(key);
-}
+export const isValidGroupKey = (key: string): boolean => /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/u.test(key);
 
-function compareUpdates(a: GroupableUpdate, b: GroupableUpdate): number {
-  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
-  if (a.manifestPath !== b.manifestPath) return a.manifestPath < b.manifestPath ? -1 : 1;
+const compareUpdates = (a: GroupableUpdate, b: GroupableUpdate): number => {
+  if (a.name !== b.name) {
+    return a.name < b.name ? -1 : 1;
+  }
+  if (a.manifestPath !== b.manifestPath) {
+    return a.manifestPath < b.manifestPath ? -1 : 1;
+  }
   return 0;
-}
+};
 
 /**
  * Groups outdated updates into pull requests in deterministic order (non-major groups first, `all` first,
@@ -454,15 +536,18 @@ function compareUpdates(a: GroupableUpdate, b: GroupableUpdate): number {
  * - `SEPARATE_MAJORS`: `all` for patch + minor (+ others), `major-<slug(name)>` per major dependency;
  * - `PER_DEPENDENCY`: `<eco>-<slug(name)>` per dependency name (every manifest that uses it moves together).
  */
-export function groupUpdates<T extends GroupableUpdate>(
+export const groupUpdates = <T extends GroupableUpdate>(
   outdated: readonly T[],
   groupMode: DepsGroupMode,
   maxOpenPrs: number = Number.POSITIVE_INFINITY,
-): UpdateGroup<T>[] {
+): UpdateGroup<T>[] => {
   const groups = Map.groupBy(outdated, (update) => {
-    if (groupMode === "SINGLE") return "all";
-    if (groupMode === "SEPARATE_MAJORS")
+    if (groupMode === "SINGLE") {
+      return "all";
+    }
+    if (groupMode === "SEPARATE_MAJORS") {
       return update.level === "MAJOR" ? `major-${slugifyGroupName(update.name)}` : "all";
+    }
     return `${update.ecosystem.toLowerCase()}-${slugifyGroupName(update.name)}`;
   });
   const result = [...groups.entries()].map(([groupKey, updates]) => ({
@@ -472,15 +557,22 @@ export function groupUpdates<T extends GroupableUpdate>(
     hasPrSlot: false,
   }));
   result.sort((a, b) => {
-    if (a.isMajor !== b.isMajor) return a.isMajor ? 1 : -1;
-    if (a.groupKey === "all" || b.groupKey === "all") return a.groupKey === "all" ? -1 : 1;
-    return a.groupKey < b.groupKey ? -1 : a.groupKey > b.groupKey ? 1 : 0;
+    if (a.isMajor !== b.isMajor) {
+      return a.isMajor ? 1 : -1;
+    }
+    if (a.groupKey === "all" || b.groupKey === "all") {
+      return a.groupKey === "all" ? -1 : 1;
+    }
+    if (a.groupKey === b.groupKey) {
+      return 0;
+    }
+    return a.groupKey < b.groupKey ? -1 : 1;
   });
-  result.forEach((group, index) => {
+  for (const [index, group] of result.entries()) {
     group.hasPrSlot = index < maxOpenPrs;
-  });
+  }
   return result;
-}
+};
 
 // ---------------------------------------------------------------------------
 // Pull request capability
@@ -498,20 +590,25 @@ export interface ManifestUpdateTarget {
 const REGENERATED: ReadonlySet<PackageManager> = new Set(SANDBOX_PACKAGE_MANAGERS);
 
 /** Check-only reason of a manifest (Yarn, `bun.lockb`, pip-tools), or `null`. */
-function manifestCheckOnlyReason(manifest: ManifestUpdateTarget): string | null {
-  if (manifest.checkOnlyReason) return manifest.checkOnlyReason;
-  if (manifest.packageManager === "YARN") return "Yarn projects are check only: update pull requests are not supported";
-  if (manifest.packageManager === "PIP_TOOLS") return "pip-compile output is check only: recompile it with pip-compile";
-  if (manifest.packageManager === "BUN" && manifest.lockfilePath?.endsWith("bun.lockb")) {
+const manifestCheckOnlyReason = (manifest: ManifestUpdateTarget): string | null => {
+  if (manifest.checkOnlyReason !== undefined && manifest.checkOnlyReason !== null && manifest.checkOnlyReason !== "") {
+    return manifest.checkOnlyReason;
+  }
+  if (manifest.packageManager === "YARN") {
+    return "Yarn projects are check only: update pull requests are not supported";
+  }
+  if (manifest.packageManager === "PIP_TOOLS") {
+    return "pip-compile output is check only: recompile it with pip-compile";
+  }
+  if (manifest.packageManager === "BUN" && (manifest.lockfilePath?.endsWith("bun.lockb") ?? false)) {
     return "bun.lockb is binary and cannot be regenerated: switch to the text bun.lock";
   }
   return null;
-}
+};
 
 /** `true` when an update must regenerate a lockfile (a sandbox-supported manager with a lockfile present). */
-export function manifestNeedsLockfile(manifest: ManifestUpdateTarget): boolean {
-  return manifest.lockfilePath !== null && REGENERATED.has(manifest.packageManager);
-}
+export const manifestNeedsLockfile = (manifest: ManifestUpdateTarget): boolean =>
+  manifest.lockfilePath !== null && REGENERATED.has(manifest.packageManager);
 
 export interface GroupCapability {
   canCreatePr: boolean;
@@ -526,10 +623,10 @@ export interface GroupCapability {
  * Whether a group's manifests can get an update PR. Check-only manifests (Yarn, `bun.lockb`, pip-tools) block it;
  * lockfile regeneration blocks it when `options.lockfileRegeneration` is `false`.
  */
-export function groupCapability(
+export const groupCapability = (
   manifests: readonly ManifestUpdateTarget[],
   options: { lockfileRegeneration: boolean },
-): GroupCapability {
+): GroupCapability => {
   const lockfiles = [
     ...new Set(
       manifests
@@ -541,7 +638,9 @@ export function groupCapability(
   const needsLockfile = lockfiles.length > 0;
   for (const manifest of manifests) {
     const reason = manifestCheckOnlyReason(manifest);
-    if (reason) return { canCreatePr: false, needsLockfile, lockfiles, reason: `${manifest.path}: ${reason}` };
+    if (reason !== null && reason !== "") {
+      return { canCreatePr: false, needsLockfile, lockfiles, reason: `${manifest.path}: ${reason}` };
+    }
   }
   if (needsLockfile && !options.lockfileRegeneration) {
     return {
@@ -552,4 +651,4 @@ export function groupCapability(
     };
   }
   return { canCreatePr: true, needsLockfile, lockfiles, reason: null };
-}
+};

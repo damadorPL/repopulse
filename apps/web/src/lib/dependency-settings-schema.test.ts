@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { addDependencyProjectsInput, dependencySettingsInput } from "./dependency-settings-schema";
 
-describe("addDependencyProjectsInput", () => {
+describe("addDependencyProjectsInput validation", () => {
   it("accepts subscriptions and URLs with defaults", () => {
     const parsed = addDependencyProjectsInput.parse({
       sources: [{ subscriptionId: "s1" }, { repoUrlOrSlug: " vercel/next.js " }],
     });
-    expect(parsed).toEqual({
+    expect(parsed).toStrictEqual({
       sources: [{ subscriptionId: "s1" }, { repoUrlOrSlug: "vercel/next.js" }],
       updateMode: "NOTIFY",
       notifyOnFirstScan: false,
@@ -15,22 +15,22 @@ describe("addDependencyProjectsInput", () => {
   });
 
   it("rejects empty, too many, unknown keys and mixed sources", () => {
-    expect(addDependencyProjectsInput.safeParse({ sources: [] }).success).toBe(false);
+    expect(addDependencyProjectsInput.safeParse({ sources: [] }).success).toBeFalsy();
     const many = Array.from({ length: 21 }, (_, i) => ({ subscriptionId: `s${i}` }));
-    expect(addDependencyProjectsInput.safeParse({ sources: many }).success).toBe(false);
-    expect(addDependencyProjectsInput.safeParse({ sources: [{ subscriptionId: "s1" }], extra: true }).success).toBe(
-      false,
-    );
+    expect(addDependencyProjectsInput.safeParse({ sources: many }).success).toBeFalsy();
+    expect(
+      addDependencyProjectsInput.safeParse({ sources: [{ subscriptionId: "s1" }], extra: true }).success,
+    ).toBeFalsy();
     expect(
       addDependencyProjectsInput.safeParse({ sources: [{ subscriptionId: "s1", repoUrlOrSlug: "a/b" }] }).success,
-    ).toBe(false);
+    ).toBeFalsy();
     expect(
       addDependencyProjectsInput.safeParse({ sources: [{ subscriptionId: "s1" }], updateMode: "YOLO" }).success,
-    ).toBe(false);
+    ).toBeFalsy();
   });
 });
 
-describe("dependencySettingsInput", () => {
+describe("dependencySettingsInput validation", () => {
   it("validates ranges and the scan interval", () => {
     expect(
       dependencySettingsInput.safeParse({
@@ -39,11 +39,14 @@ describe("dependencySettingsInput", () => {
         maxOpenPrs: 20,
         scanIntervalHours: 168,
       }).success,
-    ).toBe(true);
-    expect(dependencySettingsInput.safeParse({ projectId: "p", minReleaseAgeDays: 31 }).success).toBe(false);
-    expect(dependencySettingsInput.safeParse({ projectId: "p", maxOpenPrs: 0 }).success).toBe(false);
-    expect(dependencySettingsInput.safeParse({ projectId: "p", scanIntervalHours: 7 }).success).toBe(false);
-    expect(dependencySettingsInput.safeParse({ projectId: "p", commitPrefix: "a\nb" }).success).toBe(false);
-    expect(dependencySettingsInput.safeParse({ projectId: "p", userId: "u2" }).success).toBe(false);
+    ).toBeTruthy();
+    expect(dependencySettingsInput.safeParse({ projectId: "p", minReleaseAgeDays: 31 }).success).toBeFalsy();
+    expect(dependencySettingsInput.safeParse({ projectId: "p", maxOpenPrs: 0 }).success).toBeFalsy();
+    expect(dependencySettingsInput.safeParse({ projectId: "p", scanIntervalHours: 7 }).success).toBeFalsy();
+  });
+
+  it("rejects multiline commit prefixes and unknown fields", () => {
+    expect(dependencySettingsInput.safeParse({ projectId: "p", commitPrefix: "a\nb" }).success).toBeFalsy();
+    expect(dependencySettingsInput.safeParse({ projectId: "p", userId: "u2" }).success).toBeFalsy();
   });
 });

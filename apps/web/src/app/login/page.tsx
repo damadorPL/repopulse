@@ -21,23 +21,21 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 type SearchParams = Promise<{ callbackUrl?: string | string[]; error?: string | string[] }>;
 
-function first(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
+const first = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);
 
-export default async function LoginPage({ searchParams }: { searchParams: SearchParams }) {
+const LoginPage = async ({ searchParams }: { searchParams: SearchParams }) => {
   const params = await searchParams;
   const redirectTo = safeCallbackUrl(first(params.callbackUrl));
   const errorCode = first(params.error);
 
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
-  if (session?.user.id) {
+  if (session !== null && session.user.id.length > 0) {
     redirect(redirectTo);
   }
   const publicRegistration = await isPublicRegistrationOpen();
 
-  async function signInWithGitHub() {
+  const signInWithGitHub = async () => {
     "use server";
     const result = await auth.api.signInSocial({
       body: {
@@ -47,10 +45,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
       },
       headers: await headers(),
     });
-    if (result.url) {
+    if (result.url !== undefined && result.url.length > 0) {
       redirect(toRoute(result.url));
     }
-  }
+  };
 
   return (
     <main className="grid min-h-dvh place-items-center bg-background p-8 text-foreground">
@@ -60,7 +58,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
           <p className="text-sm text-muted-foreground">Track GitHub releases you care about.</p>
         </div>
 
-        {errorCode ? (
+        {errorCode !== undefined && errorCode.length > 0 ? (
           <p
             role="alert"
             className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
@@ -74,15 +72,17 @@ export default async function LoginPage({ searchParams }: { searchParams: Search
             Sign in with GitHub
           </SubmitButton>
         </form>
-        {!publicRegistration ? (
+        {publicRegistration ? null : (
           <p className="text-[13px] text-muted-foreground">
             New accounts are invite-only. Existing members can sign in as usual.
           </p>
-        ) : null}
+        )}
         <p className="text-xs text-muted-foreground">
           Requests <code>read:user</code> and <code>user:email</code>. Your token is stored encrypted.
         </p>
       </section>
     </main>
   );
-}
+};
+
+export default LoginPage;

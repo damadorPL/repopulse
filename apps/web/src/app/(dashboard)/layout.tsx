@@ -8,7 +8,7 @@ import { getDepsSidebarInfo } from "@/server/deps-status";
 import { getDashboardData } from "@/server/queries/feed";
 import { requireUser } from "@/server/session";
 
-export default async function DashboardLayout({ children }: LayoutProps<"/">) {
+const DashboardLayout = async ({ children }: LayoutProps<"/">) => {
   const user = await requireUser();
   const [data, dependencies] = await Promise.all([getDashboardData(user.id), getDepsSidebarInfo(user.id)]);
 
@@ -44,4 +44,6 @@ export default async function DashboardLayout({ children }: LayoutProps<"/">) {
       </div>
     </UnreadProvider>
   );
-}
+};
+
+export default DashboardLayout;

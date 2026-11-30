@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /** GitHub owner avatar with an initial-letter fallback. */
-export function RepoAvatar({
+export const RepoAvatar = ({
   src,
   name,
   className,
@@ -9,9 +9,9 @@ export function RepoAvatar({
   src: string | null | undefined;
   name: string;
   className?: string;
-}) {
+}) => {
   const base = cn("size-9 shrink-0 rounded-md border bg-muted object-cover", className);
-  if (!src) {
+  if (src === null || src === undefined || src === "") {
     return (
       <span
         aria-hidden
@@ -33,4 +33,4 @@ export function RepoAvatar({
     />
   );
   /* oxlint-enable nextjs/no-img-element */
-}
+};

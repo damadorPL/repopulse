@@ -8,17 +8,17 @@ import { AddRepoModal } from "@/components/modals/add-repo-modal";
 import { Button } from "@/components/ui/button";
 import type { TagPill } from "@/server/queries/feed";
 
-function segment(value: string | string[] | undefined): string {
+const segment = (value: string | string[] | undefined): string => {
   const raw = Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
   try {
     return decodeURIComponent(raw);
   } catch {
     return raw;
   }
-}
+};
 
 /** "You don't track owner/name" with an Add button prefilled with the slug. */
-export function NotTrackedState({ tags }: { tags: TagPill[] }) {
+export const NotTrackedState = ({ tags }: { tags: TagPill[] }) => {
   const params = useParams<{ owner: string; name: string }>();
   const owner = segment(params.owner);
   const name = segment(params.name);
@@ -59,4 +59,4 @@ export function NotTrackedState({ tags }: { tags: TagPill[] }) {
       </div>
     </div>
   );
-}
+};

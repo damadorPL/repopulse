@@ -7,30 +7,32 @@ vi.mock("@/server/actions/github-quota", () => ({
   refreshGitHubQuotaAction: vi.fn(),
 }));
 
-describe("GitHubQuotaCard", () => {
-  it("renders healthy authenticated quota with remaining count and threshold", () => {
-    const html = renderToStaticMarkup(
-      <GitHubQuotaCard
-        initialQuota={{
-          ok: true,
-          data: {
-            limit: 5000,
-            remaining: 4500,
-            used: 500,
-            resetAt: "2026-11-05T19:30:00.000Z",
-            authenticated: true,
-            login: "admin",
-          },
-        }}
-        minQuota={500}
-      />,
-    );
+describe(GitHubQuotaCard, () => {
+  const healthyAuthenticatedQuota = {
+    ok: true as const,
+    data: {
+      limit: 5000,
+      remaining: 4500,
+      used: 500,
+      resetAt: "2026-11-05T19:30:00.000Z",
+      authenticated: true,
+      login: "admin",
+    },
+  };
+
+  it("renders healthy quota with remaining count and threshold", () => {
+    const html = renderToStaticMarkup(<GitHubQuotaCard initialQuota={healthyAuthenticatedQuota} minQuota={500} />);
 
     expect(html).toContain("GitHub API quota");
     expect(html).toContain("4,500");
     expect(html).toContain("/ 5,000");
     expect(html).toContain("500 requests used this hour");
     expect(html).toContain("Quota healthy");
+  });
+
+  it("renders authenticated login and rate limit badge", () => {
+    const html = renderToStaticMarkup(<GitHubQuotaCard initialQuota={healthyAuthenticatedQuota} minQuota={500} />);
+
     expect(html).toContain("@admin");
     expect(html).toContain("(5,000/hr)");
   });

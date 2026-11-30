@@ -22,7 +22,7 @@ const relativePath = z
       !p.startsWith("/") &&
       !p.includes("\\") &&
       !p.includes("\0") &&
-      !/^[A-Za-z]:/.test(p) &&
+      !/^[A-Za-z]:/u.test(p) &&
       p.split("/").every((segment) => segment !== ".." && segment !== "." && segment !== ""),
     { error: "must be a normalized repo-relative path" },
   );

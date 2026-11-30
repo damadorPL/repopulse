@@ -1,12 +1,13 @@
-import { loadDepsEnabled, type Prisma, type PrismaClient } from "@repopulse/db";
+import { loadDepsEnabled } from "@repopulse/db";
+import type { Prisma, PrismaClient } from "@repopulse/db";
 import {
   deduplicatedJobOptions,
   DEPS_JOB_NAMES,
   DEPS_QUEUE_NAMES,
   DEPS_SCAN_PRIORITY,
   depsScanJobId,
-  type DepsScanQueue,
 } from "@repopulse/queue";
+import type { DepsScanQueue } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
 
@@ -20,22 +21,18 @@ export const SCHEDULER_BATCH_SIZE = 200;
  * Due non-scanning projects (`DependencyProject_due_nextScanAt_id_idx`): `nextScanAt` reached or never set.
  * Paused projects (404 five times) simply have a `nextScanAt` far in the future.
  */
-function dueNonScanningProjectsWhere(now: Date): Prisma.DependencyProjectWhereInput {
-  return {
-    scanStatus: { not: "SCANNING" },
-    OR: [{ nextScanAt: null }, { nextScanAt: { lte: now } }],
-  };
-}
+const dueNonScanningProjectsWhere = (now: Date): Prisma.DependencyProjectWhereInput => ({
+  scanStatus: { not: "SCANNING" },
+  OR: [{ nextScanAt: null }, { nextScanAt: { lte: now } }],
+});
 
 /**
  * Stale `SCANNING` projects (`DependencyProject_scanning_updatedAt_idx`): belongs to a worker that died mid-scan.
  */
-function dueStaleScanningProjectsWhere(now: Date): Prisma.DependencyProjectWhereInput {
-  return {
-    scanStatus: "SCANNING",
-    updatedAt: { lt: new Date(now.getTime() - STALE_SCANNING_MS) },
-  };
-}
+const dueStaleScanningProjectsWhere = (now: Date): Prisma.DependencyProjectWhereInput => ({
+  scanStatus: "SCANNING",
+  updatedAt: { lt: new Date(now.getTime() - STALE_SCANNING_MS) },
+});
 
 export interface DepsSchedulerDeps {
   prisma: PrismaClient;
@@ -46,12 +43,12 @@ export interface DepsSchedulerDeps {
 
 export type DepsSchedulerOutcome = { status: "DISABLED" } | { status: "OK"; due: number };
 
-async function enqueueDuePass(
+const enqueueDuePass = async (
   deps: DepsSchedulerDeps,
   where: Prisma.DependencyProjectWhereInput,
   orderBy: Prisma.DependencyProjectOrderByWithRelationInput[],
   seen: Set<string>,
-): Promise<number> {
+): Promise<number> => {
   let enqueued = 0;
   let cursor: string | undefined;
   for (;;) {
@@ -60,11 +57,15 @@ async function enqueueDuePass(
       select: { id: true },
       orderBy,
       take: SCHEDULER_BATCH_SIZE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      ...(cursor !== undefined && cursor.length > 0 ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    if (batch.length === 0) break;
+    if (batch.length === 0) {
+      break;
+    }
     const fresh = batch.filter((project) => {
-      if (seen.has(project.id)) return false;
+      if (seen.has(project.id)) {
+        return false;
+      }
       seen.add(project.id);
       return true;
     });
@@ -78,11 +79,17 @@ async function enqueueDuePass(
       );
       enqueued += fresh.length;
     }
-    if (batch.length < SCHEDULER_BATCH_SIZE) break;
-    cursor = batch.at(-1)!.id;
+    if (batch.length < SCHEDULER_BATCH_SIZE) {
+      break;
+    }
+    const last = batch.at(-1);
+    if (last === undefined) {
+      break;
+    }
+    cursor = last.id;
   }
   return enqueued;
-}
+};
 
 /**
  * `deps-scheduler` tick: one `deps-scan` per due project across two indexed passes (non-scanning due, then stale
@@ -90,7 +97,7 @@ async function enqueueDuePass(
  * `keepLastIfActive: true`) prevents stacking scans when a scan is already queued or active. Nothing happens while
  * the module is disabled (Admin → Dependencies).
  */
-export async function processDepsSchedulerTick(deps: DepsSchedulerDeps): Promise<DepsSchedulerOutcome> {
+export const processDepsSchedulerTick = async (deps: DepsSchedulerDeps): Promise<DepsSchedulerOutcome> => {
   const enabled = deps.loadDepsEnabled ? await deps.loadDepsEnabled() : await loadDepsEnabled(deps.prisma);
   if (!enabled) {
     log.info(
@@ -113,4 +120,4 @@ export async function processDepsSchedulerTick(deps: DepsSchedulerDeps): Promise
     `${due} due dependency ${due === 1 ? "project" : "projects"} enqueued`,
   );
   return { status: "OK", due };
-}
+};

@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-class UnauthorizedError extends Error {}
-class ForbiddenError extends Error {}
-class GitHubAppAuthError extends Error {}
-class GitHubRateLimitError extends Error {}
-class GitHubAppKeyUnreadableError extends Error {}
+const makeErrorClass = (name: string) =>
+  class extends Error {
+    override name = name;
+  };
+
+const UnauthorizedError = makeErrorClass("UnauthorizedError");
+const ForbiddenError = makeErrorClass("ForbiddenError");
+const GitHubAppAuthError = makeErrorClass("GitHubAppAuthError");
+const GitHubRateLimitError = makeErrorClass("GitHubRateLimitError");
+const GitHubAppKeyUnreadableError = makeErrorClass("GitHubAppKeyUnreadableError");
 
 const currentUser = { id: "u1", isSuperAdmin: true, githubLogin: "admin" };
 const prisma = {
@@ -30,13 +35,13 @@ vi.mock("@repopulse/db", () => ({
   loadGitHubAppSettings,
   GITHUB_APP_SETTINGS_SELECT: {},
   encryptToken: (value: string) => `enc(${value})`,
-  decryptToken: (value: string) => value.replace(/^enc\(([\s\S]*)\)$/, "$1"),
+  decryptToken: (value: string) => value.replace(/^enc\((?<inner>[\s\S]*)\)$/u, "$<inner>"),
 }));
 vi.mock("@repopulse/github", () => ({
   GitHubAppAuthError,
   GitHubRateLimitError,
-  GitHubRepositoryNotFoundError: class extends Error {},
-  InvalidRepositoryInputError: class extends Error {},
+  GitHubRepositoryNotFoundError: makeErrorClass("GitHubRepositoryNotFoundError"),
+  InvalidRepositoryInputError: makeErrorClass("InvalidRepositoryInputError"),
   getAuthenticatedApp,
   updateAppWebhookConfig,
   buildAppManifest: ({ appBaseUrl, name }: { appBaseUrl: string; name?: string }) => ({
@@ -44,7 +49,7 @@ vi.mock("@repopulse/github", () => ({
     url: appBaseUrl,
   }),
   appManifestFormUrl: (state: string, org?: string) =>
-    org
+    org !== undefined && org !== ""
       ? `https://github.com/organizations/${org}/settings/apps/new?state=${state}`
       : `https://github.com/settings/apps/new?state=${state}`,
 }));
@@ -67,281 +72,339 @@ const SAVED_ROW = {
   githubAppWebhookSecretEncrypted: "enc(hook-secret)",
 };
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  currentUser.isSuperAdmin = true;
-  env.appBaseUrl = "https://pulse.example.com";
-  updateAppWebhookConfig.mockResolvedValue({
-    url: "https://pulse.example.com/api/github-app/webhook",
-    contentType: "json",
-    hasSecret: true,
-    insecureSsl: false,
-  });
-  loadGitHubAppSettings.mockResolvedValue({
-    appId: 42,
-    slug: "repopulse-test",
-    clientId: "Iv1.abc",
-    owner: "admin",
-    privateKey: PEM,
-    webhookSecret: null,
-  });
-  prisma.instanceSettings.findUnique.mockResolvedValue(SAVED_ROW);
-  getAuthenticatedApp.mockResolvedValue({
-    id: 42,
-    slug: "repopulse-test",
-    name: "RepoPulse (test)",
-    clientId: "Iv1.abc",
-    owner: "admin",
-    htmlUrl: "https://github.com/apps/repopulse-test",
-  });
-});
-
-describe("super admin only", () => {
-  it("returns FORBIDDEN to members and writes nothing", async () => {
-    currentUser.isSuperAdmin = false;
-    const results = await Promise.all([
-      startGitHubAppManifestAction({ organization: "" }),
-      saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM }),
-      removeGitHubAppSettingsAction(),
-      enableGitHubAppWebhooksAction(),
-    ]);
-    for (const result of results) expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-    expect(cookieStore.set).not.toHaveBeenCalled();
-    expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
-    expect(getAuthenticatedApp).not.toHaveBeenCalled();
-    expect(updateAppWebhookConfig).not.toHaveBeenCalled();
-    expect(prisma.instanceSettings.update).not.toHaveBeenCalled();
-  });
-});
-
-describe("startGitHubAppManifestAction", () => {
-  it("sets a 10-minute httpOnly state cookie and returns the GitHub form URL with the same state", async () => {
-    const result = await startGitHubAppManifestAction({ organization: "my-org", name: "RepoPulse prod" });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(cookieStore.set).toHaveBeenCalledTimes(1);
-    const [name, state, options] = cookieStore.set.mock.calls[0]!;
-    expect(name).toBe("repopulse_github_app_state");
-    expect(state).toMatch(/^[A-Za-z0-9_-]{40,}$/);
-    expect(options).toMatchObject({ httpOnly: true, sameSite: "lax", maxAge: 600, path: "/api/github-app/manifest" });
-    expect(result.data.formUrl).toBe(`https://github.com/organizations/my-org/settings/apps/new?state=${state}`);
-    expect(JSON.parse(result.data.manifest)).toEqual({ name: "RepoPulse prod", url: "https://pulse.example.com" });
-  });
-
-  it("uses a new state each time", async () => {
-    await startGitHubAppManifestAction({});
-    await startGitHubAppManifestAction({});
-    expect(cookieStore.set.mock.calls[0]![1]).not.toBe(cookieStore.set.mock.calls[1]![1]);
-  });
-
-  it("rejects an invalid organization and unknown fields", async () => {
-    await expect(startGitHubAppManifestAction({ organization: "not a login" })).resolves.toMatchObject({
-      ok: false,
-      error: { code: "INVALID_INPUT" },
+describe("github-app actions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentUser.isSuperAdmin = true;
+    env.appBaseUrl = "https://pulse.example.com";
+    updateAppWebhookConfig.mockResolvedValue({
+      url: "https://pulse.example.com/api/github-app/webhook",
+      contentType: "json",
+      hasSecret: true,
+      insecureSsl: false,
     });
-    await expect(startGitHubAppManifestAction({ organization: "", extra: 1 } as never)).resolves.toMatchObject({
-      ok: false,
-      error: { code: "INVALID_INPUT" },
-    });
-    expect(cookieStore.set).not.toHaveBeenCalled();
-  });
-
-  it("returns UNAVAILABLE when buildAppManifest throws on an invalid APP_BASE_URL", async () => {
-    env.appBaseUrl = "not-a-valid-url";
-    const github = await import("@repopulse/github");
-    vi.spyOn(github, "buildAppManifest").mockImplementationOnce(() => {
-      throw new Error("Invalid URL");
-    });
-
-    const result = await startGitHubAppManifestAction({ organization: "" });
-    expect(result).toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
-    expect(cookieStore.set).not.toHaveBeenCalled();
-  });
-});
-
-describe("saveGitHubAppSettingsAction", () => {
-  it("validates the key with GitHub and stores it encrypted; the result never contains a secret", async () => {
-    const result = await saveGitHubAppSettingsAction({
+    loadGitHubAppSettings.mockResolvedValue({
       appId: 42,
-      slug: "Repopulse-Test",
+      slug: "repopulse-test",
+      clientId: "Iv1.abc",
+      owner: "admin",
       privateKey: PEM,
-      webhookSecret: "new-secret",
+      webhookSecret: null,
     });
-    expect(result.ok).toBe(true);
-    expect(getAuthenticatedApp).toHaveBeenCalledWith({ appId: 42, privateKey: PEM });
-    const data = prisma.instanceSettings.upsert.mock.calls[0]![0].update;
-    expect(data).toMatchObject({
-      githubAppId: 42,
-      githubAppSlug: "repopulse-test",
-      githubAppClientId: "Iv1.abc",
-      githubAppOwner: "admin",
-      githubAppPrivateKeyEncrypted: `enc(${PEM})`,
-      githubAppWebhookSecretEncrypted: "enc(new-secret)",
-    });
-    const serialized = JSON.stringify(result);
-    expect(serialized).not.toContain("PRIVATE KEY");
-    expect(serialized).not.toContain("hook-secret");
-    expect(serialized).not.toContain("new-secret");
-    if (result.ok)
-      expect(result.data).toMatchObject({
-        configured: true,
-        keySaved: true,
-        keyReadable: true,
-        webhookSecretSaved: true,
-      });
-  });
-
-  it("keeps the saved webhook secret for the same App and drops it for another App", async () => {
-    await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
-    expect(prisma.instanceSettings.upsert.mock.calls[0]![0].update).not.toHaveProperty(
-      "githubAppWebhookSecretEncrypted",
-    );
-
-    prisma.instanceSettings.findUnique.mockResolvedValueOnce({ githubAppId: 7 });
-    await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
-    expect(prisma.instanceSettings.upsert.mock.calls[1]![0].update).toMatchObject({
-      githubAppWebhookSecretEncrypted: null,
-    });
-  });
-
-  it("rejects a slug or App ID that doesn't match the App GitHub returns", async () => {
-    const result = await saveGitHubAppSettingsAction({ appId: 42, slug: "other-app", privateKey: PEM });
-    expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
-    expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
-
-    getAuthenticatedApp.mockResolvedValueOnce({
-      id: 99,
+    prisma.instanceSettings.findUnique.mockResolvedValue(SAVED_ROW);
+    getAuthenticatedApp.mockResolvedValue({
+      id: 42,
       slug: "repopulse-test",
       name: "RepoPulse (test)",
       clientId: "Iv1.abc",
       owner: "admin",
       htmlUrl: "https://github.com/apps/repopulse-test",
     });
-    const mismatchedId = await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
-    expect(mismatchedId).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
-    expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
   });
 
-  it("maps a rejected key to INVALID_INPUT without echoing it", async () => {
-    getAuthenticatedApp.mockRejectedValueOnce(
-      new GitHubAppAuthError("No GitHub App matches this App id and private key."),
-    );
-    const result = await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
-    expect(result).toEqual({
-      ok: false,
-      error: { code: "INVALID_INPUT", message: "No GitHub App matches this App id and private key." },
+  describe("super admin only", () => {
+    it("returns FORBIDDEN to members and writes nothing", async () => {
+      currentUser.isSuperAdmin = false;
+      const results = await Promise.all([
+        startGitHubAppManifestAction({ organization: "" }),
+        saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM }),
+        removeGitHubAppSettingsAction(),
+        enableGitHubAppWebhooksAction(),
+      ]);
+      for (const result of results) {
+        expect(result).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+      }
+      expect(cookieStore.set).not.toHaveBeenCalled();
+      expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
+      expect(getAuthenticatedApp).not.toHaveBeenCalled();
+      expect(updateAppWebhookConfig).not.toHaveBeenCalled();
+      expect(prisma.instanceSettings.update).not.toHaveBeenCalled();
     });
-    expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["a missing id", { appId: Number.NaN, slug: "repopulse-test", privateKey: PEM }],
-    ["a bad slug", { appId: 42, slug: "Not A Slug!", privateKey: PEM }],
-    ["something that isn't a PEM", { appId: 42, slug: "repopulse-test", privateKey: "hunter2" }],
-    ["unknown fields", { appId: 42, slug: "repopulse-test", privateKey: PEM, owner: "x" }],
-  ])("rejects %s before calling GitHub", async (_label, input) => {
-    const result = await saveGitHubAppSettingsAction(input);
-    expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
-    expect(getAuthenticatedApp).not.toHaveBeenCalled();
-  });
-});
-
-describe("removeGitHubAppSettingsAction", () => {
-  it("clears every App column", async () => {
-    prisma.instanceSettings.findUnique.mockResolvedValue(null);
-    const result = await removeGitHubAppSettingsAction();
-    expect(prisma.instanceSettings.upsert.mock.calls[0]![0].update).toEqual({
-      githubAppId: null,
-      githubAppSlug: null,
-      githubAppClientId: null,
-      githubAppOwner: null,
-      githubAppPrivateKeyEncrypted: null,
-      githubAppWebhookSecretEncrypted: null,
+  describe("startGitHubAppManifestAction", () => {
+    it("sets a 10-minute httpOnly state cookie", async () => {
+      const result = await startGitHubAppManifestAction({ organization: "my-org", name: "RepoPulse prod" });
+      expect(result.ok).toBeTruthy();
+      expect(cookieStore.set).toHaveBeenCalledOnce();
+      const [firstCall] = cookieStore.set.mock.calls;
+      const [name, state, options] = firstCall ?? [];
+      expect(name).toBe("repopulse_github_app_state");
+      expect(state).toMatch(/^[A-Za-z0-9_-]{40,}$/u);
+      expect(options).toMatchObject({ httpOnly: true, sameSite: "lax", maxAge: 600, path: "/api/github-app/manifest" });
     });
-    expect(result).toMatchObject({ ok: true, data: { configured: false, keySaved: false, webhookSecretSaved: false } });
-  });
-});
 
-describe("enableGitHubAppWebhooksAction", () => {
-  const WEBHOOK_URL = "https://pulse.example.com/api/github-app/webhook";
-
-  it("generates a secret when none is saved, sends it to GitHub, then stores it encrypted", async () => {
-    const result = await enableGitHubAppWebhooksAction({});
-    expect(result).toEqual({ ok: true, data: { webhookUrl: WEBHOOK_URL, secretCreated: true } });
-    expect(updateAppWebhookConfig).toHaveBeenCalledTimes(1);
-    const [auth, config] = updateAppWebhookConfig.mock.calls[0]!;
-    expect(auth).toEqual({ appId: 42, privateKey: PEM });
-    expect(config).toMatchObject({ url: WEBHOOK_URL, contentType: "json" });
-    expect(config.secret).toMatch(/^[0-9a-f]{64}$/);
-    expect(prisma.instanceSettings.update).toHaveBeenCalledWith({
-      where: { id: 1 },
-      data: { githubAppWebhookSecretEncrypted: `enc(${config.secret})` },
+    it("returns the GitHub form URL with the cookie state and manifest payload", async () => {
+      const result = await startGitHubAppManifestAction({ organization: "my-org", name: "RepoPulse prod" });
+      expect(result.ok).toBeTruthy();
+      if (!result.ok) {
+        return;
+      }
+      const [firstCall] = cookieStore.set.mock.calls;
+      const [, state] = firstCall ?? [];
+      expect(result.data.formUrl).toBe(`https://github.com/organizations/my-org/settings/apps/new?state=${state}`);
+      expect(JSON.parse(result.data.manifest)).toStrictEqual({
+        name: "RepoPulse prod",
+        url: "https://pulse.example.com",
+      });
     });
-    expect(JSON.stringify(result)).not.toContain(config.secret);
-  });
 
-  it("reuses the saved secret unless asked to rotate it", async () => {
-    loadGitHubAppSettings.mockResolvedValue({
-      appId: 42,
-      slug: "repopulse-test",
-      clientId: null,
-      owner: null,
-      privateKey: PEM,
-      webhookSecret: "saved-secret-0123456789",
+    it("uses a new state each time", async () => {
+      await startGitHubAppManifestAction({});
+      await startGitHubAppManifestAction({});
+      const [firstCall, secondCall] = cookieStore.set.mock.calls;
+      expect(firstCall?.[1]).not.toBe(secondCall?.[1]);
     });
-    await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({ ok: true, data: { secretCreated: false } });
-    expect(updateAppWebhookConfig.mock.calls[0]![1].secret).toBe("saved-secret-0123456789");
-    expect(prisma.instanceSettings.update).not.toHaveBeenCalled();
 
-    await expect(enableGitHubAppWebhooksAction({ rotateSecret: true })).resolves.toMatchObject({
-      ok: true,
-      data: { secretCreated: true },
+    it("rejects an invalid organization and unknown fields", async () => {
+      await expect(startGitHubAppManifestAction({ organization: "not a login" })).resolves.toMatchObject({
+        ok: false,
+        error: { code: "INVALID_INPUT" },
+      });
+      await expect(startGitHubAppManifestAction({ organization: "", extra: 1 } as never)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "INVALID_INPUT" },
+      });
+      expect(cookieStore.set).not.toHaveBeenCalled();
     });
-    const rotated = updateAppWebhookConfig.mock.calls[1]![1].secret as string;
-    expect(rotated).not.toBe("saved-secret-0123456789");
-    expect(prisma.instanceSettings.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { githubAppWebhookSecretEncrypted: `enc(${rotated})` } }),
-    );
-  });
 
-  it.each([
-    "http://pulse.example.com",
-    "https://localhost:3000",
-    "https://192.168.1.20",
-    "https://repopulse",
-    "https://pulse.internal",
-  ])("is unavailable for APP_BASE_URL %s", async (appBaseUrl) => {
-    env.appBaseUrl = appBaseUrl;
-    await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
-    expect(loadGitHubAppSettings).not.toHaveBeenCalled();
-    expect(updateAppWebhookConfig).not.toHaveBeenCalled();
+    it("returns UNAVAILABLE when buildAppManifest throws on an invalid APP_BASE_URL", async () => {
+      env.appBaseUrl = "not-a-valid-url";
+      const github = await import("@repopulse/github");
+      vi.spyOn(github, "buildAppManifest").mockImplementationOnce(() => {
+        throw new Error("Invalid URL");
+      });
+
+      const result = await startGitHubAppManifestAction({ organization: "" });
+      expect(result).toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+      expect(cookieStore.set).not.toHaveBeenCalled();
+    });
   });
 
-  it("needs a configured, readable App", async () => {
-    loadGitHubAppSettings.mockResolvedValueOnce(null);
-    await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-    loadGitHubAppSettings.mockRejectedValueOnce(new GitHubAppKeyUnreadableError("can't be decrypted"));
-    await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({
-      ok: false,
-      error: { code: "UNAVAILABLE", message: "can't be decrypted" },
+  describe("saveGitHubAppSettingsAction", () => {
+    it("validates the key with GitHub and stores it encrypted", async () => {
+      const result = await saveGitHubAppSettingsAction({
+        appId: 42,
+        slug: "Repopulse-Test",
+        privateKey: PEM,
+        webhookSecret: "new-secret",
+      });
+      expect(result.ok).toBeTruthy();
+      expect(getAuthenticatedApp).toHaveBeenCalledWith({ appId: 42, privateKey: PEM });
+      const [firstCall] = prisma.instanceSettings.upsert.mock.calls;
+      const data = firstCall?.[0].update;
+      expect(data).toMatchObject({
+        githubAppId: 42,
+        githubAppSlug: "repopulse-test",
+        githubAppClientId: "Iv1.abc",
+        githubAppOwner: "admin",
+        githubAppPrivateKeyEncrypted: `enc(${PEM})`,
+        githubAppWebhookSecretEncrypted: "enc(new-secret)",
+      });
     });
-    expect(updateAppWebhookConfig).not.toHaveBeenCalled();
+
+    it("never contains a secret in the returned view model", async () => {
+      const result = await saveGitHubAppSettingsAction({
+        appId: 42,
+        slug: "Repopulse-Test",
+        privateKey: PEM,
+        webhookSecret: "new-secret",
+      });
+      const serialized = JSON.stringify(result);
+      expect(serialized).not.toContain("PRIVATE KEY");
+      expect(serialized).not.toContain("hook-secret");
+      expect(serialized).not.toContain("new-secret");
+      if (result.ok) {
+        expect(result.data).toMatchObject({
+          configured: true,
+          keySaved: true,
+          keyReadable: true,
+          webhookSecretSaved: true,
+        });
+      }
+    });
+
+    it("keeps the saved webhook secret for the same App and drops it for another App", async () => {
+      await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
+      const [firstCall] = prisma.instanceSettings.upsert.mock.calls;
+      expect(firstCall?.[0].update).not.toHaveProperty("githubAppWebhookSecretEncrypted");
+
+      prisma.instanceSettings.findUnique.mockResolvedValueOnce({ githubAppId: 7 });
+      await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
+      const [, secondCall] = prisma.instanceSettings.upsert.mock.calls;
+      expect(secondCall?.[0].update).toMatchObject({
+        githubAppWebhookSecretEncrypted: null,
+      });
+    });
+
+    it("rejects a slug or App ID that doesn't match the App GitHub returns", async () => {
+      const result = await saveGitHubAppSettingsAction({ appId: 42, slug: "other-app", privateKey: PEM });
+      expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
+      expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
+
+      getAuthenticatedApp.mockResolvedValueOnce({
+        id: 99,
+        slug: "repopulse-test",
+        name: "RepoPulse (test)",
+        clientId: "Iv1.abc",
+        owner: "admin",
+        htmlUrl: "https://github.com/apps/repopulse-test",
+      });
+      const mismatchedId = await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
+      expect(mismatchedId).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
+      expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
+    });
+
+    it("maps a rejected key to INVALID_INPUT without echoing it", async () => {
+      getAuthenticatedApp.mockRejectedValueOnce(
+        new GitHubAppAuthError("No GitHub App matches this App id and private key."),
+      );
+      const result = await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
+      expect(result).toStrictEqual({
+        ok: false,
+        error: { code: "INVALID_INPUT", message: "No GitHub App matches this App id and private key." },
+      });
+      expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a missing id", { appId: Number.NaN, slug: "repopulse-test", privateKey: PEM }],
+      ["a bad slug", { appId: 42, slug: "Not A Slug!", privateKey: PEM }],
+      ["something that isn't a PEM", { appId: 42, slug: "repopulse-test", privateKey: "hunter2" }],
+      ["unknown fields", { appId: 42, slug: "repopulse-test", privateKey: PEM, owner: "x" }],
+    ])("rejects %s before calling GitHub", async (_label, input) => {
+      const result = await saveGitHubAppSettingsAction(input);
+      expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
+      expect(getAuthenticatedApp).not.toHaveBeenCalled();
+    });
   });
 
-  it("stores nothing when GitHub rejects the change", async () => {
-    updateAppWebhookConfig.mockRejectedValueOnce(new GitHubAppAuthError("GitHub rejected the App credentials."));
-    await expect(enableGitHubAppWebhooksAction()).resolves.toEqual({
-      ok: false,
-      error: { code: "UNAVAILABLE", message: "GitHub rejected the App credentials." },
+  describe("removeGitHubAppSettingsAction", () => {
+    it("clears every App column", async () => {
+      prisma.instanceSettings.findUnique.mockResolvedValue(null);
+      const result = await removeGitHubAppSettingsAction();
+      const [firstCall] = prisma.instanceSettings.upsert.mock.calls;
+      expect(firstCall?.[0].update).toStrictEqual({
+        githubAppId: null,
+        githubAppSlug: null,
+        githubAppClientId: null,
+        githubAppOwner: null,
+        githubAppPrivateKeyEncrypted: null,
+        githubAppWebhookSecretEncrypted: null,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        data: { configured: false, keySaved: false, webhookSecretSaved: false },
+      });
     });
-    expect(prisma.instanceSettings.update).not.toHaveBeenCalled();
   });
 
-  it("rejects unknown fields", async () => {
-    await expect(enableGitHubAppWebhooksAction({ secret: "mine" } as never)).resolves.toMatchObject({
-      ok: false,
-      error: { code: "INVALID_INPUT" },
+  describe("enableGitHubAppWebhooksAction", () => {
+    const WEBHOOK_URL = "https://pulse.example.com/api/github-app/webhook";
+
+    it("generates a secret when none is saved and sends it to GitHub", async () => {
+      const result = await enableGitHubAppWebhooksAction({});
+      expect(result).toStrictEqual({ ok: true, data: { webhookUrl: WEBHOOK_URL, secretCreated: true } });
+      expect(updateAppWebhookConfig).toHaveBeenCalledOnce();
+      const [firstCall] = updateAppWebhookConfig.mock.calls;
+      const [auth, config] = firstCall ?? [];
+      expect(auth).toStrictEqual({ appId: 42, privateKey: PEM });
+      expect(config).toMatchObject({ url: WEBHOOK_URL, contentType: "json" });
+      expect(config.secret).toMatch(/^[0-9a-f]{64}$/u);
     });
-    expect(updateAppWebhookConfig).not.toHaveBeenCalled();
+
+    it("stores the generated secret encrypted without returning it", async () => {
+      const result = await enableGitHubAppWebhooksAction({});
+      const [firstCall] = updateAppWebhookConfig.mock.calls;
+      const [, config] = firstCall ?? [];
+      expect(prisma.instanceSettings.update).toHaveBeenCalledWith({
+        where: { id: 1 },
+        data: { githubAppWebhookSecretEncrypted: `enc(${config.secret})` },
+      });
+      expect(JSON.stringify(result)).not.toContain(config.secret);
+    });
+
+    it("reuses the saved secret by default", async () => {
+      loadGitHubAppSettings.mockResolvedValue({
+        appId: 42,
+        slug: "repopulse-test",
+        clientId: null,
+        owner: null,
+        privateKey: PEM,
+        webhookSecret: "saved-secret-0123456789",
+      });
+      await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({
+        ok: true,
+        data: { secretCreated: false },
+      });
+      const [firstCall] = updateAppWebhookConfig.mock.calls;
+      expect(firstCall?.[1].secret).toBe("saved-secret-0123456789");
+      expect(prisma.instanceSettings.update).not.toHaveBeenCalled();
+    });
+
+    it("rotates the saved secret when requested", async () => {
+      loadGitHubAppSettings.mockResolvedValue({
+        appId: 42,
+        slug: "repopulse-test",
+        clientId: null,
+        owner: null,
+        privateKey: PEM,
+        webhookSecret: "saved-secret-0123456789",
+      });
+      await expect(enableGitHubAppWebhooksAction({ rotateSecret: true })).resolves.toMatchObject({
+        ok: true,
+        data: { secretCreated: true },
+      });
+      const [firstCall] = updateAppWebhookConfig.mock.calls;
+      const rotated = firstCall?.[1].secret as string;
+      expect(rotated).not.toBe("saved-secret-0123456789");
+      expect(prisma.instanceSettings.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { githubAppWebhookSecretEncrypted: `enc(${rotated})` } }),
+      );
+    });
+
+    it.each([
+      "http://pulse.example.com",
+      "https://localhost:3000",
+      "https://192.168.1.20",
+      "https://repopulse",
+      "https://pulse.internal",
+    ])("is unavailable for APP_BASE_URL %s", async (appBaseUrl) => {
+      env.appBaseUrl = appBaseUrl;
+      await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({
+        ok: false,
+        error: { code: "UNAVAILABLE" },
+      });
+      expect(loadGitHubAppSettings).not.toHaveBeenCalled();
+      expect(updateAppWebhookConfig).not.toHaveBeenCalled();
+    });
+
+    it("needs a configured, readable App", async () => {
+      loadGitHubAppSettings.mockResolvedValueOnce(null);
+      await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      loadGitHubAppSettings.mockRejectedValueOnce(new GitHubAppKeyUnreadableError("can't be decrypted"));
+      await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({
+        ok: false,
+        error: { code: "UNAVAILABLE", message: "can't be decrypted" },
+      });
+      expect(updateAppWebhookConfig).not.toHaveBeenCalled();
+    });
+
+    it("stores nothing when GitHub rejects the change", async () => {
+      updateAppWebhookConfig.mockRejectedValueOnce(new GitHubAppAuthError("GitHub rejected the App credentials."));
+      await expect(enableGitHubAppWebhooksAction()).resolves.toStrictEqual({
+        ok: false,
+        error: { code: "UNAVAILABLE", message: "GitHub rejected the App credentials." },
+      });
+      expect(prisma.instanceSettings.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects unknown fields", async () => {
+      await expect(enableGitHubAppWebhooksAction({ secret: "mine" } as never)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "INVALID_INPUT" },
+      });
+      expect(updateAppWebhookConfig).not.toHaveBeenCalled();
+    });
   });
 });

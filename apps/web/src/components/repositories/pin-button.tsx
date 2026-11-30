@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { updateSubscriptionSettingsAction } from "@/server/actions/repositories";
 
 /** Pins a repository to the top of `/repositories`. */
-export function PinButton({
+export const PinButton = ({
   subscriptionId,
   fullName,
   isPinned,
@@ -20,25 +20,28 @@ export function PinButton({
   fullName: string;
   isPinned: boolean;
   withLabel?: boolean;
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [pinned, setPinned] = useOptimistic(isPinned);
   const label = pinned ? `Unpin ${fullName}` : `Pin ${fullName} to the top`;
+  const buttonText = pinned ? "Pinned" : "Pin";
 
-  function toggle() {
+  const toggle = () => {
     const nextPinned = !pinned;
     startTransition(async () => {
       setPinned(nextPinned);
       const result = await updateSubscriptionSettingsAction({ subscriptionId, isPinned: nextPinned });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
       toast.success(nextPinned ? `Pinned ${fullName}` : `Unpinned ${fullName}`);
     });
-  }
+  };
 
   return (
     <Button
@@ -52,7 +55,7 @@ export function PinButton({
       className={cn(!withLabel && (pinned ? "text-foreground" : "text-muted-foreground"))}
     >
       <PinIcon className={cn(pinned && "fill-current")} />
-      {withLabel ? (pinned ? "Pinned" : "Pin") : null}
+      {withLabel ? buttonText : null}
     </Button>
   );
-}
+};

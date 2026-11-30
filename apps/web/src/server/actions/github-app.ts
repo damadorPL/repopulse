@@ -22,43 +22,45 @@ import {
 import { resolveAppBaseUrl } from "@repopulse/notifications";
 
 import { githubAppWebhookTarget } from "@/lib/github-app";
-import {
-  enableGitHubAppWebhooksInput,
-  githubAppManifestInput,
-  githubAppManualInput,
-  type EnableGitHubAppWebhooksInput,
-  type GitHubAppManifestInput,
-  type GitHubAppManualInput,
+import { enableGitHubAppWebhooksInput, githubAppManifestInput, githubAppManualInput } from "@/lib/github-app-schema";
+import type {
+  EnableGitHubAppWebhooksInput,
+  GitHubAppManifestInput,
+  GitHubAppManualInput,
 } from "@/lib/github-app-schema";
-import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import {
   createManifestState,
   GITHUB_APP_ADMIN_PATH,
   GITHUB_APP_STATE_COOKIE,
   githubAppStateCookieOptions,
 } from "@/server/github-app";
-import { getGitHubAppView, type GitHubAppView } from "@/server/queries/github-app";
+import { getGitHubAppView } from "@/server/queries/github-app";
+import type { GitHubAppView } from "@/server/queries/github-app";
 import { getSuperAdminOrThrow } from "@/server/session";
 
-function revalidateGitHubApp(): void {
+const revalidateGitHubApp = (): void => {
   revalidatePath(GITHUB_APP_ADMIN_PATH);
   revalidatePath("/admin");
   revalidatePath("/admin/dependencies");
   revalidatePath("/dependencies", "layout");
-}
+};
 
 /**
  * Step 1 of the manifest flow: sets the `state` cookie (httpOnly, sameSite=lax, 10 minutes) and returns
  * where the browser posts the manifest. The client then submits a plain form (`manifest=<json>`) to
  * `formUrl`; GitHub sends the browser back to `/api/github-app/manifest/callback?code=…&state=…`.
  */
-export async function startGitHubAppManifestAction(
+export const startGitHubAppManifestAction = async (
   input: GitHubAppManifestInput,
-): Promise<ActionResult<{ formUrl: string; manifest: string }>> {
+): Promise<ActionResult<{ formUrl: string; manifest: string }>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = githubAppManifestInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { organization, name } = parsed.data;
 
     let manifest: Record<string, unknown>;
@@ -69,34 +71,42 @@ export async function startGitHubAppManifestAction(
     }
     const state = createManifestState();
     const formUrl = appManifestFormUrl(state, organization || undefined);
-    (await cookies()).set(GITHUB_APP_STATE_COOKIE, state, githubAppStateCookieOptions());
+    const cookieStore = await cookies();
+    cookieStore.set(GITHUB_APP_STATE_COOKIE, state, githubAppStateCookieOptions());
     return ok({ formUrl, manifest: JSON.stringify(manifest) });
   } catch (error) {
     return toActionError(error, "startGitHubAppManifestAction");
   }
-}
+};
 
 /**
  * Manual setup (an existing App, or when the manifest flow isn't possible): App id, slug and private key.
  * The pair is validated by signing a JWT and calling `GET /app`; the slug must be the one GitHub returns.
  * Returns the view model, which never contains the key or the webhook secret.
  */
-export async function saveGitHubAppSettingsAction(input: GitHubAppManualInput): Promise<ActionResult<GitHubAppView>> {
+export const saveGitHubAppSettingsAction = async (
+  input: GitHubAppManualInput,
+): Promise<ActionResult<GitHubAppView>> => {
   try {
     const admin = await getSuperAdminOrThrow();
     const parsed = githubAppManualInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { appId, slug, privateKey, webhookSecret } = parsed.data;
 
     let app: Awaited<ReturnType<typeof getAuthenticatedApp>>;
     try {
       app = await getAuthenticatedApp({ appId, privateKey });
     } catch (error) {
-      if (error instanceof GitHubAppAuthError) return fail("INVALID_INPUT", error.message);
+      if (error instanceof GitHubAppAuthError) {
+        return fail("INVALID_INPUT", error.message);
+      }
       throw error;
     }
-    if (app.id !== appId)
+    if (app.id !== appId) {
       return fail("INVALID_INPUT", "GitHub returned a different App for this key. Check the App ID.");
+    }
     if (app.slug.toLowerCase() !== slug) {
       return fail("INVALID_INPUT", `This key belongs to the App “${app.slug}”, not “${slug}”. Check the slug.`);
     }
@@ -106,11 +116,12 @@ export async function saveGitHubAppSettingsAction(input: GitHubAppManualInput): 
       select: { githubAppId: true },
     });
     // A webhook secret belongs to one App: keep the saved one only when the App is the same.
-    const secretUpdate = webhookSecret
-      ? { githubAppWebhookSecretEncrypted: encryptToken(webhookSecret) }
-      : current?.githubAppId === app.id
-        ? {}
-        : { githubAppWebhookSecretEncrypted: null };
+    let secretUpdate: { githubAppWebhookSecretEncrypted?: string | null } = {};
+    if (webhookSecret) {
+      secretUpdate = { githubAppWebhookSecretEncrypted: encryptToken(webhookSecret) };
+    } else if (current?.githubAppId !== app.id) {
+      secretUpdate = { githubAppWebhookSecretEncrypted: null };
+    }
     const data = {
       githubAppId: app.id,
       githubAppSlug: app.slug,
@@ -129,13 +140,13 @@ export async function saveGitHubAppSettingsAction(input: GitHubAppManualInput): 
   } catch (error) {
     return toActionError(error, "saveGitHubAppSettingsAction");
   }
-}
+};
 
 /**
  * Forgets the App (id, slug, key, secret). The App itself stays on GitHub: delete it there too. Dependency
  * projects keep working in notify mode; PR modes need an App again.
  */
-export async function removeGitHubAppSettingsAction(): Promise<ActionResult<GitHubAppView>> {
+export const removeGitHubAppSettingsAction = async (): Promise<ActionResult<GitHubAppView>> => {
   try {
     const admin = await getSuperAdminOrThrow();
     const data = {
@@ -156,7 +167,7 @@ export async function removeGitHubAppSettingsAction(): Promise<ActionResult<GitH
   } catch (error) {
     return toActionError(error, "removeGitHubAppSettingsAction");
   }
-}
+};
 
 export interface EnableGitHubAppWebhooksResult {
   /** Where GitHub now delivers the App's webhooks. */
@@ -173,35 +184,47 @@ export interface EnableGitHubAppWebhooksResult {
  * GitHub's API can't activate the hook or subscribe to events: the super admin then ticks "Active"
  * and the Push + Pull request events in the App's settings (the page shows these steps).
  */
-export async function enableGitHubAppWebhooksAction(
+export const enableGitHubAppWebhooksAction = async (
   input: EnableGitHubAppWebhooksInput = {},
-): Promise<ActionResult<EnableGitHubAppWebhooksResult>> {
+): Promise<ActionResult<EnableGitHubAppWebhooksResult>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = enableGitHubAppWebhooksInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const target = githubAppWebhookTarget(resolveAppBaseUrl());
-    if (target.url === null) return fail("UNAVAILABLE", target.reason);
+    if (target.url === null) {
+      return fail("UNAVAILABLE", target.reason);
+    }
 
     let app: Awaited<ReturnType<typeof loadGitHubAppSettings>>;
     try {
       app = await loadGitHubAppSettings(prisma);
     } catch (error) {
-      if (error instanceof GitHubAppKeyUnreadableError) return fail("UNAVAILABLE", error.message);
+      if (error instanceof GitHubAppKeyUnreadableError) {
+        return fail("UNAVAILABLE", error.message);
+      }
       throw error;
     }
-    if (!app) return fail("NOT_FOUND", "Set up the GitHub App first.");
+    if (!app) {
+      return fail("NOT_FOUND", "Set up the GitHub App first.");
+    }
 
-    const secretCreated = parsed.data.rotateSecret || !app.webhookSecret;
-    const secret = secretCreated || !app.webhookSecret ? randomBytes(32).toString("hex") : app.webhookSecret;
+    const existingSecret = app.webhookSecret !== null && app.webhookSecret !== "" ? app.webhookSecret : null;
+    const secretCreated = parsed.data.rotateSecret || existingSecret === null;
+    const secret =
+      parsed.data.rotateSecret || existingSecret === null ? randomBytes(32).toString("hex") : existingSecret;
     try {
       await updateAppWebhookConfig(
         { appId: app.appId, privateKey: app.privateKey },
         { url: target.url, secret, contentType: "json" },
       );
     } catch (error) {
-      if (error instanceof GitHubAppAuthError) return fail("UNAVAILABLE", error.message);
+      if (error instanceof GitHubAppAuthError) {
+        return fail("UNAVAILABLE", error.message);
+      }
       throw error;
     }
     // Stored only after GitHub accepted it: a failed call leaves the saved secret (and GitHub's) unchanged.
@@ -216,4 +239,4 @@ export async function enableGitHubAppWebhooksAction(
   } catch (error) {
     return toActionError(error, "enableGitHubAppWebhooksAction");
   }
-}
+};

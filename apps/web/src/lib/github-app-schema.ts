@@ -3,9 +3,9 @@ import { z } from "zod";
 import { GITHUB_APP_KEY_MAX_LENGTH, GITHUB_APP_NAME_MAX, GITHUB_APP_WEBHOOK_SECRET_MAX_LENGTH } from "./github-app";
 
 /** GitHub logins (users and organizations): alphanumerics and single hyphens, at most 39 characters. */
-const GITHUB_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const GITHUB_LOGIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/u;
 /** App slugs as GitHub generates them from the name: lowercase letters, digits and hyphens. */
-const APP_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/;
+const APP_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/u;
 
 export const githubAppManifestInput = z.strictObject({
   organization: z
@@ -41,7 +41,7 @@ export const githubAppManualInput = z.strictObject({
     .min(1, "Paste the App's private key (.pem)")
     .max(GITHUB_APP_KEY_MAX_LENGTH, "That private key is too long")
     .refine(
-      (v) => /-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(v) && /-----END (?:RSA )?PRIVATE KEY-----/.test(v),
+      (v) => /-----BEGIN (?:RSA )?PRIVATE KEY-----/u.test(v) && /-----END (?:RSA )?PRIVATE KEY-----/u.test(v),
       "Paste the whole .pem file, including the BEGIN and END lines",
     ),
   /** Optional. Empty keeps the saved secret when the App id is unchanged. */

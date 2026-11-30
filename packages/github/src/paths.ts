@@ -77,26 +77,30 @@ interface CommitListItem {
 interface CommitDetailData {
   sha: string;
   stats?: { additions?: number; deletions?: number; total?: number };
-  files?: Array<{ filename: string; status: string; additions: number; deletions: number; previous_filename?: string }>;
+  files?: { filename: string; status: string; additions: number; deletions: number; previous_filename?: string }[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-function parseCommitAuthorBlock(raw: unknown): { name?: string | null; date?: string | null } | null {
-  if (!isRecord(raw)) return null;
+const parseCommitAuthorBlock = (raw: unknown): { name?: string | null; date?: string | null } | null => {
+  if (!isRecord(raw)) {
+    return null;
+  }
   return {
     name: typeof raw.name === "string" ? raw.name : null,
     date: typeof raw.date === "string" ? raw.date : null,
   };
-}
+};
 
-function parseCommitList(raw: unknown): CommitListItem[] {
-  if (!Array.isArray(raw)) return [];
+const parseCommitList = (raw: unknown): CommitListItem[] => {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
   const items: CommitListItem[] = [];
   for (const entry of raw) {
-    if (!isRecord(entry) || typeof entry.sha !== "string" || typeof entry.html_url !== "string") continue;
+    if (!isRecord(entry) || typeof entry.sha !== "string" || typeof entry.html_url !== "string") {
+      continue;
+    }
     const commit = isRecord(entry.commit) ? entry.commit : {};
     items.push({
       sha: entry.sha,
@@ -110,9 +114,9 @@ function parseCommitList(raw: unknown): CommitListItem[] {
     });
   }
   return items;
-}
+};
 
-function parseCommitDetail(raw: unknown): CommitDetailData {
+const parseCommitDetail = (raw: unknown): CommitDetailData => {
   if (!isRecord(raw) || typeof raw.sha !== "string") {
     throw new Error("GitHub returned an unexpected commit detail payload.");
   }
@@ -145,31 +149,29 @@ function parseCommitDetail(raw: unknown): CommitDetailData {
       }
     : undefined;
   return { sha: raw.sha, ...(stats ? { stats } : {}), files };
-}
+};
 
-function requestOptions(signal: AbortSignal | undefined) {
-  return signal ? { request: { signal } } : {};
-}
+const requestOptions = (signal: AbortSignal | undefined) => (signal ? { request: { signal } } : {});
 
 /** Maps one item of the commits list. */
-export function mapCommitListItem(item: CommitListItem): PathCommitSummary {
+export const mapCommitListItem = (item: CommitListItem): PathCommitSummary => {
   const date = item.commit.committer?.date ?? item.commit.author?.date;
   const authorTrimmed = item.commit.author?.name?.trim();
   return {
     sha: item.sha,
     htmlUrl: item.html_url,
     message: item.commit.message,
-    committedDate: date ? new Date(date) : new Date(0),
+    committedDate: date !== undefined && date !== null && date !== "" ? new Date(date) : new Date(0),
     authorName: authorTrimmed !== undefined && authorTrimmed.length > 0 ? authorTrimmed : null,
     authorLogin: item.author?.login ?? null,
   };
-}
+};
 
 /**
  * The newest commits on the default branch that touch `path` (a file, or anything inside a
  * folder), newest first. Works anonymously, but a token gets the larger quota.
  */
-export async function fetchCommitsForPath(params: {
+export const fetchCommitsForPath = async (params: {
   owner: string;
   name: string;
   path: string;
@@ -180,7 +182,7 @@ export async function fetchCommitsForPath(params: {
   accessToken?: string | null;
   octokit?: Octokit;
   signal?: AbortSignal;
-}): Promise<PathCommitSummary[]> {
+}): Promise<PathCommitSummary[]> => {
   const { owner, name, path, first = PATH_COMMITS_PAGE_SIZE } = params;
   const octokit = params.octokit ?? createOctokit({ accessToken: params.accessToken });
   try {
@@ -189,30 +191,36 @@ export async function fetchCommitsForPath(params: {
       repo: name,
       path,
       per_page: first,
-      ...(params.since ? { since: params.since } : {}),
-      ...(params.etag ? { headers: { "If-None-Match": params.etag } } : {}),
+      ...(params.since !== undefined && params.since !== "" ? { since: params.since } : {}),
+      ...(params.etag !== undefined && params.etag !== null && params.etag !== ""
+        ? { headers: { "If-None-Match": params.etag } }
+        : {}),
       ...requestOptions(params.signal),
     });
     const etag = typeof response.headers.etag === "string" ? response.headers.etag : null;
     params.onEtag?.(etag);
     return parseCommitList(response.data).map(mapCommitListItem);
   } catch (error) {
-    if (isGitHubHttpError(error) && error.status === 304) return [];
+    if (isGitHubHttpError(error) && error.status === 304) {
+      return [];
+    }
     // 409 "Git Repository is empty": no commits yet.
-    if (isGitHubHttpError(error) && error.status === 409) return [];
+    if (isGitHubHttpError(error) && error.status === 409) {
+      return [];
+    }
     rethrowGitHubError(error, owner, name);
   }
-}
+};
 
 /** The files and line counts of one commit (`GET /repos/{owner}/{repo}/commits/{ref}`). */
-export async function fetchCommitDetail(params: {
+export const fetchCommitDetail = async (params: {
   owner: string;
   name: string;
   ref: string;
   accessToken?: string | null;
   octokit?: Octokit;
   signal?: AbortSignal;
-}): Promise<CommitDetail> {
+}): Promise<CommitDetail> => {
   const { owner, name, ref } = params;
   const octokit = params.octokit ?? createOctokit({ accessToken: params.accessToken });
   try {
@@ -231,7 +239,9 @@ export async function fetchCommitDetail(params: {
         additions: file.additions,
         deletions: file.deletions,
       };
-      if (file.previous_filename) entry.previousFilename = file.previous_filename;
+      if (file.previous_filename !== undefined && file.previous_filename !== "") {
+        entry.previousFilename = file.previous_filename;
+      }
       return entry;
     });
     const linkHeader = typeof response.headers.link === "string" ? response.headers.link : undefined;
@@ -248,67 +258,68 @@ export async function fetchCommitDetail(params: {
   } catch (error) {
     rethrowGitHubError(error, owner, name);
   }
-}
+};
 
 // ---------------------------------------------------------------------------
 // Pure mapping
 // ---------------------------------------------------------------------------
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** Inline code that survives backticks in the text. */
-function code(text: string): string {
-  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+const code = (text: string): string => {
+  const longestRun = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
   const fence = "`".repeat(longestRun + 1);
   const pad = longestRun > 0 ? " " : "";
   return `${fence}${pad}${text}${pad}${fence}`;
-}
+};
 
 /** Everything after the subject line, trimmed. */
-function bodyOf(message: string): string {
-  const newline = message.search(/\r?\n/);
-  return newline === -1 ? "" : message.slice(newline).replace(/\r\n?/g, "\n").trim();
-}
+const bodyOf = (message: string): string => {
+  const newline = message.search(/\r?\n/u);
+  return newline === -1 ? "" : message.slice(newline).replaceAll(/\r\n?/gu, "\n").trim();
+};
 
-function fileLine(file: CommitFileChange): string {
+const fileLine = (file: CommitFileChange): string => {
   const notes: string[] = [`+${file.additions} / -${file.deletions}`];
-  if (file.status === "added") notes.push("added");
-  else if (file.status === "removed") notes.push("removed");
-  else if (file.status === "renamed" && file.previousFilename)
+  if (file.status === "added") {
+    notes.push("added");
+  } else if (file.status === "removed") {
+    notes.push("removed");
+  } else if (file.status === "renamed" && file.previousFilename !== undefined && file.previousFilename !== "") {
     notes.push(`renamed from ${code(file.previousFilename)}`);
+  }
   return `- ${code(file.filename)} (${notes.join(", ")})`;
-}
+};
 
-function touchesAny(file: CommitFileChange, watchedPaths: readonly string[]): boolean {
-  return watchedPaths.some(
+const touchesAny = (file: CommitFileChange, watchedPaths: readonly string[]): boolean =>
+  watchedPaths.some(
     (watched) =>
       commitMatchesPath(file.filename, watched) ||
       (file.previousFilename !== undefined && commitMatchesPath(file.previousFilename, watched)),
   );
-}
 
 /**
  * Markdown changelog of a commit: the message body, the author, the changed files with line counts
  * (files under the watched paths first, capped at {@link COMMIT_CHANGELOG_MAX_FILES}) and the commit
  * link. Without `detail` (the request failed), the watched paths it was found through instead.
  */
-export function buildCommitChangelog(
+export const buildCommitChangelog = (
   commit: PathCommitSummary,
   detail: CommitDetail | null,
   matchedPaths: readonly string[],
-): string {
+): string => {
   const parts: string[] = [];
   const body = bodyOf(commit.message);
-  if (body) parts.push(body);
+  if (body) {
+    parts.push(body);
+  }
 
-  const author = commit.authorLogin
-    ? `**@${commit.authorLogin}**`
-    : commit.authorName
-      ? `**${commit.authorName}**`
-      : null;
-  if (author) parts.push(`Committed by ${author}`);
+  if (commit.authorLogin !== null && commit.authorLogin !== "") {
+    parts.push(`Committed by **@${commit.authorLogin}**`);
+  } else if (commit.authorName !== null && commit.authorName !== "") {
+    parts.push(`Committed by **${commit.authorName}**`);
+  }
 
   const link = `[View commit ${code(commit.sha.slice(0, 7))} on GitHub](${commit.htmlUrl})`;
   if (detail) {
@@ -319,12 +330,11 @@ export function buildCommitChangelog(
     const shown = files.slice(0, COMMIT_CHANGELOG_MAX_FILES);
     const lines = shown.map(fileLine);
     const hidden = files.length - shown.length;
-    if (hidden > 0 || detail.filesTruncated) {
-      lines.push(detail.filesTruncated ? "- …and more files" : `- …and ${plural(hidden, "more file")}`);
+    const isTruncated = detail.filesTruncated === true;
+    if (hidden > 0 || isTruncated) {
+      lines.push(isTruncated ? "- …and more files" : `- …and ${plural(hidden, "more file")}`);
     }
-    const fileCount = detail.filesTruncated
-      ? `${files.length}+ files changed`
-      : `${plural(files.length, "file")} changed`;
+    const fileCount = isTruncated ? `${files.length}+ files changed` : `${plural(files.length, "file")} changed`;
     parts.push(
       "### Changed files",
       lines.length > 0 ? lines.join("\n") : "_No file changes listed._",
@@ -334,21 +344,23 @@ export function buildCommitChangelog(
     parts.push("### Watched paths", matchedPaths.map((path) => `- ${code(path)}`).join("\n") || "_None._", link);
   }
   return parts.join("\n\n");
-}
+};
 
 /**
  * Maps a commit to the `Release` row shape. `changedPaths` holds every changed file (renames:
  * both names) plus the watched paths the commit was found through, so it still matches them when
  * the file list is missing or truncated.
  */
-export function mapPathCommit(
+export const mapPathCommit = (
   commit: PathCommitSummary,
   detail: CommitDetail | null,
   matchedPaths: readonly string[],
-): MappedPathCommit {
+): MappedPathCommit => {
   const tagName = commit.sha.slice(0, 7);
   const changed = (detail?.files ?? []).flatMap((file) =>
-    file.previousFilename ? [file.filename, file.previousFilename] : [file.filename],
+    file.previousFilename !== undefined && file.previousFilename !== ""
+      ? [file.filename, file.previousFilename]
+      : [file.filename],
   );
   return {
     source: "COMMIT",
@@ -364,4 +376,4 @@ export function mapPathCommit(
     publishedAt: commit.committedDate,
     changedPaths: [...new Set([...changed, ...matchedPaths])],
   };
-}
+};

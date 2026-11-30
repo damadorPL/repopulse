@@ -1,14 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useOptimistic, useState, useTransition, type SubmitEvent } from "react";
+import { useId, useOptimistic, useState, useTransition } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { isTrackMode, PATHS_OPTION, TRACK_MODE_OPTIONS, type TrackModeValue } from "@/lib/track-modes";
+import { isTrackMode, PATHS_OPTION, TRACK_MODE_OPTIONS } from "@/lib/track-modes";
+import type { TrackModeValue } from "@/lib/track-modes";
 import { validateWatchedPaths } from "@/lib/watched-paths";
 import { updateSubscriptionSettingsAction, updateTrackModeAction } from "@/server/actions/repositories";
 
@@ -19,11 +21,10 @@ interface Tracking {
   trackPaths: boolean;
 }
 
-function samePaths(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((path, i) => path === b[i]);
-}
+const samePaths = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((path, i) => path === b[i]);
 
-function notifyTrackingImports(fullName: string, data: { importingPaths: boolean; importingTags: boolean }) {
+const notifyTrackingImports = (fullName: string, data: { importingPaths: boolean; importingTags: boolean }) => {
   toast.success(`Tracking of ${fullName} updated`);
   if (data.importingPaths) {
     toast.info(`Importing commits of ${fullName}…`, {
@@ -35,9 +36,9 @@ function notifyTrackingImports(fullName: string, data: { importingPaths: boolean
       description: "Tags without a GitHub release appear in the feed in a moment.",
     });
   }
-}
+};
 
-function WatchedPathsForm({
+const WatchedPathsForm = ({
   pathsId,
   fullName,
   enabling,
@@ -63,7 +64,8 @@ function WatchedPathsForm({
   onDraftChange: (next: string) => void;
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
   onCancel: () => void;
-}) {
+}) => {
+  const idleSubmitLabel = enabling ? "Save and watch" : "Save paths";
   return (
     <form onSubmit={onSubmit} className="grid gap-2">
       <Label htmlFor={pathsId} className="sr-only">
@@ -85,7 +87,7 @@ function WatchedPathsForm({
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={pending || !dirty || (paths.length === 0 && !draft.trim())}>
-          {pending ? "Saving…" : enabling ? "Save and watch" : "Save paths"}
+          {pending ? "Saving…" : idleSubmitLabel}
         </Button>
         {dirty ? (
           <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onCancel}>
@@ -95,9 +97,9 @@ function WatchedPathsForm({
       </div>
     </form>
   );
-}
+};
 
-function PrereleaseToggleRow({
+const PrereleaseToggleRow = ({
   id,
   checked,
   pending,
@@ -107,20 +109,18 @@ function PrereleaseToggleRow({
   checked: boolean;
   pending: boolean;
   onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
-      <div className="flex items-center gap-2">
-        <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={pending} />
-        <Label htmlFor={id}>Include pre-releases</Label>
-      </div>
-      <p className="text-xs text-muted-foreground sm:pt-0.5">
-        Alpha, beta and release candidates. Turning this on marks the stored pre-releases among the 10 newest updates as
-        unread; turning it off removes unread pre-releases from your feed.
-      </p>
+}) => (
+  <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
+    <div className="flex items-center gap-2">
+      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={pending} />
+      <Label htmlFor={id}>Include pre-releases</Label>
     </div>
-  );
-}
+    <p className="text-xs text-muted-foreground sm:pt-0.5">
+      Alpha, beta and release candidates. Turning this on marks the stored pre-releases among the 10 newest updates as
+      unread; turning it off removes unread pre-releases from your feed.
+    </p>
+  </div>
+);
 
 /**
  * The Tracking section of the repository settings page: release mode, "Files / folders"
@@ -128,7 +128,7 @@ function PrereleaseToggleRow({
  * `updateTrackModeAction` (and pre-releases via `updateSubscriptionSettingsAction`). Something must stay tracked: choosing "No releases" without
  * watched paths, or turning "Files / folders" on, saves together with the paths.
  */
-export function TrackingSettings({
+export const TrackingSettings = ({
   subscriptionId,
   fullName,
   trackMode,
@@ -142,7 +142,7 @@ export function TrackingSettings({
   trackPaths: boolean;
   watchedPaths: string[];
   includePrereleases: boolean;
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [optimistic, setOptimistic] = useOptimistic<Tracking>({ trackMode, trackPaths });
@@ -167,13 +167,17 @@ export function TrackingSettings({
 
   const editorOpen = optimistic.trackPaths || enabling !== null;
 
-  function handleError(code: string, message: string, inline: boolean) {
-    if (code === "UNAUTHORIZED") router.push("/login");
-    if (inline) setPathsError(message);
+  const handleError = (code: string, message: string, inline: boolean) => {
+    if (code === "UNAUTHORIZED") {
+      router.push("/login");
+    }
+    if (inline) {
+      setPathsError(message);
+    }
     toast.error(message);
-  }
+  };
 
-  function save(next: Tracking, nextPaths?: string[], onDone?: () => void) {
+  const save = (next: Tracking, nextPaths?: string[], onDone?: () => void) => {
     startTransition(async () => {
       setOptimistic(next);
       const result = await updateTrackModeAction({
@@ -188,10 +192,12 @@ export function TrackingSettings({
       onDone?.();
       notifyTrackingImports(fullName, result.data);
     });
-  }
+  };
 
-  function changeMode(value: string) {
-    if (!isTrackMode(value) || value === optimistic.trackMode) return;
+  const changeMode = (value: string) => {
+    if (!isTrackMode(value) || value === optimistic.trackMode) {
+      return;
+    }
     // "No releases" alone would track nothing: ask for paths first.
     if (value === "NONE" && !optimistic.trackPaths) {
       setEnabling({ mode: "NONE" });
@@ -199,9 +205,9 @@ export function TrackingSettings({
       return;
     }
     save({ ...optimistic, trackMode: value });
-  }
+  };
 
-  function togglePaths(checked: boolean) {
+  const togglePaths = (checked: boolean) => {
     setPathsError(null);
     if (checked) {
       setEnabling({ mode: null });
@@ -214,9 +220,9 @@ export function TrackingSettings({
       return;
     }
     save({ ...optimistic, trackPaths: false });
-  }
+  };
 
-  function submitPaths(event: SubmitEvent<HTMLFormElement>) {
+  const submitPaths = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     // Include text typed but not yet added as a chip.
     const validation = validateWatchedPaths([...paths, draft]);
@@ -224,12 +230,12 @@ export function TrackingSettings({
       setPathsError(validation.message);
       return;
     }
-    save({ trackMode: enabling?.mode ?? optimistic.trackMode, trackPaths: true }, validation.paths, () =>
-      setEnabling(null),
-    );
-  }
+    save({ trackMode: enabling?.mode ?? optimistic.trackMode, trackPaths: true }, validation.paths, () => {
+      setEnabling(null);
+    });
+  };
 
-  function togglePrereleases(checked: boolean) {
+  const togglePrereleases = (checked: boolean) => {
     startTransition(async () => {
       setPrereleases(checked);
       const result = await updateSubscriptionSettingsAction({ subscriptionId, includePrereleases: checked });
@@ -241,7 +247,7 @@ export function TrackingSettings({
         checked ? `Pre-releases of ${fullName} now show in your feed` : `Pre-releases of ${fullName} are hidden`,
       );
     });
-  }
+  };
 
   const pathsLocked = optimistic.trackPaths && optimistic.trackMode === "NONE";
   const dirty = enabling !== null || !samePaths(paths, watchedPaths) || draft.trim() !== "";
@@ -319,9 +325,9 @@ export function TrackingSettings({
         )}
       </div>
 
-      {optimistic.trackMode !== "NONE" ? (
+      {optimistic.trackMode === "NONE" ? null : (
         <PrereleaseToggleRow id={prereleaseId} checked={prereleases} pending={pending} onChange={togglePrereleases} />
-      ) : null}
+      )}
     </div>
   );
-}
+};

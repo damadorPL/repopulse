@@ -7,9 +7,11 @@ import { requireUser } from "@/server/session";
  * added, or only tracked by someone else): offers to add it. Not-found files get no params, so the
  * slug is read on the client.
  */
-export default async function RepositoryNotTracked() {
+const RepositoryNotTracked = async () => {
   const user = await requireUser();
   const dashboard = await getDashboardData(user.id);
   const tags = dashboard.tags.map(({ id, name, slug, colorHex }) => ({ id, name, slug, colorHex }));
   return <NotTrackedState tags={tags} />;
-}
+};
+
+export default RepositoryNotTracked;

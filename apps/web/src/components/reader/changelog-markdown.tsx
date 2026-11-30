@@ -1,4 +1,5 @@
-import Markdown, { type Components } from "react-markdown";
+import Markdown from "react-markdown";
+import type { Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -15,12 +16,13 @@ import { cn } from "@/lib/utils";
  * handlers (onerror=…), `javascript:` URLs, inline styles, etc. → `rehype-highlight` adds
  * highlight.js classes *after* sanitizing, so it only ever touches already-safe code nodes.
  */
-const sanitizeSchema = defaultSchema; // GitHub's allow-list (only disabled checkbox <input>s survive).
+// GitHub's allow-list (only disabled checkbox <input>s survive).
+const sanitizeSchema = defaultSchema;
 
 const components: Components = {
   a({ node: _node, href, children, ...props }) {
     // Absolute and protocol-relative (`//host/…`) URLs leave the app.
-    const external = typeof href === "string" && /^(https?:)?\/\//i.test(href);
+    const external = typeof href === "string" && /^(?:https?:)?\/\//iu.test(href);
     return (
       <a href={href} {...props} {...(external ? { target: "_blank", rel: "noopener noreferrer nofollow ugc" } : {})}>
         {children}
@@ -42,7 +44,7 @@ const components: Components = {
   },
 };
 
-export function ChangelogMarkdown({ markdown, className }: { markdown: string; className?: string }) {
+export const ChangelogMarkdown = ({ markdown, className }: { markdown: string; className?: string }) => {
   if (!markdown.trim()) {
     return <p className="text-sm text-muted-foreground italic">This release has no release notes.</p>;
   }
@@ -67,4 +69,4 @@ export function ChangelogMarkdown({ markdown, className }: { markdown: string; c
       </Markdown>
     </div>
   );
-}
+};

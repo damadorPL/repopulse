@@ -8,9 +8,8 @@ import {
   fetchCommitsForPath,
   mapCommitListItem,
   mapPathCommit,
-  type CommitDetail,
-  type PathCommitSummary,
 } from "./paths.js";
+import type { CommitDetail, PathCommitSummary } from "./paths.js";
 import { GitHubRateLimitError, GitHubRepositoryNotFoundError } from "./poller.js";
 import {
   commitMatchesAnyPath,
@@ -20,35 +19,35 @@ import {
   parseWatchedPaths,
 } from "./watched-paths.js";
 
-function json(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
-  return new Response(JSON.stringify(body), {
+const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
+  Response.json(body, {
     status: init.status ?? 200,
     headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
   });
-}
 
-function mockFetch(handler: (url: URL) => Response) {
-  return vi.fn(async (input: string | URL | Request) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    return handler(url);
-  });
-}
+const urlOf = (input: string | URL | Request): URL => {
+  if (typeof input === "string") {
+    return new URL(input);
+  }
+  return input instanceof URL ? input : new URL(input.url);
+};
+
+const mockFetch = (handler: (url: URL) => Response) =>
+  vi.fn(async (input: string | URL | Request) => handler(urlOf(input)));
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
-function summary(extra: Partial<PathCommitSummary> = {}): PathCommitSummary {
-  return {
-    sha: SHA,
-    htmlUrl: `https://github.com/acme/widget/commit/${SHA}`,
-    message: "feat(db): add index\n\nSpeeds up the feed query.\r\nCloses #12.",
-    committedDate: new Date("2026-10-30T10:00:00Z"),
-    authorName: "Octo Cat",
-    authorLogin: "octocat",
-    ...extra,
-  };
-}
+const summary = (extra: Partial<PathCommitSummary> = {}): PathCommitSummary => ({
+  sha: SHA,
+  htmlUrl: `https://github.com/acme/widget/commit/${SHA}`,
+  message: "feat(db): add index\n\nSpeeds up the feed query.\r\nCloses #12.",
+  committedDate: new Date("2026-10-30T10:00:00Z"),
+  authorName: "Octo Cat",
+  authorLogin: "octocat",
+  ...extra,
+});
 
-describe("normalizeWatchedPath", () => {
+describe(normalizeWatchedPath, () => {
   it.each([
     ["CHANGELOG.md", "CHANGELOG.md"],
     ["  packages/cli/  ", "packages/cli"],
@@ -76,7 +75,7 @@ describe("normalizeWatchedPath", () => {
     "a#b",
     "a\u0000b",
     "a\tb",
-    "a\u007fb",
+    "a\u007Fb",
     "a\u0080b",
   ])("rejects %j", (raw) => {
     expect(normalizeWatchedPath(raw)).toBeNull();
@@ -88,9 +87,9 @@ describe("normalizeWatchedPath", () => {
   });
 });
 
-describe("parseWatchedPaths", () => {
+describe(parseWatchedPaths, () => {
   it("splits on newlines and commas, normalizes, dedupes in order and reports invalid entries", () => {
-    expect(parseWatchedPaths("CHANGELOG.md, packages/cli\n/packages/cli/\n\n ../x ,docs")).toEqual({
+    expect(parseWatchedPaths("CHANGELOG.md, packages/cli\n/packages/cli/\n\n ../x ,docs")).toStrictEqual({
       paths: ["CHANGELOG.md", "packages/cli", "docs"],
       invalid: ["../x"],
       tooMany: false,
@@ -98,32 +97,32 @@ describe("parseWatchedPaths", () => {
   });
 
   it("accepts a list", () => {
-    expect(parseWatchedPaths(["a", "b, c", "a/"]).paths).toEqual(["a", "b", "c"]);
+    expect(parseWatchedPaths(["a", "b, c", "a/"]).paths).toStrictEqual(["a", "b", "c"]);
   });
 
   it("keeps at most 10 paths", () => {
     const result = parseWatchedPaths(Array.from({ length: 12 }, (_, i) => `p${i}`));
     expect(result.paths).toHaveLength(10);
-    expect(result.tooMany).toBe(true);
+    expect(result.tooMany).toBeTruthy();
   });
 });
 
-describe("commitMatchesPath", () => {
+describe(commitMatchesPath, () => {
   it("matches the file itself and anything inside a folder, not sibling prefixes", () => {
-    expect(commitMatchesPath("packages/db", "packages/db")).toBe(true);
-    expect(commitMatchesPath("packages/db/prisma/schema.prisma", "packages/db")).toBe(true);
-    expect(commitMatchesPath("packages/dbx/index.ts", "packages/db")).toBe(false);
-    expect(commitMatchesPath("packages", "packages/db")).toBe(false);
+    expect(commitMatchesPath("packages/db", "packages/db")).toBeTruthy();
+    expect(commitMatchesPath("packages/db/prisma/schema.prisma", "packages/db")).toBeTruthy();
+    expect(commitMatchesPath("packages/dbx/index.ts", "packages/db")).toBeFalsy();
+    expect(commitMatchesPath("packages", "packages/db")).toBeFalsy();
   });
 
   it("commitMatchesAnyPath checks every pair", () => {
-    expect(commitMatchesAnyPath(["README.md", "src/a.ts"], ["docs", "src"])).toBe(true);
-    expect(commitMatchesAnyPath(["README.md"], ["docs", "src"])).toBe(false);
-    expect(commitMatchesAnyPath([], ["src"])).toBe(false);
+    expect(commitMatchesAnyPath(["README.md", "src/a.ts"], ["docs", "src"])).toBeTruthy();
+    expect(commitMatchesAnyPath(["README.md"], ["docs", "src"])).toBeFalsy();
+    expect(commitMatchesAnyPath([], ["src"])).toBeFalsy();
   });
 });
 
-describe("fetchCommitsForPath", () => {
+describe(fetchCommitsForPath, () => {
   it("lists the newest commits touching the path", async () => {
     const fetch = mockFetch((url) => {
       expect(url.pathname).toBe("/repos/acme/widget/commits");
@@ -154,7 +153,7 @@ describe("fetchCommitsForPath", () => {
       path: "packages/db",
       octokit: createOctokit({ fetch }),
     });
-    expect(commits).toEqual([
+    expect(commits).toStrictEqual([
       {
         sha: SHA,
         htmlUrl: "https://github.com/acme/widget/commit/x",
@@ -178,7 +177,7 @@ describe("fetchCommitsForPath", () => {
     const fetch = mockFetch(() => json({ message: "Git Repository is empty." }, { status: 409 }));
     await expect(
       fetchCommitsForPath({ owner: "a", name: "b", path: "x", octokit: createOctokit({ fetch }) }),
-    ).resolves.toEqual([]);
+    ).resolves.toStrictEqual([]);
   });
 
   it("maps 404 and rate limits to typed errors", async () => {
@@ -197,9 +196,9 @@ describe("fetchCommitsForPath", () => {
       name: "b",
       path: "x",
       octokit: createOctokit({ fetch: limited }),
-    }).catch((e: unknown) => e);
+    }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(GitHubRateLimitError);
-    expect((error as GitHubRateLimitError).resetAt).toEqual(new Date(1_900_000_000 * 1000));
+    expect((error as GitHubRateLimitError).resetAt).toStrictEqual(new Date(1_900_000_000 * 1000));
     const tooMany = mockFetch(() => json({ message: "slow down" }, { status: 429 }));
     await expect(
       fetchCommitsForPath({ owner: "a", name: "b", path: "x", octokit: createOctokit({ fetch: tooMany }) }),
@@ -207,10 +206,10 @@ describe("fetchCommitsForPath", () => {
   });
 
   it("supports optional etag (304 Not Modified -> []) and since query parameter", async () => {
-    const seenHeaders: Array<string | null> = [];
-    const seenSince: Array<string | null> = [];
+    const seenHeaders: (string | null)[] = [];
+    const seenSince: (string | null)[] = [];
     const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      const url = urlOf(input);
       const headers = new Headers(init?.headers);
       seenHeaders.push(headers.get("if-none-match"));
       seenSince.push(url.searchParams.get("since"));
@@ -224,9 +223,9 @@ describe("fetchCommitsForPath", () => {
       since: "2026-10-01T00:00:00Z",
       octokit: createOctokit({ fetch: fetch as unknown as typeof globalThis.fetch }),
     });
-    expect(commits).toEqual([]);
-    expect(seenHeaders).toEqual(['"abc"']);
-    expect(seenSince).toEqual(["2026-10-01T00:00:00Z"]);
+    expect(commits).toStrictEqual([]);
+    expect(seenHeaders).toStrictEqual(['"abc"']);
+    expect(seenSince).toStrictEqual(["2026-10-01T00:00:00Z"]);
   });
 
   it("reports response ETag via onEtag on 200 and leaves it untouched on 304", async () => {
@@ -255,7 +254,7 @@ describe("fetchCommitsForPath", () => {
   });
 });
 
-describe("fetchCommitDetail", () => {
+describe(fetchCommitDetail, () => {
   it("returns stats and files, and flags a truncated file list", async () => {
     const fetch = mockFetch((url) => {
       expect(url.pathname).toBe(`/repos/acme/widget/commits/${SHA}`);
@@ -273,7 +272,7 @@ describe("fetchCommitDetail", () => {
     });
     await expect(
       fetchCommitDetail({ owner: "acme", name: "widget", ref: SHA, octokit: createOctokit({ fetch }) }),
-    ).resolves.toEqual({
+    ).resolves.toStrictEqual({
       sha: SHA,
       stats: { additions: 12, deletions: 3, total: 15 },
       files: [
@@ -293,7 +292,7 @@ describe("fetchCommitDetail", () => {
         ref: SHA,
         octokit: createOctokit({ fetch: emptyFetch }),
       }),
-    ).resolves.toEqual({
+    ).resolves.toStrictEqual({
       sha: SHA,
       stats: { additions: 0, deletions: 0, total: 0 },
       files: [],
@@ -312,7 +311,7 @@ describe("fetchCommitDetail", () => {
   });
 });
 
-describe("mapCommitListItem", () => {
+describe(mapCommitListItem, () => {
   it("falls back to epoch 0 when dates are missing and null for whitespace author name", () => {
     const item = mapCommitListItem({
       sha: SHA,
@@ -320,13 +319,13 @@ describe("mapCommitListItem", () => {
       commit: { message: "msg", author: { name: "   ", date: null }, committer: null },
       author: null,
     });
-    expect(item.committedDate).toEqual(new Date(0));
+    expect(item.committedDate).toStrictEqual(new Date(0));
     expect(item.authorName).toBeNull();
     expect(item.authorLogin).toBeNull();
   });
 });
 
-describe("buildCommitChangelog", () => {
+describe(buildCommitChangelog, () => {
   const detail: CommitDetail = {
     sha: SHA,
     stats: { additions: 15, deletions: 4, total: 19 },
@@ -365,7 +364,7 @@ describe("buildCommitChangelog", () => {
 
   it("falls back to the author name and skips an empty body", () => {
     const body = buildCommitChangelog(summary({ message: "subject only", authorLogin: null }), detail, []);
-    expect(body.startsWith("Committed by **Octo Cat**\n\n### Changed files")).toBe(true);
+    expect(body.startsWith("Committed by **Octo Cat**\n\n### Changed files")).toBeTruthy();
   });
 
   it("caps the file list", () => {
@@ -381,7 +380,7 @@ describe("buildCommitChangelog", () => {
     const body = buildCommitChangelog(summary(), many, []);
     expect(body).toContain("- …and 3 more files");
     expect(body).toContain("53 files changed");
-    expect(body.match(/^- `f/gm)).toHaveLength(COMMIT_CHANGELOG_MAX_FILES);
+    expect(body.match(/^- `f/gmu)).toHaveLength(COMMIT_CHANGELOG_MAX_FILES);
   });
 
   it("lists the watched paths when the detail request failed", () => {
@@ -408,7 +407,7 @@ describe("buildCommitChangelog", () => {
     expect(body).toContain("- `` weird`name `` (+0 / -0)");
   });
 
-  it("handles empty files, filesTruncated, empty matchedPaths without detail, and previousFilename matching", () => {
+  it("handles empty files, filesTruncated, and empty matchedPaths without detail", () => {
     const emptyFiles = buildCommitChangelog(
       summary(),
       { sha: SHA, stats: { additions: 0, deletions: 0, total: 0 }, files: [] },
@@ -432,7 +431,9 @@ describe("buildCommitChangelog", () => {
 
     const noDetailEmptyPaths = buildCommitChangelog(summary(), null, []);
     expect(noDetailEmptyPaths).toContain("### Watched paths\n\n_None._");
+  });
 
+  it("sorts files matched via previousFilename before unmatched files", () => {
     const renamedMatch = buildCommitChangelog(
       summary(),
       {
@@ -449,7 +450,7 @@ describe("buildCommitChangelog", () => {
   });
 });
 
-describe("mapPathCommit", () => {
+describe(mapPathCommit, () => {
   it("maps to a COMMIT row keyed by the short SHA", () => {
     const row = mapPathCommit(
       summary(),
@@ -487,6 +488,6 @@ describe("mapPathCommit", () => {
   it("uses the short SHA as title for an empty message and keeps the matched paths without detail", () => {
     const row = mapPathCommit(summary({ message: "" }), null, ["docs"]);
     expect(row.title).toBe("0123456");
-    expect(row.changedPaths).toEqual(["docs"]);
+    expect(row.changedPaths).toStrictEqual(["docs"]);
   });
 });

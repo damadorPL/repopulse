@@ -7,7 +7,8 @@ import { prisma } from "@repopulse/db";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
 import { MAX_SEARCH_LENGTH, SEMVER_TYPES } from "@/lib/feed-filters";
-import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import {
   buildFeedWhereForSubscriptions,
   findSearchUnreadReleaseIds,
@@ -27,15 +28,17 @@ const markAllInput = z.object({
 });
 
 /** Marks one release read/unread for the current user. */
-export async function toggleReleaseReadAction(input: {
+export const toggleReleaseReadAction = async (input: {
   releaseId: string;
   isRead: boolean;
   skipRevalidate?: boolean;
-}): Promise<ActionResult<{ releaseId: string; isRead: boolean }>> {
+}): Promise<ActionResult<{ releaseId: string; isRead: boolean }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = toggleInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { releaseId, isRead, skipRevalidate } = parsed.data;
 
     // Only releases from the user's own subscriptions can get a state row.
@@ -43,7 +46,9 @@ export async function toggleReleaseReadAction(input: {
       where: { AND: [{ id: releaseId }, visibleReleasesWhere(user.id)] },
       select: { id: true },
     });
-    if (!release) return fail("NOT_FOUND", "Release not found.");
+    if (!release) {
+      return fail("NOT_FOUND", "Release not found.");
+    }
 
     const readAt = isRead ? new Date() : null;
     await prisma.userReleaseState.upsert({
@@ -52,47 +57,52 @@ export async function toggleReleaseReadAction(input: {
       update: { isRead, readAt },
     });
 
-    if (!skipRevalidate) {
+    if (skipRevalidate !== true) {
       revalidatePath("/", "layout");
     }
     return ok({ releaseId, isRead });
   } catch (error) {
     return toActionError(error, "toggleReleaseReadAction");
   }
-}
+};
 
 /**
  * Marks every unread release matching the given feed filter as read (no filter = everything).
  * Releases without a state row already count as read, so updating existing rows is enough.
  */
-export async function markAllReadAction(
+export const markAllReadAction = async (
   input: {
     tagSlug?: string | undefined;
     repositoryId?: string | undefined;
     semverType?: (typeof SEMVER_TYPES)[number] | undefined;
     searchQuery?: string | undefined;
   } = {},
-): Promise<ActionResult<{ count: number }>> {
+): Promise<ActionResult<{ count: number }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = markAllInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
 
     const context = await getUserFeedContext(user.id);
     const searchUnreadIds = await findSearchUnreadReleaseIds(user.id, parsed.data, context.subscriptionVisibility);
     if (searchUnreadIds !== null) {
-      if (searchUnreadIds.length === 0) return ok({ count: 0 });
+      if (searchUnreadIds.length === 0) {
+        return ok({ count: 0 });
+      }
       const readAt = new Date();
       const batches: string[][] = [];
-      for (let i = 0; i < searchUnreadIds.length; i += 5_000) {
-        batches.push(searchUnreadIds.slice(i, i + 5_000));
+      for (let i = 0; i < searchUnreadIds.length; i += 5000) {
+        batches.push(searchUnreadIds.slice(i, i + 5000));
       }
       const results = await Promise.all(
-        batches.map((ids) =>
-          prisma.userReleaseState.updateMany({
-            where: { userId: user.id, isRead: false, releaseId: { in: ids } },
-            data: { isRead: true, readAt },
-          }),
+        batches.map(
+          async (ids) =>
+            await prisma.userReleaseState.updateMany({
+              where: { userId: user.id, isRead: false, releaseId: { in: ids } },
+              data: { isRead: true, readAt },
+            }),
         ),
       );
       const count = results.reduce((sum, res) => sum + res.count, 0);
@@ -118,4 +128,4 @@ export async function markAllReadAction(
   } catch (error) {
     return toActionError(error, "markAllReadAction");
   }
-}
+};

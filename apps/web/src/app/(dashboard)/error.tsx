@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 
 /** Segment error boundary for dashboard routes so the sidebar and top navbar stay intact. */
-export default function DashboardError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+const DashboardError = ({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) => {
   useEffect(() => {
     console.error("[dashboard-error]", error);
   }, [error]);
@@ -25,9 +25,17 @@ export default function DashboardError({ error, reset }: { error: Error & { dige
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
           Something went wrong while loading this page. You can retry the request or return to your release feed.
         </p>
-        {error.digest ? <p className="mt-3 font-mono text-xs text-muted-foreground">Error ID: {error.digest}</p> : null}
+        {error.digest !== undefined && error.digest.length > 0 ? (
+          <p className="mt-3 font-mono text-xs text-muted-foreground">Error ID: {error.digest}</p>
+        ) : null}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <Button type="button" size="sm" onClick={() => reset()}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              reset();
+            }}
+          >
             <RotateCcwIcon />
             Try again
           </Button>
@@ -38,4 +46,6 @@ export default function DashboardError({ error, reset }: { error: Error & { dige
       </section>
     </div>
   );
-}
+};
+
+export default DashboardError;

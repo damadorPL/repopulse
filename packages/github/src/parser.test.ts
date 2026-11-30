@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { classifySemver, InvalidRepositoryInputError, parseRepoInput } from "./parser.js";
 
-describe("parseRepoInput", () => {
+describe(parseRepoInput, () => {
   const react = { owner: "facebook", name: "react" };
 
   it.each([
@@ -20,13 +20,13 @@ describe("parseRepoInput", () => {
     "https://github.com/facebook/react?tab=readme#top",
     "git@github.com:facebook/react.git",
   ])("parses %j", (input) => {
-    expect(parseRepoInput(input)).toEqual(react);
+    expect(parseRepoInput(input)).toStrictEqual(react);
   });
 
   it("keeps dots, dashes and underscores in names", () => {
-    expect(parseRepoInput("vercel/next.js")).toEqual({ owner: "vercel", name: "next.js" });
-    expect(parseRepoInput("coollabsio/coolify")).toEqual({ owner: "coollabsio", name: "coolify" });
-    expect(parseRepoInput("my_org/my-repo_v2")).toEqual({ owner: "my_org", name: "my-repo_v2" });
+    expect(parseRepoInput("vercel/next.js")).toStrictEqual({ owner: "vercel", name: "next.js" });
+    expect(parseRepoInput("coollabsio/coolify")).toStrictEqual({ owner: "coollabsio", name: "coolify" });
+    expect(parseRepoInput("my_org/my-repo_v2")).toStrictEqual({ owner: "my_org", name: "my-repo_v2" });
   });
 
   it.each([
@@ -52,7 +52,7 @@ describe("parseRepoInput", () => {
   });
 });
 
-describe("classifySemver", () => {
+describe(classifySemver, () => {
   it.each([
     ["v2.0.0", false, "MAJOR"],
     ["v2.1.0", false, "MINOR"],

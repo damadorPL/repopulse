@@ -14,19 +14,17 @@ vi.mock("@/server/actions/dependencies", () => ({
   createProjectDependencyPullRequestsAction: vi.fn(),
 }));
 
-function makePlan(overrides: Partial<PlannedPullRequest> = {}): PlannedPullRequest {
-  return {
-    groupKey: "all",
-    isMajor: false,
-    updates: [{ name: "react", manifestPath: "package.json", from: "18.0.0", to: "18.3.0", level: "MINOR" }],
-    lockfiles: ["pnpm-lock.yaml"],
-    pullRequest: null,
-    disabledReason: null,
-    ...overrides,
-  };
-}
+const makePlan = (overrides: Partial<PlannedPullRequest> = {}): PlannedPullRequest => ({
+  groupKey: "all",
+  isMajor: false,
+  updates: [{ name: "react", manifestPath: "package.json", from: "18.0.0", to: "18.3.0", level: "MINOR" }],
+  lockfiles: ["pnpm-lock.yaml"],
+  pullRequest: null,
+  disabledReason: null,
+  ...overrides,
+});
 
-describe("ProjectPullRequestButton", () => {
+describe(ProjectPullRequestButton, () => {
   it("renders nothing for NOTIFY mode or when there are no plans", () => {
     expect(
       renderToStaticMarkup(
@@ -108,7 +106,9 @@ describe("ProjectPullRequestButton", () => {
       />,
     );
     expect(updateMultiHtml).toContain("Update PRs (2)");
+  });
 
+  it("renders a disabled multi-group trigger when all planned groups are disabled", () => {
     const allDisabledHtml = renderToStaticMarkup(
       <ProjectPullRequestButton
         projectId="p1"

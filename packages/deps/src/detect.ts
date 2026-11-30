@@ -21,14 +21,13 @@ import { basename, dirname, isRecord, joinPath, matchesWorkspaceGlobs, relativeT
 /** One entry of a Git tree (`GET /git/trees/:sha?recursive=1`). Only `blob` entries are considered. */
 export interface RepoTreeEntry {
   path: string;
-  type: "blob" | "tree" | "commit" | (string & {});
+  type: "blob" | "tree" | "commit" | (string & Record<never, never>);
   sha?: string;
   size?: number;
 }
 
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
+const stringArray = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 export type ManifestFormat = "package.json" | "pyproject" | "requirements";
 
@@ -95,7 +94,7 @@ export const SKIPPED_DIRECTORIES: ReadonlySet<string> = new Set([
 ]);
 
 /** npm lockfiles by preference (`pnpm-lock.yaml` > `bun.lock` > `bun.lockb` > `yarn.lock` > `npm-shrinkwrap.json` > `package-lock.json`). */
-const NPM_LOCKFILES: ReadonlyArray<{ file: string; manager: PackageManager }> = [
+const NPM_LOCKFILES: readonly { file: string; manager: PackageManager }[] = [
   { file: "pnpm-lock.yaml", manager: "PNPM" },
   { file: "bun.lock", manager: "BUN" },
   { file: "bun.lockb", manager: "BUN" },
@@ -109,49 +108,148 @@ export const YARN_WARNING = "Yarn: check only (update pull requests are not supp
 const PIP_TOOLS_WARNING = "pip-compile output: check only (recompile it with pip-compile)";
 
 /** Format of a manifest file name, or `null`. Auto-detect accepts `requirements*.txt`, `requirements/*.txt`, `constraints*.txt`. */
-function manifestFormatOf(path: string, explicit = false): ManifestFormat | null {
+const manifestFormatOf = (path: string, explicit = false): ManifestFormat | null => {
   const file = basename(path);
-  if (file === "package.json") return "package.json";
-  if (file === "pyproject.toml") return "pyproject";
-  if (/^requirements.*\.txt$/i.test(file) || /^constraints.*\.txt$/i.test(file)) return "requirements";
-  if (/\.txt$/i.test(file) && basename(dirname(path)) === "requirements") return "requirements";
-  if (explicit && /\.(?:txt|in)$/i.test(file)) return "requirements";
+  if (file === "package.json") {
+    return "package.json";
+  }
+  if (file === "pyproject.toml") {
+    return "pyproject";
+  }
+  if (/^requirements.*\.txt$/iu.test(file) || /^constraints.*\.txt$/iu.test(file)) {
+    return "requirements";
+  }
+  if (/\.txt$/iu.test(file) && basename(dirname(path)) === "requirements") {
+    return "requirements";
+  }
+  if (explicit && /\.(?:txt|in)$/iu.test(file)) {
+    return "requirements";
+  }
   return null;
-}
+};
 
-function isSkipped(path: string): boolean {
+const isSkipped = (path: string): boolean => {
   const segments = path.split("/");
   segments.pop();
   return segments.some((segment) => SKIPPED_DIRECTORIES.has(segment));
-}
+};
 
-function depth(path: string): number {
-  return path.split("/").length;
-}
+const depth = (path: string): number => path.split("/").length;
 
 /** Ancestor directories of `dir`, nearest first, root (`""`) last. Includes `dir` itself when `inclusive`. */
-function ancestors(dir: string, inclusive: boolean): string[] {
+const ancestors = (dir: string, inclusive: boolean): string[] => {
   const out: string[] = [];
   let current = dir;
-  if (inclusive) out.push(current);
+  if (inclusive) {
+    out.push(current);
+  }
   while (current !== "") {
     current = dirname(current);
     out.push(current);
   }
   return out;
-}
+};
+
+const compareStrings = (a: string, b: string): number => {
+  if (a === b) {
+    return 0;
+  }
+  return a < b ? -1 : 1;
+};
+
+const collectExplicitCandidates = (
+  explicit: readonly string[],
+  blobs: ManifestDetection["blobs"],
+  toCandidate: (path: string, format: ManifestFormat) => ManifestCandidate,
+  warnings: string[],
+): ManifestCandidate[] => {
+  const candidates: ManifestCandidate[] = [];
+  for (const path of new Set(explicit)) {
+    const format = manifestFormatOf(path, true);
+    if (!format) {
+      warnings.push(`${path} is not a supported manifest (package.json, pyproject.toml, requirements .txt / .in)`);
+    } else if (blobs.has(path)) {
+      candidates.push(toCandidate(path, format));
+    } else {
+      warnings.push(`${path} was not found on the default branch`);
+    }
+  }
+  return candidates;
+};
+
+const collectAutoCandidates = (
+  blobs: ManifestDetection["blobs"],
+  toCandidate: (path: string, format: ManifestFormat) => ManifestCandidate,
+  maxManifests: number,
+  warnings: string[],
+): ManifestCandidate[] => {
+  let candidates: ManifestCandidate[] = [];
+  for (const path of blobs.keys()) {
+    if (isSkipped(path)) {
+      continue;
+    }
+    const format = manifestFormatOf(path);
+    if (format) {
+      candidates.push(toCandidate(path, format));
+    }
+  }
+  candidates.sort((a, b) => depth(a.path) - depth(b.path) || compareStrings(a.path, b.path));
+  if (candidates.length > maxManifests) {
+    warnings.push(
+      `${candidates.length} manifests found; only the ${maxManifests} shallowest are checked. Set manifest paths to choose.`,
+    );
+    candidates = candidates.slice(0, maxManifests);
+  }
+  return candidates;
+};
+
+const addCandidateFilesToRead = (
+  candidate: ManifestCandidate,
+  blobs: ManifestDetection["blobs"],
+  filesToRead: Set<string>,
+): void => {
+  filesToRead.add(candidate.path);
+  const dir = dirname(candidate.path);
+  if (candidate.format === "package.json") {
+    for (const ancestor of ancestors(dir, true)) {
+      const pkg = joinPath(ancestor, "package.json");
+      const workspace = joinPath(ancestor, "pnpm-workspace.yaml");
+      if (blobs.has(pkg)) {
+        filesToRead.add(pkg);
+      }
+      if (blobs.has(workspace)) {
+        filesToRead.add(workspace);
+      }
+    }
+    return;
+  }
+  if (candidate.format === "pyproject") {
+    for (const ancestor of ancestors(dir, false)) {
+      const pyproject = joinPath(ancestor, "pyproject.toml");
+      if (blobs.has(joinPath(ancestor, "uv.lock")) && blobs.has(pyproject)) {
+        filesToRead.add(pyproject);
+      }
+    }
+    return;
+  }
+  if (/\.txt$/iu.test(candidate.path)) {
+    const source = candidate.path.replace(/\.txt$/iu, ".in");
+    if (blobs.has(source)) {
+      filesToRead.add(source);
+    }
+  }
+};
 
 /** Step 1: candidates and the files to read. Pure, paths only. */
-export function detectManifests(tree: readonly RepoTreeEntry[], options: DetectOptions = {}): ManifestDetection {
+export const detectManifests = (tree: readonly RepoTreeEntry[], options: DetectOptions = {}): ManifestDetection => {
   const blobs = new Map<string, { sha: string | null; size: number | null }>();
   for (const entry of tree) {
-    if (entry.type !== "blob") continue;
-    blobs.set(entry.path, { sha: entry.sha ?? null, size: entry.size ?? null });
+    if (entry.type === "blob") {
+      blobs.set(entry.path, { sha: entry.sha ?? null, size: entry.size ?? null });
+    }
   }
   const warnings: string[] = [];
-  const explicit = (options.manifestPaths ?? []).map((path) => path.trim().replace(/^\/+/, "")).filter(Boolean);
-  let candidates: ManifestCandidate[] = [];
-
+  const explicit = (options.manifestPaths ?? []).map((path) => path.trim().replace(/^\/+/u, "")).filter(Boolean);
   const toCandidate = (path: string, format: ManifestFormat): ManifestCandidate => {
     const blob = blobs.get(path);
     return {
@@ -162,113 +260,99 @@ export function detectManifests(tree: readonly RepoTreeEntry[], options: DetectO
       size: blob?.size ?? null,
     };
   };
-
-  if (explicit.length > 0) {
-    for (const path of new Set(explicit)) {
-      const format = manifestFormatOf(path, true);
-      if (!format)
-        warnings.push(`${path} is not a supported manifest (package.json, pyproject.toml, requirements .txt / .in)`);
-      else if (!blobs.has(path)) warnings.push(`${path} was not found on the default branch`);
-      else candidates.push(toCandidate(path, format));
-    }
-  } else {
-    for (const path of blobs.keys()) {
-      if (isSkipped(path)) continue;
-      const format = manifestFormatOf(path);
-      if (format) candidates.push(toCandidate(path, format));
-    }
-    candidates.sort((a, b) => depth(a.path) - depth(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const max = options.maxManifests ?? MAX_MANIFESTS_PER_PROJECT;
-    if (candidates.length > max) {
-      warnings.push(
-        `${candidates.length} manifests found; only the ${max} shallowest are checked. Set manifest paths to choose.`,
-      );
-      candidates = candidates.slice(0, max);
-    }
-  }
-  candidates.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const candidates =
+    explicit.length > 0
+      ? collectExplicitCandidates(explicit, blobs, toCandidate, warnings)
+      : collectAutoCandidates(blobs, toCandidate, options.maxManifests ?? MAX_MANIFESTS_PER_PROJECT, warnings);
+  candidates.sort((a, b) => compareStrings(a.path, b.path));
 
   const filesToRead = new Set<string>();
   for (const candidate of candidates) {
-    filesToRead.add(candidate.path);
-    const dir = dirname(candidate.path);
-    if (candidate.format === "package.json") {
-      for (const ancestor of ancestors(dir, true)) {
-        const pkg = joinPath(ancestor, "package.json");
-        const workspace = joinPath(ancestor, "pnpm-workspace.yaml");
-        if (blobs.has(pkg)) filesToRead.add(pkg);
-        if (blobs.has(workspace)) filesToRead.add(workspace);
-      }
-    } else if (candidate.format === "pyproject") {
-      for (const ancestor of ancestors(dir, false)) {
-        const pyproject = joinPath(ancestor, "pyproject.toml");
-        if (blobs.has(joinPath(ancestor, "uv.lock")) && blobs.has(pyproject)) filesToRead.add(pyproject);
-      }
-    } else if (/\.txt$/i.test(candidate.path)) {
-      const source = candidate.path.replace(/\.txt$/i, ".in");
-      if (blobs.has(source)) filesToRead.add(source);
-    }
+    addCandidateFilesToRead(candidate, blobs, filesToRead);
   }
   return { candidates, filesToRead: [...filesToRead].toSorted(), warnings, blobs };
-}
+};
 
 type FileSource = ReadonlyMap<string, string> | Readonly<Record<string, string>>;
 
-function isReadonlyMap(files: FileSource): files is ReadonlyMap<string, string> {
-  return files instanceof Map;
-}
+const isReadonlyMap = (files: FileSource): files is ReadonlyMap<string, string> => files instanceof Map;
 
-function lookup(files: FileSource, path: string): string | null {
-  if (isReadonlyMap(files)) return files.get(path) ?? null;
-  return Object.prototype.hasOwnProperty.call(files, path) ? (files[path] ?? null) : null;
-}
+const lookup = (files: FileSource, path: string): string | null => {
+  if (isReadonlyMap(files)) {
+    return files.get(path) ?? null;
+  }
+  return Object.hasOwn(files, path) ? (files[path] ?? null) : null;
+};
 
-function parseJsonObject(text: string | null): Record<string, unknown> | null {
-  if (text === null) return null;
+const parseJsonObject = (text: string | null): Record<string, unknown> | null => {
+  if (text === null) {
+    return null;
+  }
   try {
-    const data: unknown = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+    const data: unknown = JSON.parse(text.codePointAt(0) === 0xfe_ff ? text.slice(1) : text);
     return isRecord(data) ? data : null;
   } catch {
     return null;
   }
-}
+};
 
-function parseTomlObject(text: string | null): Record<string, unknown> | null {
-  if (text === null) return null;
+const parseTomlObject = (text: string | null): Record<string, unknown> | null => {
+  if (text === null) {
+    return null;
+  }
   try {
-    return parseToml(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+    return parseToml(text.codePointAt(0) === 0xfe_ff ? text.slice(1) : text);
   } catch {
     return null;
   }
-}
+};
 
-function workspaceGlobs(pkg: Record<string, unknown> | null): string[] {
+const workspaceGlobs = (pkg: Record<string, unknown> | null): string[] => {
   const field = pkg?.workspaces;
-  const list = Array.isArray(field) ? field : isRecord(field) && Array.isArray(field.packages) ? field.packages : [];
+  let list: unknown[] = [];
+  if (Array.isArray(field)) {
+    list = field;
+  } else if (isRecord(field) && Array.isArray(field.packages)) {
+    list = field.packages;
+  }
   return list.filter((glob): glob is string => typeof glob === "string");
-}
+};
 
-function pnpmWorkspaceGlobs(text: string | null): string[] {
-  if (text === null) return [];
+const pnpmWorkspaceGlobs = (text: string | null): string[] => {
+  if (text === null) {
+    return [];
+  }
   try {
     const data: unknown = parseYaml(text, { maxAliasCount: 50 });
-    if (!isRecord(data) || !Array.isArray(data.packages)) return [];
+    if (!isRecord(data) || !Array.isArray(data.packages)) {
+      return [];
+    }
     return data.packages.filter((glob): glob is string => typeof glob === "string");
   } catch {
     return [];
   }
-}
+};
 
 /** `"pnpm@9.12.0+sha512…"` → `PNPM`. */
-function packageManagerFromField(field: unknown): PackageManager | null {
-  if (typeof field !== "string") return null;
+const packageManagerFromField = (field: unknown): PackageManager | null => {
+  if (typeof field !== "string") {
+    return null;
+  }
   const name = field.split("@")[0]?.trim().toLowerCase();
-  if (name === "pnpm") return "PNPM";
-  if (name === "yarn") return "YARN";
-  if (name === "npm") return "NPM";
-  if (name === "bun") return "BUN";
+  if (name === "pnpm") {
+    return "PNPM";
+  }
+  if (name === "yarn") {
+    return "YARN";
+  }
+  if (name === "npm") {
+    return "NPM";
+  }
+  if (name === "bun") {
+    return "BUN";
+  }
   return null;
-}
+};
 
 interface NpmRootInfo {
   packageManager: PackageManager;
@@ -277,7 +361,11 @@ interface NpmRootInfo {
   checkOnlyReason: string | null;
 }
 
-function npmRootInfo(dir: string, pkg: Record<string, unknown> | null, blobs: ManifestDetection["blobs"]): NpmRootInfo {
+const npmRootInfo = (
+  dir: string,
+  pkg: Record<string, unknown> | null,
+  blobs: ManifestDetection["blobs"],
+): NpmRootInfo => {
   const fromField = packageManagerFromField(pkg?.packageManager);
   const present = NPM_LOCKFILES.filter(({ file }) => blobs.has(joinPath(dir, file)));
   let packageManager: PackageManager;
@@ -286,7 +374,7 @@ function npmRootInfo(dir: string, pkg: Record<string, unknown> | null, blobs: Ma
     packageManager = fromField;
     lockfile = present.find((entry) => entry.manager === fromField);
   } else {
-    lockfile = present[0];
+    [lockfile] = present;
     packageManager = lockfile?.manager ?? "NONE";
   }
   const warnings: string[] = [];
@@ -304,135 +392,195 @@ function npmRootInfo(dir: string, pkg: Record<string, unknown> | null, blobs: Ma
     );
   }
   return { packageManager, lockfilePath: lockfile ? joinPath(dir, lockfile.file) : null, warnings, checkOnlyReason };
-}
+};
+
+type ManifestBase = Pick<
+  DetectedManifest,
+  | "path"
+  | "format"
+  | "ecosystem"
+  | "blobSha"
+  | "workspaceMembers"
+  | "workspaceConfigPath"
+  | "workspaceRoot"
+  | "lockfileImporter"
+  | "checkOnlyReason"
+>;
+
+const resolveNpmManifest = (
+  base: ManifestBase,
+  dir: string,
+  blobs: ManifestDetection["blobs"],
+  files: FileSource,
+  pkgAt: (dir: string) => Record<string, unknown> | null,
+  sha: (path: string | null) => string | null,
+): DetectedManifest => {
+  // Workspace membership: nearest ancestor whose package.json `workspaces` or pnpm-workspace.yaml lists it.
+  let rootDir: string | null = null;
+  let workspaceConfigPath: string | null = null;
+  for (const ancestor of ancestors(dir, false)) {
+    const relative = relativeTo(dir, ancestor);
+    const pnpmPath = joinPath(ancestor, "pnpm-workspace.yaml");
+    const pnpmGlobs = pnpmWorkspaceGlobs(lookup(files, pnpmPath));
+    if (
+      matchesWorkspaceGlobs(relative, workspaceGlobs(pkgAt(ancestor))) ||
+      matchesWorkspaceGlobs(relative, pnpmGlobs)
+    ) {
+      rootDir = ancestor;
+      workspaceConfigPath = blobs.has(pnpmPath) ? pnpmPath : null;
+      break;
+    }
+  }
+  const ownPnpm = joinPath(dir, "pnpm-workspace.yaml");
+  const lockDir = rootDir ?? dir;
+  const info = npmRootInfo(lockDir, pkgAt(lockDir), blobs);
+  const rootManifest = rootDir === null ? null : joinPath(rootDir, "package.json");
+  let resolvedWorkspaceConfigPath = workspaceConfigPath;
+  if (rootDir === null) {
+    resolvedWorkspaceConfigPath = blobs.has(ownPnpm) ? ownPnpm : null;
+  }
+  return {
+    ...base,
+    packageManager: info.packageManager,
+    lockfilePath: info.lockfilePath,
+    lockfileBlobSha: sha(info.lockfilePath),
+    lockfileImporter: relativeTo(dir, lockDir),
+    workspaceRoot: rootManifest !== null && blobs.has(rootManifest) ? rootManifest : null,
+    workspaceConfigPath: resolvedWorkspaceConfigPath,
+    checkOnlyReason: info.checkOnlyReason,
+    warnings: info.warnings,
+  };
+};
+
+const findUvWorkspaceRoot = (
+  dir: string,
+  blobs: ManifestDetection["blobs"],
+  files: FileSource,
+): { lockfilePath: string; workspaceRoot: string | null; lockfileImporter: string } | null => {
+  for (const ancestor of ancestors(dir, false)) {
+    const rootPyproject = joinPath(ancestor, "pyproject.toml");
+    const rootLock = joinPath(ancestor, "uv.lock");
+    if (!blobs.has(rootLock)) {
+      continue;
+    }
+    const rootData = parseTomlObject(lookup(files, rootPyproject));
+    const rootTool = isRecord(rootData?.tool) ? rootData.tool : null;
+    const rootUv = rootTool && isRecord(rootTool.uv) ? rootTool.uv : null;
+    const workspace = rootUv && isRecord(rootUv.workspace) ? rootUv.workspace : null;
+    if (!workspace) {
+      continue;
+    }
+    const relative = relativeTo(dir, ancestor);
+    const excluded = stringArray(workspace.exclude);
+    if (matchesWorkspaceGlobs(relative, stringArray(workspace.members)) && !matchesWorkspaceGlobs(relative, excluded)) {
+      return {
+        lockfilePath: rootLock,
+        workspaceRoot: blobs.has(rootPyproject) ? rootPyproject : null,
+        lockfileImporter: relative,
+      };
+    }
+  }
+  return null;
+};
+
+const resolvePyprojectManifest = (
+  base: ManifestBase,
+  dir: string,
+  text: string | null,
+  blobs: ManifestDetection["blobs"],
+  files: FileSource,
+  sha: (path: string | null) => string | null,
+): DetectedManifest => {
+  const data = parseTomlObject(text);
+  const tool = isRecord(data?.tool) ? data.tool : null;
+  const hasPoetry = tool !== null && isRecord(tool.poetry);
+  const hasUv = tool !== null && isRecord(tool.uv);
+  const manifestWarnings: string[] = [];
+  if (text !== null && data === null) {
+    manifestWarnings.push(`${base.path} is not valid TOML`);
+  }
+  const poetryLock = joinPath(dir, "poetry.lock");
+  const uvLock = joinPath(dir, "uv.lock");
+  let packageManager: PackageManager = "NONE";
+  let lockfilePath: string | null = null;
+  let workspaceRoot: string | null = null;
+  let lockfileImporter = "";
+  if (hasPoetry || blobs.has(poetryLock)) {
+    packageManager = "POETRY";
+    lockfilePath = blobs.has(poetryLock) ? poetryLock : null;
+  } else if (blobs.has(uvLock)) {
+    packageManager = "UV";
+    lockfilePath = uvLock;
+  } else {
+    const uvWorkspace = findUvWorkspaceRoot(dir, blobs, files);
+    if (uvWorkspace) {
+      packageManager = "UV";
+      ({ lockfilePath, workspaceRoot, lockfileImporter } = uvWorkspace);
+    } else if (hasUv) {
+      packageManager = "UV";
+    }
+  }
+  return {
+    ...base,
+    packageManager,
+    lockfilePath,
+    lockfileBlobSha: sha(lockfilePath),
+    lockfileImporter,
+    workspaceRoot,
+    warnings: manifestWarnings,
+  };
+};
 
 /** Step 2: resolves package managers, lockfiles and workspaces from the texts of `detection.filesToRead`. */
-export function resolveManifestGroups(
+export const resolveManifestGroups = (
   detection: ManifestDetection,
   files: FileSource,
-): { manifests: DetectedManifest[]; warnings: string[] } {
+): { manifests: DetectedManifest[]; warnings: string[] } => {
   const { blobs } = detection;
   const warnings = [...detection.warnings];
   const manifests: DetectedManifest[] = [];
-  const sha = (path: string | null): string | null => (path ? (blobs.get(path)?.sha ?? null) : null);
+  const sha = (path: string | null): string | null =>
+    path !== null && path !== "" ? (blobs.get(path)?.sha ?? null) : null;
   const pkgCache = new Map<string, Record<string, unknown> | null>();
   const pkgAt = (dir: string): Record<string, unknown> | null => {
     const path = joinPath(dir, "package.json");
-    if (!pkgCache.has(path)) pkgCache.set(path, parseJsonObject(lookup(files, path)));
+    if (!pkgCache.has(path)) {
+      pkgCache.set(path, parseJsonObject(lookup(files, path)));
+    }
     return pkgCache.get(path) ?? null;
   };
 
   for (const candidate of detection.candidates) {
     const dir = dirname(candidate.path);
     const text = lookup(files, candidate.path);
-    const base = {
+    const base: ManifestBase = {
       path: candidate.path,
       format: candidate.format,
       ecosystem: candidate.ecosystem,
       blobSha: candidate.blobSha,
-      workspaceMembers: [] as string[],
-      workspaceConfigPath: null as string | null,
-      workspaceRoot: null as string | null,
+      workspaceMembers: [],
+      workspaceConfigPath: null,
+      workspaceRoot: null,
       lockfileImporter: "",
-      checkOnlyReason: null as string | null,
+      checkOnlyReason: null,
     };
-    if (text === null) warnings.push(`${candidate.path} could not be read`);
+    if (text === null) {
+      warnings.push(`${candidate.path} could not be read`);
+    }
 
     if (candidate.format === "package.json") {
-      // Workspace membership: nearest ancestor whose package.json `workspaces` or pnpm-workspace.yaml lists it.
-      let rootDir: string | null = null;
-      let workspaceConfigPath: string | null = null;
-      for (const ancestor of ancestors(dir, false)) {
-        const relative = relativeTo(dir, ancestor);
-        const pnpmPath = joinPath(ancestor, "pnpm-workspace.yaml");
-        const pnpmGlobs = pnpmWorkspaceGlobs(lookup(files, pnpmPath));
-        if (
-          matchesWorkspaceGlobs(relative, workspaceGlobs(pkgAt(ancestor))) ||
-          matchesWorkspaceGlobs(relative, pnpmGlobs)
-        ) {
-          rootDir = ancestor;
-          workspaceConfigPath = blobs.has(pnpmPath) ? pnpmPath : null;
-          break;
-        }
-      }
-      const ownPnpm = joinPath(dir, "pnpm-workspace.yaml");
-      const lockDir = rootDir ?? dir;
-      const info = npmRootInfo(lockDir, pkgAt(lockDir), blobs);
-      const rootManifest = rootDir === null ? null : joinPath(rootDir, "package.json");
-      manifests.push({
-        ...base,
-        packageManager: info.packageManager,
-        lockfilePath: info.lockfilePath,
-        lockfileBlobSha: sha(info.lockfilePath),
-        lockfileImporter: relativeTo(dir, lockDir),
-        workspaceRoot: rootManifest !== null && blobs.has(rootManifest) ? rootManifest : null,
-        workspaceConfigPath: rootDir === null ? (blobs.has(ownPnpm) ? ownPnpm : null) : workspaceConfigPath,
-        checkOnlyReason: info.checkOnlyReason,
-        warnings: info.warnings,
-      });
+      manifests.push(resolveNpmManifest(base, dir, blobs, files, pkgAt, sha));
       continue;
     }
 
     if (candidate.format === "pyproject") {
-      const data = parseTomlObject(text);
-      const tool = isRecord(data?.tool) ? data.tool : null;
-      const hasPoetry = tool !== null && isRecord(tool.poetry);
-      const hasUv = tool !== null && isRecord(tool.uv);
-      const manifestWarnings: string[] = [];
-      if (text !== null && data === null) manifestWarnings.push(`${candidate.path} is not valid TOML`);
-      const poetryLock = joinPath(dir, "poetry.lock");
-      const uvLock = joinPath(dir, "uv.lock");
-      let packageManager: PackageManager = "NONE";
-      let lockfilePath: string | null = null;
-      let workspaceRoot: string | null = null;
-      let lockfileImporter = "";
-      if (hasPoetry || blobs.has(poetryLock)) {
-        packageManager = "POETRY";
-        lockfilePath = blobs.has(poetryLock) ? poetryLock : null;
-      } else if (blobs.has(uvLock)) {
-        packageManager = "UV";
-        lockfilePath = uvLock;
-      } else {
-        // uv workspace member: an ancestor with uv.lock whose `[tool.uv.workspace] members` list it.
-        for (const ancestor of ancestors(dir, false)) {
-          const rootPyproject = joinPath(ancestor, "pyproject.toml");
-          const rootLock = joinPath(ancestor, "uv.lock");
-          if (!blobs.has(rootLock)) continue;
-          const rootData = parseTomlObject(lookup(files, rootPyproject));
-          const rootTool = isRecord(rootData?.tool) ? rootData.tool : null;
-          const rootUv = rootTool && isRecord(rootTool.uv) ? rootTool.uv : null;
-          const workspace = rootUv && isRecord(rootUv.workspace) ? rootUv.workspace : null;
-          if (!workspace) continue;
-          const relative = relativeTo(dir, ancestor);
-          const excluded = stringArray(workspace.exclude);
-          if (
-            matchesWorkspaceGlobs(relative, stringArray(workspace.members)) &&
-            !matchesWorkspaceGlobs(relative, excluded)
-          ) {
-            packageManager = "UV";
-            lockfilePath = rootLock;
-            workspaceRoot = blobs.has(rootPyproject) ? rootPyproject : null;
-            lockfileImporter = relative;
-            break;
-          }
-        }
-        if (packageManager === "NONE" && hasUv) packageManager = "UV";
-      }
-      manifests.push({
-        ...base,
-        packageManager,
-        lockfilePath,
-        lockfileBlobSha: sha(lockfilePath),
-        lockfileImporter,
-        workspaceRoot,
-        warnings: manifestWarnings,
-      });
+      manifests.push(resolvePyprojectManifest(base, dir, text, blobs, files, sha));
       continue;
     }
 
     // requirements
-    if (text !== null && /\.txt$/i.test(candidate.path) && hasPipCompileHeader(text)) {
-      const source = candidate.path.replace(/\.txt$/i, ".in");
+    if (text !== null && /\.txt$/iu.test(candidate.path) && hasPipCompileHeader(text)) {
+      const source = candidate.path.replace(/\.txt$/iu, ".in");
       const hasSource = blobs.has(source);
       manifests.push({
         ...base,
@@ -451,34 +599,44 @@ export function resolveManifestGroups(
 
   // Workspace roots list their members; a pip-tools `.in` may also be a candidate on its own (explicit paths).
   const byPath = new Map<string, DetectedManifest>();
-  for (const manifest of manifests) if (!byPath.has(manifest.path)) byPath.set(manifest.path, manifest);
+  for (const manifest of manifests) {
+    if (!byPath.has(manifest.path)) {
+      byPath.set(manifest.path, manifest);
+    }
+  }
   for (const manifest of byPath.values()) {
-    if (!manifest.workspaceRoot) continue;
+    if (manifest.workspaceRoot === null || manifest.workspaceRoot === "") {
+      continue;
+    }
     const root = byPath.get(manifest.workspaceRoot);
-    if (root) root.workspaceMembers.push(manifest.path);
+    if (root) {
+      root.workspaceMembers.push(manifest.path);
+    }
   }
   for (const manifest of byPath.values()) {
     manifest.workspaceMembers = manifest.workspaceMembers.toSorted();
   }
   return {
-    manifests: [...byPath.values()].toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+    manifests: [...byPath.values()].toSorted((a, b) => compareStrings(a.path, b.path)),
     warnings,
   };
-}
+};
 
 /** Steps 1 + 2 with an async reader (`null` = missing / unreadable). Reads `filesToRead` concurrently. */
-export async function detectManifestsWithReader(
+export const detectManifestsWithReader = async (
   tree: readonly RepoTreeEntry[],
   readFile: (path: string) => Promise<string | null>,
   options: DetectOptions = {},
-): Promise<{ manifests: DetectedManifest[]; warnings: string[]; files: Map<string, string> }> {
+): Promise<{ manifests: DetectedManifest[]; warnings: string[]; files: Map<string, string> }> => {
   const detection = detectManifests(tree, options);
   const files = new Map<string, string>();
   await Promise.all(
     detection.filesToRead.map(async (path) => {
       const text = await readFile(path);
-      if (text !== null) files.set(path, text);
+      if (text !== null) {
+        files.set(path, text);
+      }
     }),
   );
   return { ...resolveManifestGroups(detection, files), files };
-}
+};

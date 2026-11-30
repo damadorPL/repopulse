@@ -37,21 +37,27 @@ interface Call {
   body: unknown;
 }
 
-function json(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
-  return new Response(JSON.stringify(body), {
+const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
+  Response.json(body, {
     status: init.status ?? 200,
     headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
   });
-}
 
-function fakeFetch(handler: (call: Call) => Response) {
+const urlOf = (input: string | URL | Request): URL => {
+  if (typeof input === "string") {
+    return new URL(input);
+  }
+  return input instanceof URL ? input : new URL(input.url);
+};
+
+const fakeFetch = (handler: (call: Call) => Response) => {
   const calls: Call[] = [];
   const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const url = urlOf(input);
     const headers: Record<string, string> = {};
-    new Headers(init?.headers).forEach((value, key) => {
+    for (const [key, value] of new Headers(init?.headers).entries()) {
       headers[key] = value;
-    });
+    }
     const call: Call = {
       method: init?.method ?? "GET",
       url,
@@ -62,12 +68,12 @@ function fakeFetch(handler: (call: Call) => Response) {
     return handler(call);
   });
   return { fetch: fetch as unknown as typeof globalThis.fetch, calls };
-}
+};
 
-function jwtPayload(authorization: string | undefined): Record<string, unknown> {
-  const token = authorization?.replace(/^bearer /i, "") ?? "";
-  return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
-}
+const jwtPayload = (authorization: string | undefined): Record<string, unknown> => {
+  const token = authorization?.replace(/^bearer /iu, "") ?? "";
+  return JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf-8")) as Record<string, unknown>;
+};
 
 const APP = {
   id: 4242,
@@ -78,11 +84,11 @@ const APP = {
   html_url: "https://github.com/apps/repopulse-pulse-example-com",
 };
 
-describe("getAuthenticatedApp", () => {
+describe(getAuthenticatedApp, () => {
   it("calls GET /app with a JWT issued for the App id", async () => {
     const { fetch, calls } = fakeFetch(() => json(APP));
     const app = await getAuthenticatedApp(AUTH, { fetch });
-    expect(app).toEqual({
+    expect(app).toStrictEqual({
       id: 4242,
       slug: "repopulse-pulse-example-com",
       name: "RepoPulse (pulse.example.com)",
@@ -91,13 +97,13 @@ describe("getAuthenticatedApp", () => {
       htmlUrl: "https://github.com/apps/repopulse-pulse-example-com",
     });
     expect(calls[0]?.url.pathname).toBe("/app");
-    expect(calls[0]?.headers.authorization).toMatch(/^bearer /i);
+    expect(calls[0]?.headers.authorization).toMatch(/^bearer /iu);
     expect(jwtPayload(calls[0]?.headers.authorization).iss).toBe(4242);
   });
 
   it("accepts a key with escaped line breaks (environment variables)", async () => {
     const { fetch } = fakeFetch(() => json(APP));
-    const escaped = privateKey.replace(/\n/g, "\\n");
+    const escaped = privateKey.replaceAll("\n", "\\n");
     await expect(getAuthenticatedApp({ appId: 4242, privateKey: escaped }, { fetch })).resolves.toMatchObject({
       id: 4242,
     });
@@ -106,7 +112,9 @@ describe("getAuthenticatedApp", () => {
   it("rejects a bad key without echoing it, before any request", async () => {
     const { fetch } = fakeFetch(() => json(APP));
     const secret = "-----BEGIN RSA PRIVATE KEY-----\nTOP-SECRET-MATERIAL\n-----END RSA PRIVATE KEY-----";
-    const error = await getAuthenticatedApp({ appId: 1, privateKey: secret }, { fetch }).catch((e: unknown) => e);
+    const error = await getAuthenticatedApp({ appId: 1, privateKey: secret }, { fetch }).catch(
+      (error_: unknown) => error_,
+    );
     expect(error).toBeInstanceOf(GitHubAppAuthError);
     expect((error as Error).message).not.toContain("TOP-SECRET");
     expect(fetch).not.toHaveBeenCalled();
@@ -115,9 +123,9 @@ describe("getAuthenticatedApp", () => {
   it("maps 401, 403 and 404 to GitHubAppAuthError without leaking the key or JWT", async () => {
     for (const status of [401, 403, 404]) {
       const { fetch, calls } = fakeFetch(() => json({ message: "A JSON web token could not be decoded" }, { status }));
-      const error = await getAuthenticatedApp(AUTH, { fetch }).catch((e: unknown) => e);
+      const error = await getAuthenticatedApp(AUTH, { fetch }).catch((error_: unknown) => error_);
       expect(error).toBeInstanceOf(GitHubAppAuthError);
-      const message = (error as Error).message;
+      const { message } = error as Error;
       expect(message).not.toContain("PRIVATE KEY");
       expect(message).not.toContain(calls[0]?.headers.authorization?.slice(7, 40) ?? "unreachable");
     }
@@ -136,8 +144,8 @@ describe("getAuthenticatedApp", () => {
       const signingErr = (() => {
         try {
           rethrowAppError(rawSigningErr);
-        } catch (e) {
-          return e;
+        } catch (error) {
+          return error;
         }
       })();
       expect(signingErr).toBeInstanceOf(GitHubAppAuthError);
@@ -156,8 +164,8 @@ describe("getAuthenticatedApp", () => {
       let caught: unknown;
       try {
         rethrowAppError(transientErr);
-      } catch (e) {
-        caught = e;
+      } catch (error) {
+        caught = error;
       }
       expect(caught).toBe(transientErr);
       expect(caught).not.toBeInstanceOf(GitHubAppAuthError);
@@ -165,7 +173,7 @@ describe("getAuthenticatedApp", () => {
   });
 });
 
-describe("convertAppManifest", () => {
+describe(convertAppManifest, () => {
   it("posts the code unauthenticated and maps the secrets", async () => {
     const { fetch, calls } = fakeFetch(() =>
       json(
@@ -187,13 +195,15 @@ describe("convertAppManifest", () => {
     });
   });
 
-  it("explains an expired, reused or malformed code and maps rate limits", async () => {
+  it("explains an expired, reused or malformed code", async () => {
     const { fetch } = fakeFetch(() => json({ message: "Not Found" }, { status: 404 }));
     await expect(convertAppManifest("abc", { fetch })).rejects.toBeInstanceOf(GitHubAppAuthError);
     await expect(convertAppManifest("../evil", { fetch })).rejects.toBeInstanceOf(GitHubAppAuthError);
     await expect(convertAppManifest("", { fetch })).rejects.toBeInstanceOf(GitHubAppAuthError);
     await expect(convertAppManifest("a".repeat(201), { fetch })).rejects.toBeInstanceOf(GitHubAppAuthError);
+  });
 
+  it("maps 422 manifest errors and 429 rate limits", async () => {
     const { fetch: fetch422 } = fakeFetch(() => json({ message: "Unprocessable" }, { status: 422 }));
     await expect(convertAppManifest("abc", { fetch: fetch422 })).rejects.toMatchObject({
       name: "GitHubAppAuthError",
@@ -205,24 +215,26 @@ describe("convertAppManifest", () => {
   });
 });
 
-describe("getRepoInstallation", () => {
+describe(getRepoInstallation, () => {
   it("returns the installation id and account, falling back to slug or owner", async () => {
     const { fetch, calls } = fakeFetch(() => json({ id: 77, account: { login: "acme" } }));
-    await expect(getRepoInstallation(AUTH, "acme", "widget", { fetch })).resolves.toEqual({
+    await expect(getRepoInstallation(AUTH, "acme", "widget", { fetch })).resolves.toStrictEqual({
       installationId: 77,
       accountLogin: "acme",
     });
     expect(calls[0]?.url.pathname).toBe("/repos/acme/widget/installation");
-    expect(calls[0]?.headers.authorization).toMatch(/^bearer /i);
+    expect(calls[0]?.headers.authorization).toMatch(/^bearer /iu);
 
     const { fetch: slugFetch } = fakeFetch(() => json({ id: 78, account: { slug: "acme-ent" } }));
-    await expect(getRepoInstallation(AUTH, "acme", "widget", { fetch: slugFetch })).resolves.toEqual({
+    await expect(getRepoInstallation(AUTH, "acme", "widget", { fetch: slugFetch })).resolves.toStrictEqual({
       installationId: 78,
       accountLogin: "acme-ent",
     });
 
     const { fetch: nullAccountFetch } = fakeFetch(() => json({ id: 79, account: null }));
-    await expect(getRepoInstallation(AUTH, "fallback-owner", "widget", { fetch: nullAccountFetch })).resolves.toEqual({
+    await expect(
+      getRepoInstallation(AUTH, "fallback-owner", "widget", { fetch: nullAccountFetch }),
+    ).resolves.toStrictEqual({
       installationId: 79,
       accountLogin: "fallback-owner",
     });
@@ -240,13 +252,13 @@ describe("getRepoInstallation", () => {
         { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "2000000000" } },
       ),
     );
-    const error = await getRepoInstallation(AUTH, "acme", "widget", { fetch }).catch((e: unknown) => e);
+    const error = await getRepoInstallation(AUTH, "acme", "widget", { fetch }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(GitHubRateLimitError);
     expect((error as GitHubRateLimitError).resetAt?.getTime()).toBe(2_000_000_000_000);
   });
 });
 
-describe("createInstallationToken", () => {
+describe(createInstallationToken, () => {
   it("narrows the token to the repository and permissions", async () => {
     const { fetch, calls } = fakeFetch(() =>
       json({ token: "ghs_secret", expires_at: "2026-11-03T12:00:00Z" }, { status: 201 }),
@@ -257,10 +269,10 @@ describe("createInstallationToken", () => {
       { repositoryIds: [123], permissions: { contents: "write", pull_requests: "write" } },
       { fetch },
     );
-    expect(result).toEqual({ token: "ghs_secret", expiresAt: new Date("2026-11-03T12:00:00Z") });
+    expect(result).toStrictEqual({ token: "ghs_secret", expiresAt: new Date("2026-11-03T12:00:00Z") });
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.url.pathname).toBe("/app/installations/77/access_tokens");
-    expect(calls[0]?.body).toEqual({
+    expect(calls[0]?.body).toStrictEqual({
       repository_ids: [123],
       permissions: { contents: "write", pull_requests: "write" },
     });
@@ -274,7 +286,7 @@ describe("createInstallationToken", () => {
         77,
         { repositoryIds: [1], permissions: { contents: "read" } },
         { fetch },
-      ).catch((e: unknown) => e);
+      ).catch((error_: unknown) => error_);
       expect(error).toBeInstanceOf(GitHubAppInstallationError);
       expect((error as GitHubAppInstallationError).status).toBe(status);
     }
@@ -314,58 +326,69 @@ describe("getCollaboratorPermission / permissionAtLeast", () => {
     expect(calls[0]?.url.pathname).toBe("/repos/acme/widget/collaborators/maintainer/permission");
   });
 
-  it("orders permissions", () => {
-    expect(["admin", "maintain", "write"].every((p) => permissionAtLeast(p as "write", "write"))).toBe(true);
-    expect(permissionAtLeast("triage", "write")).toBe(false);
-    expect(permissionAtLeast("read", "write")).toBe(false);
-    expect(permissionAtLeast("triage", "read")).toBe(true);
-    expect(permissionAtLeast("read", "read")).toBe(true);
-    expect(permissionAtLeast("none", "read")).toBe(false);
-    expect(permissionAtLeast(null, "read")).toBe(false);
+  it.each([
+    ["admin", "write", true],
+    ["maintain", "write", true],
+    ["write", "write", true],
+    ["triage", "write", false],
+    ["read", "write", false],
+    ["triage", "read", true],
+    ["read", "read", true],
+    ["none", "read", false],
+    [null, "read", false],
+  ] as const)("permissionAtLeast(%j, %j) -> %s", (permission, min, expected) => {
+    expect(permissionAtLeast(permission, min)).toBe(expected);
   });
 });
 
-describe("getUserLoginById", () => {
-  it("returns the current login, or null when the account is gone or id is invalid", async () => {
+describe(getUserLoginById, () => {
+  it("returns the current login, or null when the account is gone", async () => {
     const { fetch, calls } = fakeFetch((call) =>
       call.url.pathname === "/user/42" ? json({ login: "renamed" }) : json({}, { status: 404 }),
     );
     const octokit = createOctokit({ fetch });
     await expect(getUserLoginById(octokit, "42")).resolves.toBe("renamed");
     await expect(getUserLoginById(octokit, 43)).resolves.toBeNull();
-    await expect(getUserLoginById(octokit, "../x")).resolves.toBeNull();
-    await expect(getUserLoginById(octokit, "")).resolves.toBeNull();
-    await expect(getUserLoginById(octokit, -5)).resolves.toBeNull();
-    await expect(getUserLoginById(octokit, "1".repeat(21))).resolves.toBeNull();
     expect(calls).toHaveLength(2);
+  });
+
+  it.each(["../x", "", -5, "1".repeat(21)])("returns null for invalid id %j without calling GitHub", async (id) => {
+    const { fetch, calls } = fakeFetch(() => json({ login: "never" }));
+    const octokit = createOctokit({ fetch });
+    await expect(getUserLoginById(octokit, id)).resolves.toBeNull();
+    expect(calls).toHaveLength(0);
   });
 });
 
-describe("installUrl", () => {
-  it("pre-selects the repository only together with a valid owner account and encodes slug", () => {
-    expect(installUrl("repopulse x")).toBe("https://github.com/apps/repopulse%20x/installations/new");
-    expect(installUrl("repopulse-x", 123)).toBe("https://github.com/apps/repopulse-x/installations/new");
-    expect(installUrl("repopulse-x", 123, 0)).toBe("https://github.com/apps/repopulse-x/installations/new");
-    expect(installUrl("repopulse-x", 123, -1)).toBe("https://github.com/apps/repopulse-x/installations/new");
-    expect(installUrl("repopulse-x", 123, 1.5)).toBe("https://github.com/apps/repopulse-x/installations/new");
-    expect(installUrl("repopulse-x", 123, 9)).toBe(
+describe(installUrl, () => {
+  it.each([
+    ["repopulse x", undefined, undefined, "https://github.com/apps/repopulse%20x/installations/new"],
+    ["repopulse-x", 123, undefined, "https://github.com/apps/repopulse-x/installations/new"],
+    ["repopulse-x", 123, 0, "https://github.com/apps/repopulse-x/installations/new"],
+    ["repopulse-x", 123, -1, "https://github.com/apps/repopulse-x/installations/new"],
+    ["repopulse-x", 123, 1.5, "https://github.com/apps/repopulse-x/installations/new"],
+    [
+      "repopulse-x",
+      123,
+      9,
       "https://github.com/apps/repopulse-x/installations/new/permissions?suggested_target_id=9&repository_ids%5B%5D=123",
-    );
-    expect(installUrl("repopulse-x", 0, 9)).toBe(
+    ],
+    ["repopulse-x", 0, 9, "https://github.com/apps/repopulse-x/installations/new/permissions?suggested_target_id=9"],
+    ["repopulse-x", -10, 9, "https://github.com/apps/repopulse-x/installations/new/permissions?suggested_target_id=9"],
+    [
+      "repopulse-x",
+      undefined,
+      9,
       "https://github.com/apps/repopulse-x/installations/new/permissions?suggested_target_id=9",
-    );
-    expect(installUrl("repopulse-x", -10, 9)).toBe(
-      "https://github.com/apps/repopulse-x/installations/new/permissions?suggested_target_id=9",
-    );
-    expect(installUrl("repopulse-x", undefined, 9)).toBe(
-      "https://github.com/apps/repopulse-x/installations/new/permissions?suggested_target_id=9",
-    );
+    ],
+  ])("formats installUrl(%j, %j, %j)", (slug, repoId, targetId, expected) => {
+    expect(installUrl(slug, repoId, targetId)).toBe(expected);
   });
 });
 
 describe("buildAppManifest / appManifestFormUrl", () => {
   it("builds the manifest of §3.8.1 and rejects non-http(s) URLs", () => {
-    expect(buildAppManifest({ appBaseUrl: "https://pulse.example.com/" })).toEqual({
+    expect(buildAppManifest({ appBaseUrl: "https://pulse.example.com/" })).toStrictEqual({
       name: "RepoPulse (pulse.example.com)",
       url: "https://pulse.example.com",
       redirect_url: "https://pulse.example.com/api/github-app/manifest/callback",
@@ -376,13 +399,13 @@ describe("buildAppManifest / appManifestFormUrl", () => {
       default_permissions: { metadata: "read", contents: "write", pull_requests: "write" },
       default_events: [],
     });
-    expect(() => buildAppManifest({ appBaseUrl: "ftp://pulse.example.com" })).toThrow(/http\(s\)/);
+    expect(() => buildAppManifest({ appBaseUrl: "ftp://pulse.example.com" })).toThrow(/http\(s\)/u);
   });
 
   it("keeps App names within 34 characters including multi-byte code points", () => {
     const name = defaultAppName("https://releases.internal.very-long-company-name.example.com");
     expect(name.length).toBeLessThanOrEqual(34);
-    expect(name).toMatch(/^RepoPulse \(releases\..*\)$/);
+    expect(name).toMatch(/^RepoPulse \(releases\..*\)$/u);
     expect(buildAppManifest({ appBaseUrl: "https://a.io", name: "x".repeat(50) }).name).toBe("x".repeat(34));
     expect(buildAppManifest({ appBaseUrl: "https://a.io", name: "🚀".repeat(40) }).name).toBe("🚀".repeat(34));
     expect(buildAppManifest({ appBaseUrl: "https://a.io", name: "  " }).name).toBe("RepoPulse (a.io)");
@@ -395,7 +418,7 @@ describe("buildAppManifest / appManifestFormUrl", () => {
     );
     expect(appManifestFormUrl("abc", " ")).toBe("https://github.com/settings/apps/new?state=abc");
     for (const bad of ["-acme", "acme-", "a--b", "evil/../x", "a".repeat(40), "acme?x=1"]) {
-      expect(() => appManifestFormUrl("abc", bad)).toThrow(/not a valid GitHub login/);
+      expect(() => appManifestFormUrl("abc", bad)).toThrow(/not a valid GitHub login/u);
     }
   });
 });
@@ -404,7 +427,7 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
   it("retries transient 5xx responses when retries are enabled and skips non-retryable 4xx statuses", async () => {
     let attempts = 0;
     const retryFetch = vi.fn(async () => {
-      attempts++;
+      attempts += 1;
       return attempts < 3 ? json({ message: "unavailable" }, { status: 503 }) : json({ login: "octocat" });
     });
     const octokit = createOctokit({
@@ -418,7 +441,7 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
     for (const status of [400, 401, 403, 404, 422]) {
       let calls = 0;
       const noRetryFetch = vi.fn(async () => {
-        calls++;
+        calls += 1;
         return json({ message: "client error" }, { status });
       });
       const client = createOctokit({
@@ -436,7 +459,9 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
     let seenSignal: AbortSignal | null | undefined;
     const fetchSpy = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       seenSignal = init?.signal;
-      if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException("Aborted", "AbortError");
+      if (init?.signal?.aborted === true) {
+        throw init.signal.reason ?? new DOMException("Aborted", "AbortError");
+      }
       return json({ login: "ok" });
     });
     const octokit = createOctokit({
@@ -446,7 +471,7 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
     });
     await expect(getUserLoginById(octokit, 1)).resolves.toBe("ok");
     expect(seenSignal).toBeInstanceOf(AbortSignal);
-    expect(seenSignal?.aborted).toBe(false);
+    expect(seenSignal?.aborted).toBeFalsy();
 
     controller.abort(new DOMException("cancelled", "AbortError"));
     await expect(getUserLoginById(octokit, 1)).rejects.toMatchObject({ name: "AbortError" });
@@ -456,7 +481,7 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
   it("caches createAppOctokit by SHA-256 of appId + PEM, bounds cache to 16 entries, and bypasses cache for custom fetch/signal", () => {
     clearAppOctokitCache();
     try {
-      const escaped = privateKey.replace(/\n/g, "\\n");
+      const escaped = privateKey.replaceAll("\n", "\\n");
       const first = createAppOctokit(AUTH);
       const second = createAppOctokit({ appId: AUTH.appId, privateKey: escaped });
       expect(second).toBe(first);
@@ -466,7 +491,7 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
       expect(createAppOctokit(AUTH, { signal: new AbortController().signal })).not.toBe(first);
 
       // Fill beyond 16 entries to evict the oldest entry (AUTH).
-      for (let i = 1; i <= 16; i++) {
+      for (let i = 1; i <= 16; i += 1) {
         createAppOctokit({ appId: AUTH.appId + i, privateKey });
       }
       expect(createAppOctokit(AUTH)).not.toBe(first);
@@ -479,10 +504,12 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
   });
 
   it("plumbs AbortSignal through app.ts network helpers", async () => {
-    const seenSignals: Array<boolean> = [];
+    const seenSignals: boolean[] = [];
     const fetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       seenSignals.push(Boolean(init?.signal));
-      if (init?.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (init?.signal?.aborted === true) {
+        throw new DOMException("Aborted", "AbortError");
+      }
       return json(APP);
     });
     const controller = new AbortController();
@@ -490,7 +517,7 @@ describe("createOctokit resilience & createAppOctokit cache", () => {
     const client = createOctokit({ fetch: fetch as unknown as typeof globalThis.fetch });
     await getCollaboratorPermission(client, "acme", "widget", "octo", { signal: controller.signal });
     await getUserLoginById(client, 42, { signal: controller.signal });
-    expect(seenSignals).toEqual([true, true, true]);
+    expect(seenSignals).toStrictEqual([true, true, true]);
 
     controller.abort();
     await expect(getUserLoginById(client, 42, { signal: controller.signal })).rejects.toMatchObject({

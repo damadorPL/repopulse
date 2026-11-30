@@ -17,28 +17,29 @@ const state: CacheState = {
 };
 
 /** Invalidates the cached `depsEnabled` flag (called after an admin toggle or between tests). */
-export function invalidateDepsEnabledCache(): void {
+export const invalidateDepsEnabledCache = (): void => {
   state.generation += 1;
   state.hasValue = false;
   state.expiresAt = 0;
   state.inflight = null;
-}
+};
 
 /**
  * Reads `InstanceSettings.depsEnabled` with a 15 s in-memory TTL + single-flight deduplication
  * so every dashboard layout render does not issue a sequential settings query.
  */
-export async function readDepsEnabledCached(load: () => Promise<boolean>): Promise<boolean> {
+export const readDepsEnabledCached = async (load: () => Promise<boolean>): Promise<boolean> => {
   const now = Date.now();
   if (state.hasValue && now < state.expiresAt) {
     return state.value;
   }
   if (state.inflight) {
-    return state.inflight;
+    return await state.inflight;
   }
   const gen = state.generation;
-  const promise = load().then(
-    (enabled) => {
+  const promise = (async () => {
+    try {
+      const enabled = await load();
       if (state.generation === gen) {
         state.value = enabled;
         state.hasValue = true;
@@ -46,14 +47,13 @@ export async function readDepsEnabledCached(load: () => Promise<boolean>): Promi
         state.inflight = null;
       }
       return enabled;
-    },
-    (error: unknown) => {
+    } catch (error) {
       if (state.generation === gen) {
         state.inflight = null;
       }
       throw error;
-    },
-  );
+    }
+  })();
   state.inflight = promise;
-  return promise;
-}
+  return await promise;
+};

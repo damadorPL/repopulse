@@ -4,7 +4,7 @@ import { needsPathImport, planCommitStates, syncCommitStates } from "./commit-st
 
 const commit = (id: string, ...changedPaths: string[]) => ({ id, changedPaths });
 
-describe("planCommitStates", () => {
+describe(planCommitStates, () => {
   it("seeds matching commits (newest unread, older read), keeps existing states and prunes non-matching ones", () => {
     const commits = [
       commit("c5", "packages/db/schema.prisma"),
@@ -13,7 +13,7 @@ describe("planCommitStates", () => {
       commit("c2", "packages/db"),
       commit("c1", "packages/dbx/y.ts"),
     ];
-    expect(planCommitStates(commits, ["packages/db"], new Set(["c4", "c3"]), 2)).toEqual({
+    expect(planCommitStates(commits, ["packages/db"], new Set(["c4", "c3"]), 2)).toStrictEqual({
       unread: ["c5"],
       read: ["c2"],
       prune: ["c4"],
@@ -22,7 +22,7 @@ describe("planCommitStates", () => {
   });
 
   it("does nothing for a user whose states already match", () => {
-    expect(planCommitStates([commit("c1", "docs/a.md")], ["docs"], new Set(["c1"]))).toEqual({
+    expect(planCommitStates([commit("c1", "docs/a.md")], ["docs"], new Set(["c1"]))).toStrictEqual({
       unread: [],
       read: [],
       prune: [],
@@ -31,15 +31,15 @@ describe("planCommitStates", () => {
   });
 });
 
-describe("needsPathImport", () => {
+describe(needsPathImport, () => {
   it("is needed for never-polled repositories and paths", () => {
-    expect(needsPathImport(["docs"], { polledPaths: [], lastPathsPolledAt: null })).toBe(true);
-    expect(needsPathImport(["docs", "src"], { polledPaths: ["docs"], lastPathsPolledAt: new Date() })).toBe(true);
-    expect(needsPathImport(["docs"], { polledPaths: ["docs", "src"], lastPathsPolledAt: new Date() })).toBe(false);
+    expect(needsPathImport(["docs"], { polledPaths: [], lastPathsPolledAt: null })).toBeTruthy();
+    expect(needsPathImport(["docs", "src"], { polledPaths: ["docs"], lastPathsPolledAt: new Date() })).toBeTruthy();
+    expect(needsPathImport(["docs"], { polledPaths: ["docs", "src"], lastPathsPolledAt: new Date() })).toBeFalsy();
   });
 });
 
-describe("syncCommitStates", () => {
+describe(syncCommitStates, () => {
   it("prunes non-matching states and creates unread/read states inside the transaction", async () => {
     const tx = {
       release: {
@@ -57,14 +57,14 @@ describe("syncCommitStates", () => {
     };
 
     const plan = await syncCommitStates(tx as never, "u1", "repo1", ["packages/db"]);
-    expect(plan).toEqual({
+    expect(plan).toStrictEqual({
       unread: ["c3", "c1"],
       read: [],
       prune: ["c2"],
       matching: 2,
     });
     expect(tx.release.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 5000 }));
-    expect(tx.userReleaseState.findMany).toHaveBeenCalledTimes(1);
+    expect(tx.userReleaseState.findMany).toHaveBeenCalledOnce();
     expect(tx.userReleaseState.deleteMany).toHaveBeenCalledWith({
       where: { userId: "u1", releaseId: { in: ["c2"] } },
     });
@@ -100,9 +100,10 @@ describe("syncCommitStates", () => {
     };
 
     await syncCommitStates(tx as never, "u1", "repo1", ["packages/db"]);
-    expect(order).toEqual(["release.findMany:start", "userReleaseState.findMany", "release.findMany:end"]);
+    expect(order).toStrictEqual(["release.findMany:start", "userReleaseState.findMany", "release.findMany:end"]);
     expect(tx.userReleaseState.createMany).toHaveBeenCalledTimes(2);
-    expect(tx.userReleaseState.createMany.mock.calls[0]![0].data).toHaveLength(2000);
-    expect(tx.userReleaseState.createMany.mock.calls[1]![0].data).toHaveLength(500);
+    const [firstCall, secondCall] = tx.userReleaseState.createMany.mock.calls;
+    expect(firstCall?.[0]?.data).toHaveLength(2000);
+    expect(secondCall?.[0]?.data).toHaveLength(500);
   });
 });

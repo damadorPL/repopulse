@@ -1,7 +1,9 @@
-import { UnrecoverableError, type Job } from "bullmq";
+import { UnrecoverableError } from "bullmq";
+import type { Job } from "bullmq";
 import { describe, expect, it, vi } from "vitest";
 
-import { NotificationDeliveryError, type dispatchNotification } from "@repopulse/notifications";
+import { NotificationDeliveryError } from "@repopulse/notifications";
+import type { dispatchNotification } from "@repopulse/notifications";
 import type { NotificationJobData } from "@repopulse/queue";
 
 import { processNotification } from "./notification.processor.js";
@@ -20,23 +22,21 @@ const RULE = {
   tag: { name: "Critical", colorHex: "#EF4444" } as { name: string; colorHex: string } | null,
 };
 
-function releaseRow(tagName: string, semverType: SemverType) {
-  return {
-    id: `rel-${tagName}`,
-    repositoryId: "repo1",
-    tagName,
-    title: tagName,
-    bodyMarkdown: "notes",
-    htmlUrl: `https://github.com/acme/widget/releases/tag/${tagName}`,
-    semverType,
-    isPrerelease: false,
-    publishedAt: new Date("2026-10-30T12:00:00Z"),
-    source: "RELEASE" as const,
-    repository: { fullName: "acme/widget", htmlUrl: "https://github.com/acme/widget", avatarUrl: null },
-  };
-}
+const releaseRow = (tagName: string, semverType: SemverType) => ({
+  id: `rel-${tagName}`,
+  repositoryId: "repo1",
+  tagName,
+  title: tagName,
+  bodyMarkdown: "notes",
+  htmlUrl: `https://github.com/acme/widget/releases/tag/${tagName}`,
+  semverType,
+  isPrerelease: false,
+  publishedAt: new Date("2026-10-30T12:00:00Z"),
+  source: "RELEASE" as const,
+  repository: { fullName: "acme/widget", htmlUrl: "https://github.com/acme/widget", avatarUrl: null },
+});
 
-function fakePrisma(options: {
+const fakePrisma = (options: {
   rule?: Partial<typeof RULE> | null;
   release?: ReturnType<typeof releaseRow> | null;
   user?: { id: string; email: string; name: string } | null;
@@ -44,49 +44,46 @@ function fakePrisma(options: {
   subscription?: { notificationLevel?: string; snoozedUntil?: Date | null };
   smtpHost?: string | null;
   smtpPasswordEncrypted?: string | null;
-}) {
-  return {
-    instanceSettings: {
-      findUnique: vi.fn(async () => ({
-        smtpHost: options.smtpHost ?? null,
-        smtpPort: 587,
-        smtpSecure: null,
-        smtpUser: null,
-        smtpPasswordEncrypted: options.smtpPasswordEncrypted ?? null,
-        smtpFrom: null,
-      })),
-    },
-    notificationRule: { findUnique: vi.fn(async () => (options.rule === null ? null : { ...RULE, ...options.rule })) },
-    release: {
-      findUnique: vi.fn(async () => (options.release === undefined ? releaseRow("v2.0.0", "MAJOR") : options.release)),
-    },
-    user: {
-      findUnique: vi.fn(async () =>
-        options.user === undefined ? { id: "u1", email: "dev@example.com", name: "Dev" } : options.user,
-      ),
-    },
-    userSubscription: {
-      findUnique: vi.fn(async () =>
-        options.subscriptionTags === null
-          ? null
-          : {
-              tags: (options.subscriptionTags ?? ["critical"]).map((tagId) => ({ tagId })),
-              notificationLevel: "ALL",
-              snoozedUntil: null,
-              ...options.subscription,
-            },
-      ),
-    },
-  };
-}
+}) => ({
+  instanceSettings: {
+    findUnique: vi.fn(async () => ({
+      smtpHost: options.smtpHost ?? null,
+      smtpPort: 587,
+      smtpSecure: null,
+      smtpUser: null,
+      smtpPasswordEncrypted: options.smtpPasswordEncrypted ?? null,
+      smtpFrom: null,
+    })),
+  },
+  notificationRule: { findUnique: vi.fn(async () => (options.rule === null ? null : { ...RULE, ...options.rule })) },
+  release: {
+    findUnique: vi.fn(async () => (options.release === undefined ? releaseRow("v2.0.0", "MAJOR") : options.release)),
+  },
+  user: {
+    findUnique: vi.fn(async () =>
+      options.user === undefined ? { id: "u1", email: "dev@example.com", name: "Dev" } : options.user,
+    ),
+  },
+  userSubscription: {
+    findUnique: vi.fn(async () =>
+      options.subscriptionTags === null
+        ? null
+        : {
+            tags: (options.subscriptionTags ?? ["critical"]).map((tagId) => ({ tagId })),
+            notificationLevel: "ALL",
+            snoozedUntil: null,
+            ...options.subscription,
+          },
+    ),
+  },
+});
 
-function job(releaseId = "rel-v2.0.0", attemptsMade = 0): Job<NotificationJobData> {
-  return {
+const job = (releaseId = "rel-v2.0.0", attemptsMade = 0): Job<NotificationJobData> =>
+  ({
     data: { ruleId: "rule1", releaseId, userId: "u1" },
     attemptsMade,
     opts: { attempts: 3 },
-  } as Job<NotificationJobData>;
-}
+  }) as Job<NotificationJobData>;
 
 const delivered = () =>
   vi.fn<typeof dispatchNotification>(async ({ rule }) => ({
@@ -95,29 +92,40 @@ const delivered = () =>
     status: 204,
   }));
 
-describe("processNotification", () => {
+describe(processNotification, () => {
   it("Slice 05 acceptance: dispatches a Critical + major-only rule for v2.0.0 (MAJOR)", async () => {
     const prisma = fakePrisma({});
     const dispatch = delivered();
     const outcome = await processNotification(job(), { prisma: prisma as never, dispatch });
 
-    expect(outcome).toEqual({
+    expect(outcome).toStrictEqual({
       status: "SENT",
       channel: "DISCORD_WEBHOOK",
       destination: "discord.com/api/webhooks/1/secr••••",
     });
-    expect(dispatch).toHaveBeenCalledTimes(1);
-    const [input] = dispatch.mock.calls[0]!;
-    expect(input.release.tagName).toBe("v2.0.0");
-    expect(input.repository.fullName).toBe("acme/widget");
-    expect(input.user.email).toBe("dev@example.com");
-    expect(input.rule.tag).toEqual({ name: "Critical", colorHex: "#EF4444" });
+    expect(dispatch).toHaveBeenCalledOnce();
+    const firstCall = dispatch.mock.calls.at(0);
+    if (!firstCall) {
+      throw new Error("expected dispatch call");
+    }
+    const [input] = firstCall;
+    expect({
+      tagName: input.release.tagName,
+      fullName: input.repository.fullName,
+      email: input.user.email,
+      tag: input.rule.tag,
+    }).toStrictEqual({
+      tagName: "v2.0.0",
+      fullName: "acme/widget",
+      email: "dev@example.com",
+      tag: { name: "Critical", colorHex: "#EF4444" },
+    });
   });
 
   it("Slice 05 acceptance: skips the same rule for v2.0.1 (PATCH)", async () => {
     const dispatch = delivered();
     const prisma = fakePrisma({ release: releaseRow("v2.0.1", "PATCH") });
-    await expect(processNotification(job("rel-v2.0.1"), { prisma: prisma as never, dispatch })).resolves.toEqual({
+    await expect(processNotification(job("rel-v2.0.1"), { prisma: prisma as never, dispatch })).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "NOT_MAJOR",
     });
@@ -155,7 +163,7 @@ describe("processNotification", () => {
   ] as const)("skips with %s", async (reason, options) => {
     const dispatch = delivered();
     const outcome = await processNotification(job(), { prisma: fakePrisma(options as never) as never, dispatch });
-    expect(outcome).toEqual({ status: "SKIPPED", reason });
+    expect(outcome).toStrictEqual({ status: "SKIPPED", reason });
     expect(dispatch).not.toHaveBeenCalled();
   });
 
@@ -164,7 +172,8 @@ describe("processNotification", () => {
     const prisma = fakePrisma({
       subscription: { snoozedUntil: new Date(Date.now() - 60_000), notificationLevel: "MAJOR_ONLY" },
     });
-    expect((await processNotification(job(), { prisma: prisma as never, dispatch })).status).toBe("SENT");
+    const outcome = await processNotification(job(), { prisma: prisma as never, dispatch });
+    expect(outcome.status).toBe("SENT");
   });
 
   it("delivers untagged rules for any subscription and non-major releases when allowed", async () => {
@@ -174,7 +183,8 @@ describe("processNotification", () => {
       release: releaseRow("v2.0.1", "PATCH"),
       subscriptionTags: [],
     });
-    expect((await processNotification(job("rel-v2.0.1"), { prisma: prisma as never, dispatch })).status).toBe("SENT");
+    const outcome = await processNotification(job("rel-v2.0.1"), { prisma: prisma as never, dispatch });
+    expect(outcome.status).toBe("SENT");
   });
 
   it("passes the SMTP settings saved in the UI to email rules only and forwards AbortSignal", async () => {
@@ -185,14 +195,14 @@ describe("processNotification", () => {
       smtpHost: "smtp.example.com",
     });
     await processNotification(job(), { prisma: email as never, dispatch, signal: controller.signal });
-    expect(dispatch.mock.calls[0]![1]).toMatchObject({
+    expect(dispatch.mock.calls.at(0)?.at(1)).toMatchObject({
       smtp: { host: "smtp.example.com", port: 587, from: "RepoPulse <repopulse@smtp.example.com>" },
       signal: controller.signal,
     });
 
     const discord = fakePrisma({});
     await processNotification(job(), { prisma: discord as never, dispatch });
-    expect(dispatch.mock.calls[1]![1]).toMatchObject({ smtp: null });
+    expect(dispatch.mock.calls.at(1)?.at(1)).toMatchObject({ smtp: null });
     expect(discord.instanceSettings.findUnique).not.toHaveBeenCalled();
   });
 
@@ -203,7 +213,9 @@ describe("processNotification", () => {
       smtpHost: "smtp.example.com",
       smtpPasswordEncrypted: "not-valid-ciphertext",
     });
-    const error = await processNotification(job(), { prisma: unreadable as never, dispatch }).catch((e: unknown) => e);
+    const error = await processNotification(job(), { prisma: unreadable as never, dispatch }).catch(
+      (error_: unknown) => error_,
+    );
     expect(error).toBeInstanceOf(UnrecoverableError);
     expect(dispatch).not.toHaveBeenCalled();
 
@@ -221,7 +233,7 @@ describe("processNotification", () => {
       });
     });
     const error = await processNotification(job(), { prisma: fakePrisma({}) as never, dispatch }).catch(
-      (e: unknown) => e,
+      (error_: unknown) => error_,
     );
     expect(error).toBeInstanceOf(UnrecoverableError);
     expect((error as Error).message).toContain("Unknown Webhook");

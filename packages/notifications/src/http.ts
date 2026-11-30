@@ -2,7 +2,8 @@ import http from "node:http";
 import https from "node:https";
 
 import { NotificationDeliveryError } from "./errors.js";
-import { createGuardedLookup, validateWebhookUrl, type InternalHostsPolicy, type ResolveAll } from "./ssrf-guard.js";
+import { createGuardedLookup, validateWebhookUrl } from "./ssrf-guard.js";
+import type { InternalHostsPolicy, ResolveAll } from "./ssrf-guard.js";
 
 const USER_AGENT = "RepoPulse-Notifications/1.0";
 export const DEFAULT_TIMEOUT_MS = 10_000;
@@ -34,32 +35,45 @@ interface HttpOptions {
 /** Sends one webhook request; throws `NotificationDeliveryError` unless the response is 2xx. */
 export type WebhookSender = (request: WebhookRequest, options: HttpOptions) => Promise<WebhookResponse>;
 
-function isTransientStatus(status: number): boolean {
-  return status === 408 || status === 425 || status === 429 || status >= 500;
-}
+const isTransientStatus = (status: number): boolean =>
+  status === 408 || status === 425 || status === 429 || status >= 500;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 /** First line of a JSON `message`/`error` field or of the plain-text body, for error messages. */
-export function describeResponseBody(body: string): string {
+export const describeResponseBody = (body: string): string => {
   const trimmed = body.trim();
-  if (!trimmed) return "";
+  if (!trimmed) {
+    return "";
+  }
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (isRecord(parsed)) {
       for (const key of ["message", "error", "errorDescription", "error_description"]) {
         const value = parsed[key];
-        if (typeof value === "string" && value.trim()) return value.trim().slice(0, 200);
+        if (typeof value === "string" && value.trim()) {
+          return value.trim().slice(0, 200);
+        }
       }
     }
   } catch {
     // not JSON
   }
-  if (/^<(!doctype|html)/i.test(trimmed)) return "";
-  return (trimmed.split(/\r?\n/, 1)[0] ?? "").slice(0, 200);
-}
+  if (/^<(?:!doctype|html)/iu.test(trimmed)) {
+    return "";
+  }
+  return (trimmed.split(/\r?\n/u, 1)[0] ?? "").slice(0, 200);
+};
+
+const formatRequestFailureDetail = (timedOut: boolean, timeoutMs: number, code: string | undefined): string => {
+  if (timedOut) {
+    return `timed out after ${Math.round(timeoutMs / 1000)} s`;
+  }
+  if (code !== undefined && code !== "") {
+    return `failed (${code})`;
+  }
+  return "failed";
+};
 
 /**
  * POSTs with Node's http/https and the SSRF-guarded DNS lookup. Redirects are not followed
@@ -70,21 +84,22 @@ export const postWebhook: WebhookSender = async (request, options) => {
   // IP-literal hosts never reach the lookup function, so validate the URL itself first.
   const url = await validateWebhookUrl(request.url.href, {
     policy: options.policy,
-    ...(options.resolveAll !== undefined ? { resolveAll: options.resolveAll } : {}),
+    ...(options.resolveAll === undefined ? {} : { resolveAll: options.resolveAll }),
   });
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const signals = [AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])];
+  const signals = [AbortSignal.timeout(timeoutMs), ...(options.signal === undefined ? [] : [options.signal])];
   const signal = AbortSignal.any(signals);
   const transport = url.protocol === "https:" ? https : http;
 
   const headers: Record<string, string> = { "User-Agent": USER_AGENT, ...request.headers };
-  if (url.username || url.password) {
+  if (url.username !== "" || url.password !== "") {
     const credentials = `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
     headers.Authorization ??= `Basic ${Buffer.from(credentials).toString("base64")}`;
   }
-  const body = Buffer.from(request.body, "utf8");
+  const body = Buffer.from(request.body, "utf-8");
   headers["Content-Length"] = String(body.byteLength);
 
+  // oxlint-disable-next-line promise/avoid-new -- Node http/https.request uses an event/callback API with no native Promise equivalent.
   const response = await new Promise<WebhookResponse>((resolve, reject) => {
     let settled = false;
     let truncated = false;
@@ -92,8 +107,8 @@ export const postWebhook: WebhookSender = async (request, options) => {
       {
         agent: false,
         protocol: url.protocol,
-        hostname: url.hostname.replace(/^\[|\]$/g, ""),
-        port: url.port || undefined,
+        hostname: url.hostname.replaceAll(/^\[|\]$/gu, ""),
+        port: url.port === "" ? undefined : url.port,
         path: `${url.pathname}${url.search}`,
         method: "POST",
         headers,
@@ -104,12 +119,16 @@ export const postWebhook: WebhookSender = async (request, options) => {
         const chunks: Buffer[] = [];
         let size = 0;
         const finish = () => {
-          if (settled) return;
+          if (settled) {
+            return;
+          }
           settled = true;
-          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") });
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf-8") });
         };
         res.on("data", (chunk: Buffer) => {
-          if (truncated) return;
+          if (truncated) {
+            return;
+          }
           const remaining = MAX_RESPONSE_BYTES - size;
           if (chunk.byteLength >= remaining) {
             if (remaining > 0) {
@@ -139,28 +158,30 @@ export const postWebhook: WebhookSender = async (request, options) => {
       },
     );
     req.on("error", (err) => {
-      if (truncated || settled) return;
+      if (truncated || settled) {
+        return;
+      }
       settled = true;
       reject(err);
     });
     req.end(body);
   }).catch((error: unknown) => {
-    if (error instanceof NotificationDeliveryError) throw error;
+    if (error instanceof NotificationDeliveryError) {
+      throw error;
+    }
     const timedOut = signals[0]?.aborted === true;
     const rawCode = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     const code = typeof rawCode === "string" ? rawCode : undefined;
-    const detail = timedOut
-      ? `timed out after ${Math.round(timeoutMs / 1000)} s`
-      : code
-        ? `failed (${code})`
-        : "failed";
+    const detail = formatRequestFailureDetail(timedOut, timeoutMs, code);
     throw new NotificationDeliveryError(`${request.service} request to ${request.destination} ${detail}.`, {
       permanent: false,
       cause: error,
     });
   });
 
-  if (response.status >= 200 && response.status < 300) return response;
+  if (response.status >= 200 && response.status < 300) {
+    return response;
+  }
 
   if (response.status >= 300 && response.status < 400) {
     throw new NotificationDeliveryError(

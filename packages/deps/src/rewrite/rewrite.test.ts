@@ -32,20 +32,30 @@ describe("common rewrite helpers", () => {
   });
 
   it("assertSafeSpec rejects empty/whitespace and control characters", () => {
-    expect(captureRewriteError(() => assertSafeSpec("   ", "package.json", /["\\]/)).code).toBe("INVALID_VALUE");
-    expect(captureRewriteError(() => assertSafeSpec("1.0.0\u0000", "package.json", /["\\]/)).code).toBe(
-      "INVALID_VALUE",
-    );
-    expect(captureRewriteError(() => assertSafeSpec("1.0.0\u001f", "package.json", /["\\]/)).code).toBe(
-      "INVALID_VALUE",
-    );
-    expect(captureRewriteError(() => assertSafeSpec("1.0.0\u007f", "package.json", /["\\]/)).code).toBe(
-      "INVALID_VALUE",
-    );
+    expect(
+      captureRewriteError(() => {
+        assertSafeSpec("   ", "package.json", /["\\]/u);
+      }).code,
+    ).toBe("INVALID_VALUE");
+    expect(
+      captureRewriteError(() => {
+        assertSafeSpec("1.0.0\u0000", "package.json", /["\\]/u);
+      }).code,
+    ).toBe("INVALID_VALUE");
+    expect(
+      captureRewriteError(() => {
+        assertSafeSpec("1.0.0\u001F", "package.json", /["\\]/u);
+      }).code,
+    ).toBe("INVALID_VALUE");
+    expect(
+      captureRewriteError(() => {
+        assertSafeSpec("1.0.0\u007F", "package.json", /["\\]/u);
+      }).code,
+    ).toBe("INVALID_VALUE");
   });
 });
 
-describe("rewritePackageJson", () => {
+describe(rewritePackageJson, () => {
   const text = `{\r\n  "name": "x",\r\n  "dependencies": {\r\n    "react": "^18.2.0",\r\n    "@scope/a": "~1.0.0"\r\n  },\r\n  "devDependencies": { "react": "^18.0.0" }\r\n}\r\n`;
 
   it("edits only the planned values, keeping CRLF and the trailing newline", () => {
@@ -54,7 +64,7 @@ describe("rewritePackageJson", () => {
       { name: "@scope/a", kind: "PROD", group: "", from: "~1.0.0", to: "~1.0.5" },
     ]);
     expect(next).toBe(text.replace('"^18.2.0"', '"^18.3.1"').replace('"~1.0.0"', '"~1.0.5"'));
-    expect(next.endsWith("}\r\n")).toBe(true);
+    expect(next.endsWith("}\r\n")).toBeTruthy();
     expect(next).toContain('"devDependencies": { "react": "^18.0.0" }');
   });
 
@@ -86,7 +96,7 @@ describe("rewritePackageJson", () => {
   });
 });
 
-describe("rewriteRequirements", () => {
+describe(rewriteRequirements, () => {
   const A = "a".repeat(64);
   const B = "b".repeat(64);
   const C = "c".repeat(64);
@@ -143,48 +153,38 @@ describe("rewriteRequirements", () => {
 
   it("requires hashes for hashed lines and rejects stale / missing / unpinned", () => {
     const text = `a==1.0 --hash=sha256:${A}\nb\n`;
-    expect(
+    expect([
       captureRewriteError(() =>
         rewriteRequirements(text, [{ name: "a", kind: "PROD", group: "", from: "==1.0", to: "==1.1" }]),
       ).code,
-    ).toBe("HASHES_REQUIRED");
-    expect(
       captureRewriteError(() =>
         rewriteRequirements(text, [{ name: "a", kind: "PROD", group: "", from: "==0.9", to: "==1.1", hashes: [B] }]),
       ).code,
-    ).toBe("STALE");
-    expect(
       captureRewriteError(() =>
         rewriteRequirements(text, [{ name: "zzz", kind: "PROD", group: "", from: "", to: "==1" }]),
       ).code,
-    ).toBe("NOT_FOUND");
-    expect(
       captureRewriteError(() =>
         rewriteRequirements(text, [{ name: "b", kind: "PROD", group: "", from: "", to: "==1" }]),
       ).code,
-    ).toBe("NOT_REWRITABLE");
-    expect(
       captureRewriteError(() =>
         rewriteRequirements(text, [
           { name: "a", kind: "PROD", group: "", from: "==1.0", to: "==1.1 # x", hashes: [B] },
         ]),
       ).code,
-    ).toBe("INVALID_VALUE");
-    expect(
       captureRewriteError(() =>
         rewriteRequirements(text, [
           { name: "a", kind: "PROD", group: "", from: "==1.0", to: "==1.1", hashes: ["nothex"] },
         ]),
       ).code,
-    ).toBe("INVALID_VALUE");
+    ]).toStrictEqual(["HASHES_REQUIRED", "STALE", "NOT_FOUND", "NOT_REWRITABLE", "INVALID_VALUE", "INVALID_VALUE"]);
   });
 
   it("normalizes hashes", () => {
-    expect(normalizeSha256Hashes([`sha256:${B}`, A.toUpperCase(), A])).toEqual([`sha256:${A}`, `sha256:${B}`]);
+    expect(normalizeSha256Hashes([`sha256:${B}`, A.toUpperCase(), A])).toStrictEqual([`sha256:${A}`, `sha256:${B}`]);
   });
 });
 
-describe("rewritePyproject", () => {
+describe(rewritePyproject, () => {
   const text = `[project]
 name = "demo"
 dependencies = [

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { GitHubRateLimitError, type CommitDetail, type PathCommitSummary } from "@repopulse/github";
+import { GitHubRateLimitError } from "@repopulse/github";
+import type { CommitDetail, PathCommitSummary } from "@repopulse/github";
 
 import { planPathFanOut, pollRepoPaths, tracksPaths } from "./repo-paths.js";
 
@@ -10,7 +11,7 @@ const BASE = new Date("2026-10-01T00:00:00Z").getTime();
 const NOW = new Date("2026-10-31T12:00:00Z");
 
 /** Commit `n` (40-char SHA whose short SHA is `n` zero-padded), committed `n` days after BASE. */
-function commit(n: number): PathCommitSummary {
+const commit = (n: number): PathCommitSummary => {
   const sha = String(n).padStart(7, "0").padEnd(40, "a");
   return {
     sha,
@@ -20,27 +21,33 @@ function commit(n: number): PathCommitSummary {
     authorName: "Octo",
     authorLogin: "octocat",
   };
-}
+};
 const short = (n: number) => commit(n).sha.slice(0, 7);
 
-type Sub = {
+interface Sub {
   userId: string;
   trackMode: "RELEASES" | "TAGS_AND_COMMITS" | "NONE";
   trackPaths?: boolean;
   watchedPaths?: string[];
-};
-type StoredRow = { id: string; tagName: string; tagSha: string; changedPaths: string[]; publishedAt: Date };
+}
+interface StoredRow {
+  id: string;
+  tagName: string;
+  tagSha: string;
+  changedPaths: string[];
+  publishedAt: Date;
+}
 
-function fakePrisma(options: {
+const fakePrisma = (options: {
   subscribers: Sub[];
   polledPaths?: string[];
   stored?: StoredRow[];
-  existingStates?: Array<{ userId: string; releaseId: string }>;
-}) {
-  const inserted: Array<Record<string, unknown>> = [];
-  const states: Array<{ userId: string; releaseId: string; isRead: boolean }> = [];
-  const repoUpdates: Array<Record<string, unknown>> = [];
-  const releaseUpdates: Array<{ id: string; data: Record<string, unknown> }> = [];
+  existingStates?: { userId: string; releaseId: string }[];
+}) => {
+  const inserted: Record<string, unknown>[] = [];
+  const states: { userId: string; releaseId: string; isRead: boolean }[] = [];
+  const repoUpdates: Record<string, unknown>[] = [];
+  const releaseUpdates: { id: string; data: Record<string, unknown> }[] = [];
   const toStored = (row: StoredRow) => ({ ...row, isPrerelease: false, semverType: "OTHER" });
   const prisma = {
     repository: {
@@ -55,7 +62,7 @@ function fakePrisma(options: {
         expect(where.source).toBe("COMMIT");
         return (options.stored ?? []).filter((r) => where.tagName.in.includes(r.tagName)).map(toStored);
       }),
-      createManyAndReturn: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+      createManyAndReturn: vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
         inserted.push(...data);
         return data.map((row) => ({
           id: `id-${String(row.tagName)}`,
@@ -109,29 +116,27 @@ function fakePrisma(options: {
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   return { prisma, inserted, states, repoUpdates, releaseUpdates };
-}
+};
 
 const TOKENS = [
   { userId: "u1", token: "t1" },
   { userId: null, token: undefined },
 ];
 
-function commitsByPath(map: Record<string, PathCommitSummary[]>) {
-  return vi.fn(async ({ path }: { path: string }) => map[path] ?? []);
-}
+const commitsByPath = (map: Record<string, PathCommitSummary[]>) =>
+  vi.fn(async ({ path }: { path: string }) => map[path] ?? []);
 
-function detailStub(filesBySha: Record<string, string[]> = {}) {
-  return vi.fn(async ({ ref }: { ref: string }): Promise<CommitDetail> => ({
+const detailStub = (filesBySha: Record<string, string[]> = {}) =>
+  vi.fn(async ({ ref }: { ref: string }): Promise<CommitDetail> => ({
     sha: ref,
     stats: { additions: 3, deletions: 1, total: 4 },
     files: (filesBySha[ref] ?? []).map((filename) => ({ filename, status: "modified", additions: 3, deletions: 1 })),
   }));
-}
 
-const byUser = (states: Array<{ userId: string; releaseId: string; isRead: boolean }>, userId: string) =>
+const byUser = (states: { userId: string; releaseId: string; isRead: boolean }[], userId: string) =>
   states.filter((s) => s.userId === userId);
 
-describe("pollRepoPaths", () => {
+describe(pollRepoPaths, () => {
   it("imports newly watched paths quietly: one row per commit, only each user's own commits, no notification rules", async () => {
     const db = fakePrisma({
       subscribers: [
@@ -161,14 +166,16 @@ describe("pollRepoPaths", () => {
     );
 
     // Paths deduplicated across subscribers, in first-seen order; each commit's detail read once.
-    expect(fetchCommits.mock.calls.map(([p]) => p.path)).toEqual(["packages/db", "docs", "packages/cli"]);
+    expect(fetchCommits.mock.calls.map(([p]) => p.path)).toStrictEqual(["packages/db", "docs", "packages/cli"]);
     expect(fetchCommits).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "acme", name: "widget", accessToken: "t1" }),
     );
-    expect(fetchDetail.mock.calls.map(([p]) => p.ref).toSorted()).toEqual(
+    expect(fetchDetail.mock.calls.map(([p]) => p.ref).toSorted()).toStrictEqual(
       [commit(2).sha, commit(3).sha, commit(4).sha].toSorted(),
     );
-    expect(db.inserted).toHaveLength(3);
+    if (!result) {
+      throw new Error("expected result");
+    }
     expect(db.inserted.find((r) => r.tagName === short(3))).toMatchObject({
       source: "COMMIT",
       repositoryId: "repo1",
@@ -177,26 +184,42 @@ describe("pollRepoPaths", () => {
       changedPaths: ["packages/db/schema.prisma", "docs/db.md", "docs", "packages/db"],
     });
 
-    expect(result!.counts).toEqual({ paths: 3, received: 3, stored: 3, fresh: 0, imported: 3 });
-    expect(
-      byUser(db.states, "db-fan")
-        .map((s) => s.releaseId)
-        .toSorted(),
-    ).toEqual([`id-${short(2)}`, `id-${short(3)}`]);
-    expect(
-      byUser(db.states, "docs-fan")
-        .map((s) => s.releaseId)
-        .toSorted(),
-    ).toEqual([`id-${short(2)}`, `id-${short(3)}`, `id-${short(4)}`]);
-    expect(byUser(db.states, "cli-fan")).toEqual([]);
-    expect(byUser(db.states, "releaser")).toEqual([]);
-    expect(db.states.every((s) => !s.isRead)).toBe(true);
     // Live updates, but existing history never triggers webhook or email rules.
-    expect(result!.plan.notifications).toEqual([]);
-    expect(result!.plan.deliveries.map((d) => d.userId).toSorted()).toEqual(["db-fan", "docs-fan"]);
-    expect(result!.polledAt).toEqual(NOW);
-    expect(result!.polledPaths).toEqual(["packages/db", "docs", "packages/cli"]);
-    expect(db.repoUpdates).toEqual([]);
+    expect({
+      insertedCount: db.inserted.length,
+      counts: result.counts,
+      polledAt: result.polledAt,
+      polledPaths: result.polledPaths,
+      notifications: result.plan.notifications,
+      deliveries: result.plan.deliveries.map((d) => d.userId).toSorted(),
+      repoUpdates: db.repoUpdates,
+      allUnread: db.states.every((s) => !s.isRead),
+      statesByUser: {
+        dbFan: byUser(db.states, "db-fan")
+          .map((s) => s.releaseId)
+          .toSorted(),
+        docsFan: byUser(db.states, "docs-fan")
+          .map((s) => s.releaseId)
+          .toSorted(),
+        cliFan: byUser(db.states, "cli-fan"),
+        releaser: byUser(db.states, "releaser"),
+      },
+    }).toStrictEqual({
+      insertedCount: 3,
+      counts: { paths: 3, received: 3, stored: 3, fresh: 0, imported: 3 },
+      polledAt: NOW,
+      polledPaths: ["packages/db", "docs", "packages/cli"],
+      notifications: [],
+      deliveries: ["db-fan", "docs-fan"],
+      repoUpdates: [],
+      allUnread: true,
+      statesByUser: {
+        dbFan: [`id-${short(2)}`, `id-${short(3)}`],
+        docsFan: [`id-${short(2)}`, `id-${short(3)}`, `id-${short(4)}`],
+        cliFan: [],
+        releaser: [],
+      },
+    });
   });
 
   it("marks only the 10 newest imported commits unread and the rest read", async () => {
@@ -210,7 +233,10 @@ describe("pollRepoPaths", () => {
       TOKENS,
     );
     expect(db.states.filter((s) => !s.isRead)).toHaveLength(10);
-    expect(db.states.filter((s) => s.isRead).map((s) => s.releaseId)).toEqual([`id-${short(2)}`, `id-${short(1)}`]);
+    expect(db.states.filter((s) => s.isRead).map((s) => s.releaseId)).toStrictEqual([
+      `id-${short(2)}`,
+      `id-${short(1)}`,
+    ]);
   });
 
   it("fans genuinely new commits of an already polled path out to its watchers, with notification rules", async () => {
@@ -236,18 +262,21 @@ describe("pollRepoPaths", () => {
     const fetchDetail = detailStub();
 
     const result = await pollRepoPaths({ prisma: db.prisma as never, fetchCommits, fetchDetail }, REPO, TOKENS);
+    if (!result) {
+      throw new Error("expected result");
+    }
 
-    expect(fetchDetail.mock.calls.map(([p]) => p.ref)).toEqual([commit(5).sha, commit(1).sha]);
-    expect(result!.counts).toMatchObject({ received: 3, stored: 2, fresh: 2, imported: 0 });
-    expect(db.states).toEqual([
+    expect(fetchDetail.mock.calls.map(([p]) => p.ref)).toStrictEqual([commit(5).sha, commit(1).sha]);
+    expect(result.counts).toMatchObject({ received: 3, stored: 2, fresh: 2, imported: 0 });
+    expect(db.states).toStrictEqual([
       { userId: "db-fan", releaseId: `id-${short(5)}`, isRead: false },
       { userId: "db-fan", releaseId: `id-${short(1)}`, isRead: false },
     ]);
-    expect(result!.plan.notifications).toEqual([
+    expect(result.plan.notifications).toStrictEqual([
       { ruleId: "rule-db-fan", releaseId: `id-${short(5)}`, userId: "db-fan" },
       { ruleId: "rule-db-fan", releaseId: `id-${short(1)}`, userId: "db-fan" },
     ]);
-    expect(db.releaseUpdates).toEqual([]);
+    expect(db.releaseUpdates).toStrictEqual([]);
   });
 
   it("mixes both for a user who adds a path: new commits notify, the new path's history is imported quietly", async () => {
@@ -273,29 +302,40 @@ describe("pollRepoPaths", () => {
       REPO,
       TOKENS,
     );
+    if (!result) {
+      throw new Error("expected result");
+    }
 
-    expect(result!.counts).toMatchObject({ fresh: 1, imported: 2 });
-    expect(db.states).toEqual(
+    expect(result.counts).toMatchObject({ fresh: 1, imported: 2 });
+    expect(db.states).toStrictEqual(
       expect.arrayContaining([
         { userId: "u", releaseId: `id-${short(6)}`, isRead: false },
         { userId: "u", releaseId: `id-${short(4)}`, isRead: false },
       ]),
     );
     expect(db.states).toHaveLength(2);
-    expect(result!.plan.notifications.map((n) => n.releaseId)).toEqual([`id-${short(6)}`]);
-    expect(result!.plan.deliveries).toEqual([
-      {
-        userId: "u",
-        releases: [
-          expect.objectContaining({ id: `id-${short(6)}` }),
-          expect.objectContaining({ id: `id-${short(4)}` }),
-        ],
-      },
-    ]);
+    expect({
+      notifications: result.plan.notifications.map((n) => n.releaseId),
+      deliveries: result.plan.deliveries,
+      polledPaths: result.polledPaths,
+    }).toStrictEqual({
+      notifications: [`id-${short(6)}`],
+      deliveries: [
+        {
+          userId: "u",
+          releases: [
+            expect.objectContaining({ id: `id-${short(6)}` }),
+            expect.objectContaining({ id: `id-${short(4)}` }),
+          ],
+        },
+      ],
+      polledPaths: ["packages/db", "README.md"],
+    });
     // The stored commit now also lists the path it was found through.
-    expect(db.releaseUpdates).toEqual([{ id: "old2", data: { changedPaths: ["README.md"] } }]);
-    expect(result!.polledPaths).toEqual(["packages/db", "README.md"]);
-    expect(db.repoUpdates).toEqual([]);
+    expect({ releaseUpdates: db.releaseUpdates, repoUpdates: db.repoUpdates }).toStrictEqual({
+      releaseUpdates: [{ id: "old2", data: { changedPaths: ["README.md"] } }],
+      repoUpdates: [],
+    });
   });
 
   it("stores a commit without files when its detail request fails", async () => {
@@ -311,7 +351,7 @@ describe("pollRepoPaths", () => {
       TOKENS,
     );
     expect(db.inserted[0]).toMatchObject({ changedPaths: ["docs"] });
-    expect(String(db.inserted[0]!.bodyMarkdown)).toContain("### Watched paths");
+    expect(String(db.inserted.at(0)?.bodyMarkdown)).toContain("### Watched paths");
   });
 
   it("is best effort: a rate limit (list or detail) skips the step instead of throwing", async () => {
@@ -324,7 +364,7 @@ describe("pollRepoPaths", () => {
     await expect(
       pollRepoPaths({ prisma: listDb.prisma as never, fetchCommits: limited }, REPO, TOKENS),
     ).resolves.toBeNull();
-    expect(listDb.repoUpdates).toEqual([]);
+    expect(listDb.repoUpdates).toStrictEqual([]);
 
     const detailDb = fakePrisma({ subscribers });
     await expect(
@@ -334,8 +374,8 @@ describe("pollRepoPaths", () => {
         TOKENS,
       ),
     ).resolves.toBeNull();
-    expect(detailDb.inserted).toEqual([]);
-    expect(detailDb.repoUpdates).toEqual([]);
+    expect(detailDb.inserted).toStrictEqual([]);
+    expect(detailDb.repoUpdates).toStrictEqual([]);
   });
 
   it("falls back past a rejected (401) token and keeps using the one that worked", async () => {
@@ -343,7 +383,9 @@ describe("pollRepoPaths", () => {
       subscribers: [{ userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["a", "b"] }],
     });
     const fetchCommits = vi.fn(async ({ accessToken }: { accessToken?: string | null }) => {
-      if (accessToken === "t1") throw Object.assign(new Error("Bad credentials"), { status: 401 });
+      if (accessToken === "t1") {
+        throw Object.assign(new Error("Bad credentials"), { status: 401 });
+      }
       return [];
     });
     await pollRepoPaths({ prisma: db.prisma as never, fetchCommits }, REPO, [
@@ -351,10 +393,10 @@ describe("pollRepoPaths", () => {
       { userId: "u2", token: "t2" },
       { userId: null, token: undefined },
     ]);
-    expect(fetchCommits.mock.calls.map(([p]) => p.accessToken)).toEqual(["t1", "t2", "t2"]);
+    expect(fetchCommits.mock.calls.map(([p]) => p.accessToken)).toStrictEqual(["t1", "t2", "t2"]);
   });
 
-  it("does nothing without a subscriber watching paths or when the repository is missing", async () => {
+  it("does nothing without a subscriber watching valid paths", async () => {
     const db = fakePrisma({
       subscribers: [
         { userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: [] },
@@ -372,7 +414,10 @@ describe("pollRepoPaths", () => {
       pollRepoPaths({ prisma: invalidOnly.prisma as never, fetchCommits }, REPO, TOKENS),
     ).resolves.toBeNull();
     expect(fetchCommits).not.toHaveBeenCalled();
+  });
 
+  it("does nothing when the repository is missing", async () => {
+    const fetchCommits = vi.fn();
     const missingRepo = fakePrisma({
       subscribers: [{ userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs"] }],
     });
@@ -403,10 +448,13 @@ describe("pollRepoPaths", () => {
     const fetchDetail = detailStub();
 
     const result = await pollRepoPaths({ prisma: db.prisma as never, fetchCommits, fetchDetail }, REPO, TOKENS);
+    if (!result) {
+      throw new Error("expected result");
+    }
 
     expect(fetchDetail).not.toHaveBeenCalled();
-    expect(db.inserted).toEqual([]);
-    expect(result!.counts).toEqual({ paths: 1, received: 1, stored: 0, fresh: 0, imported: 0 });
+    expect(db.inserted).toStrictEqual([]);
+    expect(result.counts).toStrictEqual({ paths: 1, received: 1, stored: 0, fresh: 0, imported: 0 });
   });
 
   it("returns null when token fallback fails with a non-401 error or no candidates exist", async () => {
@@ -419,7 +467,7 @@ describe("pollRepoPaths", () => {
     await expect(
       pollRepoPaths({ prisma: db.prisma as never, fetchCommits: fetchCommits500 }, REPO, TOKENS),
     ).resolves.toBeNull();
-    expect(fetchCommits500).toHaveBeenCalledTimes(1);
+    expect(fetchCommits500).toHaveBeenCalledOnce();
 
     await expect(
       pollRepoPaths({ prisma: db.prisma as never, fetchCommits: commitsByPath({ docs: [] }) }, REPO, []),
@@ -439,10 +487,10 @@ describe("pollRepoPaths", () => {
         return "OK" as const;
       }),
     };
-    const seenCalls: Array<{ path: string; etag?: string | null }> = [];
+    const seenCalls: { path: string; etag?: string | null }[] = [];
     const fetchCommits = vi.fn(
       async (p: { path: string; etag?: string | null; onEtag?: (etag: string | null) => void }) => {
-        seenCalls.push(p.etag !== undefined ? { path: p.path, etag: p.etag } : { path: p.path });
+        seenCalls.push(p.etag === undefined ? { path: p.path } : { path: p.path, etag: p.etag });
         p.onEtag?.(`etag-${p.path}`);
         return [];
       },
@@ -450,9 +498,11 @@ describe("pollRepoPaths", () => {
 
     // First run: docs is already polled (no cached ETag yet), src is newlyAdded (no ETag read).
     await pollRepoPaths({ prisma: db.prisma as never, redis, fetchCommits }, REPO, TOKENS);
-    expect(redis.get).toHaveBeenCalledTimes(1);
-    expect(seenCalls.find((c) => c.path === "docs")?.etag).toBeUndefined();
-    expect(seenCalls.find((c) => c.path === "src")?.etag).toBeUndefined();
+    expect(redis.get).toHaveBeenCalledOnce();
+    expect([
+      seenCalls.find((c) => c.path === "docs")?.etag,
+      seenCalls.find((c) => c.path === "src")?.etag,
+    ]).toStrictEqual([undefined, undefined]);
     expect(redis.set).toHaveBeenCalledTimes(2);
 
     // Second run: both docs and src are in polledPaths -> both pass cached ETags.
@@ -462,8 +512,10 @@ describe("pollRepoPaths", () => {
       subscribers: [{ userId: "u1", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "src"] }],
     });
     await pollRepoPaths({ prisma: db2.prisma as never, redis, fetchCommits }, REPO, TOKENS);
-    expect(seenCalls.find((c) => c.path === "docs")?.etag).toBe("etag-docs");
-    expect(seenCalls.find((c) => c.path === "src")?.etag).toBe("etag-src");
+    expect([
+      seenCalls.find((c) => c.path === "docs")?.etag,
+      seenCalls.find((c) => c.path === "src")?.etag,
+    ]).toStrictEqual(["etag-docs", "etag-src"]);
   });
 
   it("batches multiple changedPaths Release updates into a single $executeRaw query when available", async () => {
@@ -493,12 +545,16 @@ describe("pollRepoPaths", () => {
     const fetchCommits = commitsByPath({ "packages/db": [], "README.md": [commit(3), commit(2)] });
     await pollRepoPaths({ prisma: db.prisma as never, fetchCommits, fetchDetail: detailStub() }, REPO, TOKENS);
 
-    expect(executeRaw).toHaveBeenCalledTimes(1);
-    expect(db.releaseUpdates).toEqual([]);
-    const [strings, jsonArg] = executeRaw.mock.calls[0]!;
+    expect(executeRaw).toHaveBeenCalledOnce();
+    expect(db.releaseUpdates).toStrictEqual([]);
+    const firstCall = executeRaw.mock.calls.at(0);
+    if (!firstCall) {
+      throw new Error("expected $executeRaw call");
+    }
+    const [strings, jsonArg] = firstCall;
     expect(strings.join("?")).toContain('UPDATE "Release" AS r');
     expect(strings.join("?")).toContain("jsonb_to_recordset");
-    expect(JSON.parse(String(jsonArg))).toEqual(
+    expect(JSON.parse(String(jsonArg))).toStrictEqual(
       expect.arrayContaining([
         { id: "old2", changedPaths: ["README.md"] },
         { id: "old3", changedPaths: ["existing", "README.md"] },
@@ -507,7 +563,7 @@ describe("pollRepoPaths", () => {
   });
 });
 
-describe("planPathFanOut", () => {
+describe(planPathFanOut, () => {
   it("classifies overlapping paths: newly created commit on both existing + new path is fresh; already stored commit on both is imported", () => {
     const storedCommit = (id: string, day: number) => ({
       id,
@@ -546,23 +602,24 @@ describe("planPathFanOut", () => {
       newlyAdded: new Set(["new"]),
     });
 
-    expect([...out.freshIds]).toEqual(["c-fresh"]);
-    expect([...out.importedIds]).toEqual(["c-imported"]);
-    expect(out.plan.notifications).toEqual([{ ruleId: "r1", releaseId: "c-fresh", userId: "u1" }]);
-    expect(out.plan.states).toEqual([
+    expect([...out.freshIds]).toStrictEqual(["c-fresh"]);
+    expect([...out.importedIds]).toStrictEqual(["c-imported"]);
+    expect(out.plan.notifications).toStrictEqual([{ ruleId: "r1", releaseId: "c-fresh", userId: "u1" }]);
+    expect(out.plan.states).toStrictEqual([
       { userId: "u1", releaseId: "c-fresh" },
       { userId: "u1", releaseId: "c-imported" },
     ]);
-    expect(out.readStates).toEqual([]);
+    expect(out.readStates).toStrictEqual([]);
   });
 });
 
-describe("tracksPaths", () => {
+describe(tracksPaths, () => {
   const base = { userId: "u", includePrereleases: false, tagIds: [], rules: [] };
+
   it("needs trackPaths and at least one path, whatever the release mode", () => {
-    expect(tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: ["a"] })).toBe(true);
-    expect(tracksPaths({ ...base, trackMode: "RELEASES", trackPaths: true, watchedPaths: ["a"] })).toBe(true);
-    expect(tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: [] })).toBe(false);
-    expect(tracksPaths({ ...base, trackMode: "TAGS_AND_COMMITS", trackPaths: false, watchedPaths: ["a"] })).toBe(false);
+    expect(tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: ["a"] })).toBeTruthy();
+    expect(tracksPaths({ ...base, trackMode: "RELEASES", trackPaths: true, watchedPaths: ["a"] })).toBeTruthy();
+    expect(tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: [] })).toBeFalsy();
+    expect(tracksPaths({ ...base, trackMode: "TAGS_AND_COMMITS", trackPaths: false, watchedPaths: ["a"] })).toBeFalsy();
   });
 });

@@ -19,15 +19,22 @@ import {
  * single-use and cleared here. The code is exchanged for the App's credentials, which are stored
  * encrypted, then the browser goes back to the admin page with `?created=1` or `?error=<code>`.
  */
-export async function GET(request: NextRequest): Promise<Response> {
-  let isSuperAdmin = false;
+const authorizeSuperAdmin = async (): Promise<boolean> => {
   try {
-    isSuperAdmin = (await getCurrentUserOrThrow()).isSuperAdmin;
+    const { isSuperAdmin } = await getCurrentUserOrThrow();
+    return isSuperAdmin;
   } catch (error) {
-    if (!(error instanceof UnauthorizedError)) throw error;
+    if (!(error instanceof UnauthorizedError)) {
+      throw error;
+    }
     redirect("/login");
   }
-  if (!isSuperAdmin) notFound();
+};
+
+export const GET = async (request: NextRequest): Promise<Response> => {
+  if (!(await authorizeSuperAdmin())) {
+    notFound();
+  }
 
   const cookieStore = await cookies();
   const cookieState = cookieStore.get(GITHUB_APP_STATE_COOKIE)?.value;
@@ -37,7 +44,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   const params = request.nextUrl.searchParams;
   const target = await completeManifestCallback(
     { code: params.get("code"), state: params.get("state"), cookieState },
-    { convert: (code) => convertAppManifest(code), save: saveConvertedApp },
+    { convert: async (code) => await convertAppManifest(code), save: saveConvertedApp },
   );
   redirect(target);
-}
+};

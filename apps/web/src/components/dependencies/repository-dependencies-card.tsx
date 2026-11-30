@@ -4,12 +4,14 @@ import { LoaderCircleIcon, PackageSearchIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { RelativeTime } from "@/components/feed/relative-time";
 import { Button } from "@/components/ui/button";
 import { dependencyProjectHref } from "@/lib/dependency-list-filters";
-import { formatOutdatedCounts, totalOutdated, type LevelCounts } from "@/lib/dependency-settings";
+import { formatOutdatedCounts, totalOutdated } from "@/lib/dependency-settings";
+import type { LevelCounts } from "@/lib/dependency-settings";
 import { depsScanToastId } from "@/lib/toast-ids";
 import { addDependencyProjectsAction } from "@/server/actions/dependencies";
 
@@ -17,7 +19,7 @@ import { addDependencyProjectsAction } from "@/server/actions/dependencies";
  * "Dependencies" card of the repository settings page: adds the tracked repository
  * as a dependency project, or summarizes the existing project with a link to it.
  */
-export function RepositoryDependenciesCard({
+export const RepositoryDependenciesCard = ({
   subscriptionId,
   fullName,
   project,
@@ -25,11 +27,11 @@ export function RepositoryDependenciesCard({
   subscriptionId: string;
   fullName: string;
   project: { fullName: string; outdated: LevelCounts; lastScannedAt: Date | null; scanStatus: string } | null;
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
-  function add() {
+  const add = () => {
     startTransition(async () => {
       const result = await addDependencyProjectsAction({
         sources: [{ subscriptionId }],
@@ -37,7 +39,9 @@ export function RepositoryDependenciesCard({
         notifyOnFirstScan: false,
       });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
@@ -55,28 +59,30 @@ export function RepositoryDependenciesCard({
       }
       router.push(dependencyProjectHref(target.fullName));
     });
-  }
+  };
 
   if (project) {
     const total = totalOutdated(project.outdated);
+    let statusText: ReactNode = "Its dependencies have not been checked yet.";
+    if (project.scanStatus === "QUEUED" || project.scanStatus === "SCANNING") {
+      statusText = "Checking its dependencies…";
+    } else if (project.lastScannedAt !== null) {
+      statusText =
+        total === 0 ? (
+          <>
+            Dependencies are up to date · checked <RelativeTime date={project.lastScannedAt} />
+          </>
+        ) : (
+          <>
+            <span className="font-medium text-foreground">{formatOutdatedCounts(project.outdated)}</span> outdated ·
+            checked <RelativeTime date={project.lastScannedAt} />
+          </>
+        );
+    }
+
     return (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {project.scanStatus === "QUEUED" || project.scanStatus === "SCANNING" ? (
-            "Checking its dependencies…"
-          ) : !project.lastScannedAt ? (
-            "Its dependencies have not been checked yet."
-          ) : total === 0 ? (
-            <>
-              Dependencies are up to date · checked <RelativeTime date={project.lastScannedAt} />
-            </>
-          ) : (
-            <>
-              <span className="font-medium text-foreground">{formatOutdatedCounts(project.outdated)}</span> outdated ·
-              checked <RelativeTime date={project.lastScannedAt} />
-            </>
-          )}
-        </p>
+        <p className="text-sm text-muted-foreground">{statusText}</p>
         <Button variant="outline" size="sm" asChild>
           <Link href={dependencyProjectHref(project.fullName)}>
             <PackageSearchIcon />
@@ -99,4 +105,4 @@ export function RepositoryDependenciesCard({
       </Button>
     </div>
   );
-}
+};

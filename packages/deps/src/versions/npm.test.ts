@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { npmBumpRange, npmLowerBound, npmMaxSatisfying, npmSatisfies, npmUnsupportedReason } from "./npm.js";
 
-describe("npmUnsupportedReason", () => {
+describe(npmUnsupportedReason, () => {
   it("accepts semver ranges", () => {
     for (const spec of ["1.2.3", "^1.2.3", "~1.2", ">=1 <3", "1.x", "1 || 2", "1.2.3 - 2.0.0", "=1.0.0"]) {
-      expect([spec, npmUnsupportedReason(spec)]).toEqual([spec, null]);
+      expect([spec, npmUnsupportedReason(spec)]).toStrictEqual([spec, null]);
     }
   });
 
@@ -25,7 +25,7 @@ describe("npmUnsupportedReason", () => {
       "latest",
       "next",
     ]) {
-      expect([spec, npmUnsupportedReason(spec) !== null]).toEqual([spec, true]);
+      expect([spec, npmUnsupportedReason(spec) !== null]).toStrictEqual([spec, true]);
     }
   });
 });
@@ -35,13 +35,13 @@ describe("npm ranges", () => {
     expect(npmMaxSatisfying(["1.2.3", "1.4.0", "2.0.0"], "^1.2.3")).toBe("1.4.0");
     expect(npmLowerBound("^1.2.3")).toBe("1.2.3");
     expect(npmLowerBound("1.x")).toBe("1.0.0");
-    expect(npmSatisfies("2.0.0-rc.1", "^2.0.0-rc.0")).toBe(true);
-    expect(npmSatisfies("x", "^1")).toBe(false);
+    expect(npmSatisfies("2.0.0-rc.1", "^2.0.0-rc.0")).toBeTruthy();
+    expect(npmSatisfies("x", "^1")).toBeFalsy();
   });
 });
 
-describe("npmBumpRange", () => {
-  const cases: Array<[string, string, (string & {}) | "unchanged" | "blocked"]> = [
+describe(npmBumpRange, () => {
+  const cases: [string, string, (string & Record<never, never>) | "unchanged" | "blocked"][] = [
     ["1.2.3", "1.4.0", "1.4.0"],
     ["^1.2.3", "1.4.0", "^1.4.0"],
     ["~1.2.3", "1.2.9", "~1.2.9"],
@@ -62,11 +62,13 @@ describe("npmBumpRange", () => {
     ["<3", "2.0.0", "unchanged"],
     [">1.2.3", "1.4.0", "unchanged"],
   ];
-  for (const [declared, target, expected] of cases) {
-    it(`"${declared}" + ${target} → ${expected}`, () => {
-      const result = npmBumpRange(declared, target);
-      if (expected === "unchanged" || expected === "blocked") expect(result).toEqual({ outcome: expected });
-      else expect(result).toEqual({ outcome: "bumped", declared: expected });
-    });
-  }
+
+  it.each(cases)('"%s" + %s → %s', (declared, target, expected) => {
+    const result = npmBumpRange(declared, target);
+    if (expected === "unchanged" || expected === "blocked") {
+      expect(result).toStrictEqual({ outcome: expected });
+    } else {
+      expect(result).toStrictEqual({ outcome: "bumped", declared: expected });
+    }
+  });
 });

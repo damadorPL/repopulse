@@ -16,17 +16,20 @@ import {
   readBackfillConfig,
   repollAfterMsForInterval,
   resolvePollSchedule,
-  type BackfillConfig,
-  type JOB_NAMES,
-  type NotificationJobData,
-  type PollSchedule,
-  type Redis,
-  type ReleaseBackfillJobData,
-  type RepoPollJobData,
-  type SchedulerJobData,
+} from "@repopulse/queue";
+import type {
+  BackfillConfig,
+  JOB_NAMES,
+  NotificationJobData,
+  PollSchedule,
+  Redis,
+  ReleaseBackfillJobData,
+  RepoPollJobData,
+  SchedulerJobData,
 } from "@repopulse/queue";
 
-import { startHealthServer, type HealthServer } from "./health.js";
+import { startHealthServer } from "./health.js";
+import type { HealthServer } from "./health.js";
 import { createLogger, errorMessage, log } from "./logger.js";
 import { processMaintenanceTick } from "./processors/maintenance.processor.js";
 import { processNotification } from "./processors/notification.processor.js";
@@ -41,8 +44,8 @@ import {
   registerMaintenanceSchedule,
   registerSchedule,
   syncPollSchedule,
-  type Queues,
 } from "./queues/index.js";
+import type { Queues } from "./queues/index.js";
 import { createWorkerRedis } from "./redis.js";
 
 /**
@@ -51,31 +54,31 @@ import { createWorkerRedis } from "./redis.js";
  * before exiting with code 0.
  */
 
-const loadBackfillOverridesCached = createCachedLoader(() => loadBackfillOverrides(prisma));
-const loadPollIntervalOverrideCached = createCachedLoader(() => loadPollIntervalOverride(prisma));
-const loadSmtpSettingsCached = createCachedLoader(() => loadSmtpSettings(prisma));
+const loadBackfillOverridesCached = createCachedLoader(async () => await loadBackfillOverrides(prisma));
+const loadPollIntervalOverrideCached = createCachedLoader(async () => await loadPollIntervalOverride(prisma));
+const loadSmtpSettingsCached = createCachedLoader(async () => await loadSmtpSettings(prisma));
 
 /**
  * The environment settings with the super admin's overrides (Admin → Polling & history), cached
  * briefly (15s) so changes apply without a restart while avoiding per-job DB reads.
  */
-async function currentBackfillConfig(base: BackfillConfig): Promise<BackfillConfig> {
+const currentBackfillConfig = async (base: BackfillConfig): Promise<BackfillConfig> => {
   try {
     return applyBackfillOverrides(base, await loadBackfillOverridesCached());
-  } catch (err) {
-    log.warn(`could not read the release history settings, using the environment: ${errorMessage(err)}`);
+  } catch (error) {
+    log.warn(`could not read the release history settings, using the environment: ${errorMessage(error)}`);
     return base;
   }
-}
+};
 
-async function currentPollSchedule(): Promise<PollSchedule> {
+const currentPollSchedule = async (): Promise<PollSchedule> => {
   try {
     return resolvePollSchedule(process.env, await loadPollIntervalOverrideCached());
-  } catch (err) {
-    log.warn(`could not read the polling interval setting, using the environment: ${errorMessage(err)}`);
+  } catch (error) {
+    log.warn(`could not read the polling interval setting, using the environment: ${errorMessage(error)}`);
     return resolvePollSchedule(process.env, null);
   }
-}
+};
 
 /** Backfill stays a background trickle next to the regular polls. */
 const RELEASE_BACKFILL_CONCURRENCY = 2;
@@ -84,8 +87,8 @@ const RELEASE_BACKFILL_CONCURRENCY = 2;
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
 interface ManagedWorker {
-  cancelAllJobs(reason?: string): void;
-  close(): Promise<void>;
+  cancelAllJobs: (reason?: string) => void;
+  close: () => Promise<void>;
 }
 
 let healthServer: HealthServer | undefined;
@@ -95,15 +98,19 @@ let workers: ManagedWorker[] = [];
 let shuttingDown = false;
 let appliedScheduleKey: string | null = null;
 
-function positiveInt(name: string, fallback: number): number {
+const positiveInt = (name: string, fallback: number): number => {
   const raw = process.env[name];
-  if (!raw) return fallback;
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) throw new Error(`Invalid ${name} "${raw}"`);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`Invalid ${name} "${raw}"`);
+  }
   return value;
-}
+};
 
-async function gracefulShutdown(reason: string, exitCode = 0): Promise<void> {
+const gracefulShutdown = async (reason: string, exitCode = 0): Promise<void> => {
   if (shuttingDown) {
     log.info(`received ${reason} while already shutting down; ignoring`);
     return;
@@ -120,11 +127,19 @@ async function gracefulShutdown(reason: string, exitCode = 0): Promise<void> {
   try {
     // Workers first: cancel active job signals so in-flight fetches abort right away, then
     // close() stops fetching new jobs and waits for them to unwind while Redis and DB stay up.
-    for (const worker of workers) worker.cancelAllJobs("shutdown");
-    await Promise.all(workers.map((worker) => worker.close()));
+    for (const worker of workers) {
+      worker.cancelAllJobs("shutdown");
+    }
+    await Promise.all(
+      workers.map(async (worker) => {
+        await worker.close();
+      }),
+    );
     log.info(`${workers.length} BullMQ workers drained and closed`);
     closeSmtpTransports();
-    if (queues) await closeQueues(queues);
+    if (queues) {
+      await closeQueues(queues);
+    }
 
     if (healthServer) {
       await healthServer.close();
@@ -142,15 +157,19 @@ async function gracefulShutdown(reason: string, exitCode = 0): Promise<void> {
     clearTimeout(forceExit);
     log.info("graceful shutdown complete");
     process.exit(exitCode);
-  } catch (err) {
-    log.error("error during shutdown", err);
+  } catch (error) {
+    log.error("error during shutdown", error);
     clearTimeout(forceExit);
     process.exit(1);
   }
-}
+};
 
-process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
-process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
+process.on("SIGTERM", () => {
+  void gracefulShutdown("SIGTERM");
+});
+process.on("SIGINT", () => {
+  void gracefulShutdown("SIGINT");
+});
 
 process.on("unhandledRejection", (reason) => {
   log.error("unhandledRejection", reason);
@@ -164,12 +183,12 @@ process.on("uncaughtException", (err) => {
   process.exit(1);
 });
 
-function registerWorker<D, R, N extends string>(worker: Worker<D, R, N>): ManagedWorker {
+const registerWorker = <D, R, N extends string>(worker: Worker<D, R, N>): ManagedWorker => {
   attachWorkerListeners(worker, createLogger(worker.name));
   return worker;
-}
+};
 
-function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConfig): ManagedWorker[] {
+const startWorkers = (connection: Redis, q: Queues, backfillConfig: BackfillConfig): ManagedWorker[] => {
   const schedulerWorker = new Worker<
     SchedulerJobData,
     unknown,
@@ -178,7 +197,7 @@ function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConf
     QUEUE_NAMES.scheduler,
     async (job) => {
       if (job.name === MAINTENANCE_SCHEDULER_ID) {
-        return processMaintenanceTick({ prisma });
+        return await processMaintenanceTick({ prisma });
       }
       const schedule = await currentPollSchedule();
       const key = pollScheduleKey(schedule);
@@ -191,11 +210,11 @@ function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConf
               ? `repo-scheduler updated to every ${schedule.intervalMinutes} min (Admin → Polling & history)`
               : `repo-scheduler updated to cron "${schedule.pattern}"`,
           );
-        } catch (err) {
-          log.warn(`could not update repo-scheduler schedule in Redis: ${errorMessage(err)}`);
+        } catch (error) {
+          log.warn(`could not update repo-scheduler schedule in Redis: ${errorMessage(error)}`);
         }
       }
-      return processSchedulerTick({
+      return await processSchedulerTick({
         prisma,
         repoPollQueue: q.repoPollQueue,
         releaseBackfillQueue: q.releaseBackfillQueue,
@@ -207,8 +226,8 @@ function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConf
 
   const repoPollWorker = new Worker<RepoPollJobData, unknown, typeof JOB_NAMES.poll>(
     QUEUE_NAMES.repoPoll,
-    (job, _token, signal) =>
-      processRepoPoll(
+    async (job, _token, signal) =>
+      await processRepoPoll(
         job,
         { prisma, redis: connection, repoPollQueue: q.repoPollQueue, notificationQueue: q.notificationQueue },
         signal,
@@ -219,14 +238,14 @@ function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConf
       concurrency: positiveInt("REPO_POLL_CONCURRENCY", 5),
       // Caps outbound GitHub calls at 10/s. A limiter is also what makes
       // `repoPollQueue.rateLimit()` (on HTTP 403/429) pause the queue at all.
-      limiter: { max: 10, duration: 1_000 },
+      limiter: { max: 10, duration: 1000 },
     },
   );
 
   const notificationWorker = new Worker<NotificationJobData, unknown, typeof JOB_NAMES.notify>(
     QUEUE_NAMES.notification,
-    (job, _token, signal) =>
-      processNotification(job, { prisma, loadSmtp: loadSmtpSettingsCached, ...(signal ? { signal } : {}) }),
+    async (job, _token, signal) =>
+      await processNotification(job, { prisma, loadSmtp: loadSmtpSettingsCached, ...(signal ? { signal } : {}) }),
     {
       connection,
       name: `repopulse-worker:${QUEUE_NAMES.notification}`,
@@ -237,7 +256,7 @@ function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConf
   const releaseBackfillWorker = new Worker<ReleaseBackfillJobData, unknown, typeof JOB_NAMES.backfill>(
     QUEUE_NAMES.releaseBackfill,
     async (job, token, signal) =>
-      processReleaseBackfill(
+      await processReleaseBackfill(
         job,
         token,
         { prisma, redis: connection, config: await currentBackfillConfig(backfillConfig) },
@@ -256,9 +275,9 @@ function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConf
     registerWorker(notificationWorker),
     registerWorker(releaseBackfillWorker),
   ];
-}
+};
 
-async function main(): Promise<void> {
+const main = async (): Promise<void> => {
   log.info(`starting (node ${process.version}, NODE_ENV=${process.env.NODE_ENV ?? "undefined"})`);
 
   healthServer = await startHealthServer();
@@ -269,11 +288,11 @@ async function main(): Promise<void> {
   try {
     await prisma.$connect();
     log.info("database connection established");
-  } catch (err) {
-    log.error("initial database connection failed", err instanceof Error ? err.message : err);
+  } catch (error) {
+    log.error("initial database connection failed", error instanceof Error ? error.message : error);
   }
 
-  if (!process.env.REDIS_URL) {
+  if (process.env.REDIS_URL === undefined || process.env.REDIS_URL === "") {
     throw new Error("REDIS_URL is not set; the worker cannot start BullMQ without Redis");
   }
 
@@ -300,9 +319,15 @@ async function main(): Promise<void> {
   await registerMaintenanceSchedule(queues.schedulerQueue);
   log.info(`db-maintenance registered with cron "${MAINTENANCE_CRON}"`);
   log.info("ready");
-}
+};
 
-main().catch((err: unknown) => {
-  log.error("fatal startup error", err);
-  process.exit(1);
-});
+const run = async (): Promise<void> => {
+  try {
+    await main();
+  } catch (error: unknown) {
+    log.error("fatal startup error", error);
+    process.exit(1);
+  }
+};
+
+void run();

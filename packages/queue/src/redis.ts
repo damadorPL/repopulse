@@ -1,25 +1,29 @@
-import { Redis, type RedisOptions } from "ioredis";
+import { Redis } from "ioredis";
+import type { RedisOptions } from "ioredis";
 
-import { serializeRealtimeEvent, userEventsChannel, type RealtimeEvent } from "./events.js";
+import { serializeRealtimeEvent, userEventsChannel } from "./events.js";
+import type { RealtimeEvent } from "./events.js";
 
-export { Redis, type RedisOptions };
+export { Redis, type RedisOptions } from "ioredis";
 
 /**
  * ioredis connection for BullMQ. `maxRetriesPerRequest: null` is required for workers: their
  * blocking commands must wait out a Redis restart instead of failing. Producers that should fail
  * fast (web requests) override it.
  */
-export function createRedisConnection(
+export const createRedisConnection = (
   options: Omit<RedisOptions, "replyMapping"> & { url?: string | undefined; replyMapping?: "legacy" } = {},
-): Redis {
+): Redis => {
   const { url = process.env.REDIS_URL, ...rest } = options;
-  if (!url) {
+  if (url === undefined || url === "") {
     throw new Error("REDIS_URL is not set");
   }
   return new Redis(url, { maxRetriesPerRequest: null, enableReadyCheck: false, ...rest });
-}
+};
 
 /** Publishes an event to `user:{userId}:events`. Resolves to the number of live subscribers. */
-export function publishUserEvent(redis: Pick<Redis, "publish">, userId: string, event: RealtimeEvent): Promise<number> {
-  return redis.publish(userEventsChannel(userId), serializeRealtimeEvent(event));
-}
+export const publishUserEvent = async (
+  redis: Pick<Redis, "publish">,
+  userId: string,
+  event: RealtimeEvent,
+): Promise<number> => await redis.publish(userEventsChannel(userId), serializeRealtimeEvent(event));

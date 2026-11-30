@@ -1,11 +1,4 @@
-import {
-  MAX_IGNORE_RULES,
-  MAX_MANIFESTS_PER_PROJECT,
-  MAX_OPEN_PRS_MAX,
-  MAX_PROJECTS_PER_ADD,
-  MIN_RELEASE_AGE_DAYS_MAX,
-  SCAN_INTERVAL_HOURS,
-} from "@repopulse/deps/limits";
+import type { SCAN_INTERVAL_HOURS } from "@repopulse/deps/limits";
 
 import type { NotificationLevelValue } from "./subscription-settings";
 
@@ -48,14 +41,14 @@ export {
   MAX_PROJECTS_PER_ADD,
   MIN_RELEASE_AGE_DAYS_MAX,
   SCAN_INTERVAL_HOURS,
-};
+} from "@repopulse/deps/limits";
 
-export const UPDATE_MODE_OPTIONS: ReadonlyArray<{
+export const UPDATE_MODE_OPTIONS: readonly {
   value: DepsUpdateModeValue;
   label: string;
   badge: string;
   hint: string;
-}> = [
+}[] = [
   {
     value: "NOTIFY",
     label: "Notify only",
@@ -76,13 +69,13 @@ export const UPDATE_MODE_OPTIONS: ReadonlyArray<{
   },
 ];
 
-export const UPDATE_LEVEL_OPTIONS: ReadonlyArray<{ value: DepsUpdateLevelValue; label: string; hint: string }> = [
+export const UPDATE_LEVEL_OPTIONS: readonly { value: DepsUpdateLevelValue; label: string; hint: string }[] = [
   { value: "PATCH", label: "Patch", hint: "Only bug-fix releases become targets." },
   { value: "MINOR", label: "Minor and patch", hint: "Majors are shown, never targeted." },
   { value: "MAJOR", label: "Major, minor and patch", hint: "Every newer release can be a target." },
 ];
 
-export const GROUP_MODE_OPTIONS: ReadonlyArray<{ value: DepsGroupModeValue; label: string; hint: string }> = [
+export const GROUP_MODE_OPTIONS: readonly { value: DepsGroupModeValue; label: string; hint: string }[] = [
   { value: "SINGLE", label: "One pull request", hint: "Every update in a single pull request." },
   {
     value: "SEPARATE_MAJORS",
@@ -92,23 +85,23 @@ export const GROUP_MODE_OPTIONS: ReadonlyArray<{ value: DepsGroupModeValue; labe
   { value: "PER_DEPENDENCY", label: "One per dependency", hint: "A pull request for each dependency." },
 ];
 
-export const RANGE_STRATEGY_OPTIONS: ReadonlyArray<{ value: DepsRangeStrategyValue; label: string; hint: string }> = [
+export const RANGE_STRATEGY_OPTIONS: readonly { value: DepsRangeStrategyValue; label: string; hint: string }[] = [
   { value: "BUMP", label: "Bump the declared range", hint: "^1.2.3 becomes ^1.4.0." },
   { value: "LOCKFILE_ONLY", label: "Lockfile only", hint: "Keep declared ranges; updates outside them are blocked." },
 ];
 
-export const SCAN_INTERVAL_OPTIONS: ReadonlyArray<{ value: (typeof SCAN_INTERVAL_HOURS)[number]; label: string }> = [
+export const SCAN_INTERVAL_OPTIONS: readonly { value: (typeof SCAN_INTERVAL_HOURS)[number]; label: string }[] = [
   { value: 6, label: "Every 6 hours" },
   { value: 12, label: "Every 12 hours" },
   { value: 24, label: "Daily" },
   { value: 168, label: "Weekly" },
 ];
 
-export const DEPS_NOTIFICATION_LEVEL_OPTIONS: ReadonlyArray<{
+export const DEPS_NOTIFICATION_LEVEL_OPTIONS: readonly {
   value: NotificationLevelValue;
   label: string;
   hint: string;
-}> = [
+}[] = [
   { value: "ALL", label: "All updates", hint: "Your notification rules decide." },
   { value: "MINOR_AND_UP", label: "Minor and major", hint: "Skips patch updates." },
   { value: "MAJOR_ONLY", label: "Major updates only", hint: "Skips everything else." },
@@ -152,45 +145,46 @@ export const PR_STATE_LABELS: Record<DepsPrStateValue, string> = {
   EDITED: "Edited by someone else",
 };
 
-export function updateModeLabel(mode: DepsUpdateModeValue): string {
-  return UPDATE_MODE_OPTIONS.find((option) => option.value === mode)?.badge ?? mode;
-}
+export const updateModeLabel = (mode: DepsUpdateModeValue): string =>
+  UPDATE_MODE_OPTIONS.find((option) => option.value === mode)?.badge ?? mode;
 
 export const COMMIT_PREFIX_MAX_LENGTH = 50;
 
 export type AddDependencySource = { subscriptionId: string } | { repoUrlOrSlug: string };
 
+// oxlint-disable-next-line typescript/consistent-type-definitions -- type alias required for Prisma InputJsonObject structural index signature.
 export type IgnoreRuleValue = { name: string; versions?: string | undefined };
 
 /** Suggestions for the manifest paths picker. */
 export const MANIFEST_PATH_SUGGESTIONS = ["package.json", "pyproject.toml", "requirements.txt"] as const;
 
 /** Same rule identity everywhere: name (case-insensitive) + range. */
-export function sameIgnoreRule(a: IgnoreRuleValue, b: IgnoreRuleValue): boolean {
-  return (
-    a.name.trim().toLowerCase() === b.name.trim().toLowerCase() &&
-    (a.versions?.trim() ?? "") === (b.versions?.trim() ?? "")
-  );
-}
+export const sameIgnoreRule = (a: IgnoreRuleValue, b: IgnoreRuleValue): boolean =>
+  a.name.trim().toLowerCase() === b.name.trim().toLowerCase() &&
+  (a.versions?.trim() ?? "") === (b.versions?.trim() ?? "");
 
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Reads a stored `ignoreRules` JSON value defensively (anything malformed is dropped). */
-export function readIgnoreRules(value: unknown): IgnoreRuleValue[] {
-  if (!Array.isArray(value)) return [];
+export const readIgnoreRules = (value: unknown): IgnoreRuleValue[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
   return value.flatMap((entry) => {
-    if (!isObjectRecord(entry)) return [];
+    if (!isObjectRecord(entry)) {
+      return [];
+    }
     const { name, versions } = entry;
-    if (typeof name !== "string" || name.trim() === "") return [];
+    if (typeof name !== "string" || name.trim() === "") {
+      return [];
+    }
     return [typeof versions === "string" && versions.trim() !== "" ? { name, versions } : { name }];
   });
-}
+};
 
-export function formatIgnoreRule(rule: IgnoreRuleValue): string {
-  return rule.versions ? `${rule.name} ${rule.versions}` : rule.name;
-}
+export const formatIgnoreRule = (rule: IgnoreRuleValue): string =>
+  rule.versions !== undefined && rule.versions.length > 0 ? `${rule.name} ${rule.versions}` : rule.name;
 
 // ---------------------------------------------------------------------------
 // Display helpers
@@ -204,18 +198,24 @@ export interface LevelCounts {
 }
 
 /** `3 major · 5 minor · 2 patch` (zero counts omitted); `""` when nothing is outdated. */
-export function formatOutdatedCounts(counts: LevelCounts): string {
+export const formatOutdatedCounts = (counts: LevelCounts): string => {
   const parts: string[] = [];
-  if (counts.major > 0) parts.push(`${counts.major} major`);
-  if (counts.minor > 0) parts.push(`${counts.minor} minor`);
-  if (counts.patch > 0) parts.push(`${counts.patch} patch`);
-  if (counts.other > 0) parts.push(`${counts.other} other`);
+  if (counts.major > 0) {
+    parts.push(`${counts.major} major`);
+  }
+  if (counts.minor > 0) {
+    parts.push(`${counts.minor} minor`);
+  }
+  if (counts.patch > 0) {
+    parts.push(`${counts.patch} patch`);
+  }
+  if (counts.other > 0) {
+    parts.push(`${counts.other} other`);
+  }
   return parts.join(" · ");
-}
+};
 
-export function totalOutdated(counts: LevelCounts): number {
-  return counts.major + counts.minor + counts.patch + counts.other;
-}
+export const totalOutdated = (counts: LevelCounts): number => counts.major + counts.minor + counts.patch + counts.other;
 
 export interface StatusExplainable {
   status: DependencyUpdateStatusValue;
@@ -228,53 +228,74 @@ export interface StatusExplainable {
  * One line under a row's status: "2.0.0 available, outside your policy" when an `OUTDATED` row's
  * latest version is newer than its target, otherwise the status hint with the version it is about.
  */
-export function statusExplanation(row: StatusExplainable, minReleaseAgeDays: number): string | null {
-  const latest = row.latestVersion;
+export const statusExplanation = (row: StatusExplainable, minReleaseAgeDays: number): string | null => {
+  const latest = row.latestVersion !== null && row.latestVersion.length > 0 ? row.latestVersion : null;
   switch (row.status) {
-    case "OUTDATED":
-      return latest && row.targetVersion && latest !== row.targetVersion
+    case "OUTDATED": {
+      return latest !== null &&
+        row.targetVersion !== null &&
+        row.targetVersion.length > 0 &&
+        latest !== row.targetVersion
         ? `${latest} available, outside your policy`
         : null;
-    case "TOO_NEW":
-      return latest
-        ? `${latest} is younger than ${minReleaseAgeDays} day${minReleaseAgeDays === 1 ? "" : "s"}`
-        : STATUS_META.TOO_NEW.hint;
-    case "ABOVE_LEVEL":
-      return latest ? `${latest} is above your maximum update level` : STATUS_META.ABOVE_LEVEL.hint;
-    case "BLOCKED_BY_RANGE":
-      return latest ? `${latest} is outside the declared range` : STATUS_META.BLOCKED_BY_RANGE.hint;
-    case "DISMISSED":
+    }
+    case "TOO_NEW": {
+      return latest === null
+        ? STATUS_META.TOO_NEW.hint
+        : `${latest} is younger than ${minReleaseAgeDays} day${minReleaseAgeDays === 1 ? "" : "s"}`;
+    }
+    case "ABOVE_LEVEL": {
+      return latest === null ? STATUS_META.ABOVE_LEVEL.hint : `${latest} is above your maximum update level`;
+    }
+    case "BLOCKED_BY_RANGE": {
+      return latest === null ? STATUS_META.BLOCKED_BY_RANGE.hint : `${latest} is outside the declared range`;
+    }
+    case "DISMISSED": {
       return STATUS_META.DISMISSED.hint;
-    case "IGNORED":
+    }
+    case "IGNORED": {
       return STATUS_META.IGNORED.hint;
-    case "UNSUPPORTED_SOURCE":
+    }
+    case "UNSUPPORTED_SOURCE": {
       return STATUS_META.UNSUPPORTED_SOURCE.hint;
+    }
+    default: {
+      const _exhaustive: never = row.status;
+      return _exhaustive;
+    }
   }
-}
+};
 
 /** The registry page of a package. */
-export function registryUrl(ecosystem: DependencyEcosystemValue, name: string): string {
-  return ecosystem === "NPM"
+export const registryUrl = (ecosystem: DependencyEcosystemValue, name: string): string =>
+  ecosystem === "NPM"
     ? `https://www.npmjs.com/package/${name.split("/").map(encodeURIComponent).join("/")}`
     : `https://pypi.org/project/${encodeURIComponent(name)}/`;
-}
 
 /** `owner/name` of a GitHub repository URL (`sourceRepoUrl`), or `null`. */
-export function githubRepoFromUrl(
+export const githubRepoFromUrl = (
   url: string | null | undefined,
-): { owner: string; name: string; fullName: string } | null {
-  if (!url) return null;
-  const match = /^https:\/\/github\.com\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9_.-]{1,100}?)(?:\.git)?\/?(?:[#?].*)?$/.exec(
-    url.trim(),
-  );
-  if (!match) return null;
-  const [, owner = "", name = ""] = match;
-  if (name === "." || name === "..") return null;
+): { owner: string; name: string; fullName: string } | null => {
+  if (url === null || url === undefined || url.length === 0) {
+    return null;
+  }
+  const match =
+    /^https:\/\/github\.com\/(?<owner>[A-Za-z0-9-]{1,39})\/(?<name>[A-Za-z0-9_.-]{1,100}?)(?:\.git)?\/?(?:[#?].*)?$/u.exec(
+      url.trim(),
+    );
+  if (!match) {
+    return null;
+  }
+  const owner = match.groups?.owner ?? "";
+  const name = match.groups?.name ?? "";
+  if (name === "." || name === "..") {
+    return null;
+  }
   return { owner, name, fullName: `${owner}/${name}` };
-}
+};
 
 /** The releases page (changelog link) of a `sourceRepoUrl`, or `null` for non-GitHub URLs. */
-export function changelogUrl(sourceRepoUrl: string | null | undefined): string | null {
+export const changelogUrl = (sourceRepoUrl: string | null | undefined): string | null => {
   const repo = githubRepoFromUrl(sourceRepoUrl);
   return repo ? `https://github.com/${repo.owner}/${repo.name}/releases` : null;
-}
+};

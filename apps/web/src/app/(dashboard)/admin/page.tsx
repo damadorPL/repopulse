@@ -1,17 +1,11 @@
-import {
-  BotIcon,
-  ChevronRightIcon,
-  MailIcon,
-  PackageIcon,
-  RotateCcwClockIcon,
-  UsersIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { BotIcon, ChevronRightIcon, MailIcon, PackageIcon, RotateCcwClockIcon, UsersIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 
 import { loadAdminSettingsSnapshot, prisma } from "@repopulse/db";
-import { applyBackfillOverrides, readBackfillConfig, resolvePollSchedule, type PollSchedule } from "@repopulse/queue";
+import { applyBackfillOverrides, readBackfillConfig, resolvePollSchedule } from "@repopulse/queue";
+import type { PollSchedule } from "@repopulse/queue";
 
 import { AppVersionLink } from "@/components/layout/app-version-link";
 import { getMemberCount } from "@/server/queries/access";
@@ -21,7 +15,7 @@ export const metadata: Metadata = { title: "Admin · RepoPulse" };
 
 const numberFormat = new Intl.NumberFormat("en");
 
-function SectionCard({
+const SectionCard = ({
   href,
   icon: Icon,
   title,
@@ -33,31 +27,29 @@ function SectionCard({
   title: string;
   status: string;
   details: string;
-}) {
-  return (
-    <li>
-      <Link
-        href={href}
-        className="group flex h-full items-start gap-3 rounded-lg border bg-card p-4 transition-colors hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
-      >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground">
-          <Icon className="size-4" aria-hidden />
-        </span>
-        <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="font-medium">{title}</span>
-          <span className="text-sm">{status}</span>
-          <span className="text-xs text-muted-foreground">{details}</span>
-        </span>
-        <ChevronRightIcon
-          className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-          aria-hidden
-        />
-      </Link>
-    </li>
-  );
-}
+}) => (
+  <li>
+    <Link
+      href={href}
+      className="group flex h-full items-start gap-3 rounded-lg border bg-card p-4 transition-colors hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="font-medium">{title}</span>
+        <span className="text-sm">{status}</span>
+        <span className="text-xs text-muted-foreground">{details}</span>
+      </span>
+      <ChevronRightIcon
+        className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+        aria-hidden
+      />
+    </Link>
+  </li>
+);
 
-function formatPollInterval(schedule: PollSchedule): string {
+const formatPollInterval = (schedule: PollSchedule): string => {
   if (schedule.kind === "cron" && !schedule.inferredFromCron) {
     return `cron ${schedule.pattern}`;
   }
@@ -67,9 +59,9 @@ function formatPollInterval(schedule: PollSchedule): string {
     return `every ${hours} ${hours === 1 ? "hour" : "hours"}`;
   }
   return `every ${numberFormat.format(minutes)} min`;
-}
+};
 
-export default async function AdminOverviewPage() {
+const AdminOverviewPage = async () => {
   await requireSuperAdmin();
 
   const [settings, pendingInvites, memberCount, repositoryCount] = await Promise.all([
@@ -82,7 +74,7 @@ export default async function AdminOverviewPage() {
   const backfill = applyBackfillOverrides(readBackfillConfig(), backfillOverrides);
   const pollSchedule = resolvePollSchedule(process.env, pollIntervalMinutes);
   const customCount =
-    Object.values(backfillOverrides).filter((v) => v !== null).length + (pollIntervalMinutes !== null ? 1 : 0);
+    Object.values(backfillOverrides).filter((v) => v !== null).length + (pollIntervalMinutes === null ? 0 : 1);
   const maxAge = backfill.maxAgeDays;
   const smtpEnabled = Boolean(smtp.host);
 
@@ -133,7 +125,7 @@ export default async function AdminOverviewPage() {
           title="GitHub App"
           status={
             githubApp.configured
-              ? `${githubApp.slug}${githubApp.owner ? ` (owner: ${githubApp.owner})` : ""}`
+              ? `${githubApp.slug}${githubApp.owner !== null && githubApp.owner.length > 0 ? ` (owner: ${githubApp.owner})` : ""}`
               : "Not set up"
           }
           details="Lets Dependencies open update pull requests and read private repositories."
@@ -150,4 +142,6 @@ export default async function AdminOverviewPage() {
       <AppVersionLink className="text-xs" />
     </div>
   );
-}
+};
+
+export default AdminOverviewPage;

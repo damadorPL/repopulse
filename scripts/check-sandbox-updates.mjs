@@ -23,8 +23,8 @@ try {
     },
     strict: true,
   }));
-} catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 
@@ -44,12 +44,12 @@ const outdatedOnly = values["outdated-only"];
 const outputJson = values.json;
 const noFail = values["no-fail"];
 
-const dockerfileContent = readFileSync(dockerfilePath, "utf8");
+const dockerfileContent = readFileSync(dockerfilePath, "utf-8");
 
-function readArg(name) {
-  const match = dockerfileContent.match(new RegExp(`^ARG\\s+${name}=([^\\s#]+)`, "m"));
-  return match ? match[1].trim() : null;
-}
+const readArg = (name) => {
+  const match = new RegExp(`^ARG\\s+${name}=(?<value>[^\\s#]+)`, "mu").exec(dockerfileContent);
+  return match?.groups?.value === undefined ? null : match.groups.value.trim();
+};
 
 const tools = [
   {
@@ -59,7 +59,9 @@ const tools = [
     source: "npm",
     fetchLatest: async () => {
       const res = await fetch("https://registry.npmjs.org/npm/latest", { signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      }
       const data = await res.json();
       return { latest: data.version };
     },
@@ -71,7 +73,9 @@ const tools = [
     source: "npm",
     fetchLatest: async () => {
       const res = await fetch("https://registry.npmjs.org/pnpm/latest", { signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      }
       const data = await res.json();
       return { latest: data.version };
     },
@@ -83,7 +87,9 @@ const tools = [
     source: "npm",
     fetchLatest: async () => {
       const res = await fetch("https://registry.npmjs.org/bun/latest", { signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      }
       const data = await res.json();
       return { latest: data.version };
     },
@@ -95,7 +101,9 @@ const tools = [
     source: "pypi",
     fetchLatest: async () => {
       const res = await fetch("https://pypi.org/pypi/poetry/json", { signal: AbortSignal.timeout(15_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      }
       const data = await res.json();
       return { latest: data.info?.version };
     },
@@ -117,9 +125,11 @@ const tools = [
         },
         signal: AbortSignal.timeout(15_000),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      }
       const data = await res.json();
-      const latest = String(data.tag_name ?? "").replace(/^v/, "");
+      const latest = String(data.tag_name ?? "").replace(/^v/u, "");
       return { latest };
     },
   },
@@ -165,7 +175,7 @@ const report = await Promise.all(
         latest,
         source: tool.source,
       };
-    } catch (err) {
+    } catch (error) {
       return {
         tool: tool.name,
         arg: tool.arg,
@@ -173,7 +183,7 @@ const report = await Promise.all(
         current: tool.current,
         latest: "N/A",
         source: tool.source,
-        error: err.message,
+        error: error.message,
       };
     }
   }),

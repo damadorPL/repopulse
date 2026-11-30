@@ -1,7 +1,8 @@
 import { cache } from "react";
 import type { z } from "zod";
 
-import { decryptToken, prisma, type User as DbUser } from "@repopulse/db";
+import { decryptToken, prisma } from "@repopulse/db";
+import type { User as DbUser } from "@repopulse/db";
 import { GitHubRateLimitError, GitHubRepositoryNotFoundError, InvalidRepositoryInputError } from "@repopulse/github";
 
 import { ForbiddenError, UnauthorizedError } from "@/lib/auth";
@@ -26,40 +27,49 @@ export type ActionErrorCode =
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: { code: ActionErrorCode; message: string } };
 
-export function ok<T>(data: T): ActionResult<T> {
-  return { ok: true, data };
-}
+export const ok = <T>(data: T): ActionResult<T> => ({ ok: true, data });
 
-export function fail(code: ActionErrorCode, message: string): ActionResult<never> {
-  return { ok: false, error: { code, message } };
-}
+export const fail = (code: ActionErrorCode, message: string): ActionResult<never> => ({
+  ok: false,
+  error: { code, message },
+});
 
-export function invalidInput(error: z.ZodError): ActionResult<never> {
-  return fail("INVALID_INPUT", error.issues[0]?.message ?? "Invalid input");
-}
+export const invalidInput = (error: z.ZodError): ActionResult<never> =>
+  fail("INVALID_INPUT", error.issues[0]?.message ?? "Invalid input");
 
 /** Prisma unique-constraint violation (duck-typed so it doesn't depend on error class identity). */
-export function isUniqueConstraintError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
-}
+export const isUniqueConstraintError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 
 /** Maps known errors to results; logs and hides everything else. */
-export function toActionError(error: unknown, action: string): ActionResult<never> {
-  if (error instanceof UnauthorizedError) return fail("UNAUTHORIZED", error.message);
-  if (error instanceof ForbiddenError) return fail("FORBIDDEN", error.message);
-  if (error instanceof InvalidRepositoryInputError) return fail("INVALID_INPUT", error.message);
-  if (error instanceof GitHubRepositoryNotFoundError) return fail("NOT_FOUND", error.message);
-  if (error instanceof GitHubRateLimitError) return fail("RATE_LIMITED", error.message);
+export const toActionError = (error: unknown, action: string): ActionResult<never> => {
+  if (error instanceof UnauthorizedError) {
+    return fail("UNAUTHORIZED", error.message);
+  }
+  if (error instanceof ForbiddenError) {
+    return fail("FORBIDDEN", error.message);
+  }
+  if (error instanceof InvalidRepositoryInputError) {
+    return fail("INVALID_INPUT", error.message);
+  }
+  if (error instanceof GitHubRepositoryNotFoundError) {
+    return fail("NOT_FOUND", error.message);
+  }
+  if (error instanceof GitHubRateLimitError) {
+    return fail("RATE_LIMITED", error.message);
+  }
   console.error(`[${action}] unexpected error`, error);
   return fail("INTERNAL", "Something went wrong. Please try again.");
-}
+};
 
 /** Returns the user's GitHub token, or undefined (unauthenticated, 60 req/h) if it can't be decrypted. */
-export function getGitHubToken(
+export const getGitHubToken = (
   user: Pick<DbUser, "id" | "githubAccessTokenEncrypted">,
   action: string,
-): string | undefined {
-  if (!user.githubAccessTokenEncrypted) return undefined;
+): string | undefined => {
+  if (user.githubAccessTokenEncrypted === null || user.githubAccessTokenEncrypted === "") {
+    return undefined;
+  }
   try {
     return decryptToken(user.githubAccessTokenEncrypted);
   } catch (error) {
@@ -67,7 +77,7 @@ export function getGitHubToken(
     console.warn(`[${action}] could not decrypt GitHub token for user ${user.id}`, error);
     return undefined;
   }
-}
+};
 
 const fetchUserEncryptedToken = cache(async (userId: string): Promise<string | null> => {
   const userModel = (prisma as { user?: { findUnique?: typeof prisma.user.findUnique } }).user;
@@ -82,12 +92,16 @@ const fetchUserEncryptedToken = cache(async (userId: string): Promise<string | n
  * Lazily loads and decrypts the user's GitHub OAuth token when an action or page actually talks to GitHub,
  * avoiding a `User` DB lookup on normal dashboard requests.
  */
-export async function loadGitHubToken(
+export const loadGitHubToken = async (
   user: Pick<DbUser, "id" | "githubAccessTokenEncrypted">,
   action: string,
-): Promise<string | undefined> {
-  if (user.githubAccessTokenEncrypted) return getGitHubToken(user, action);
+): Promise<string | undefined> => {
+  if (user.githubAccessTokenEncrypted !== null && user.githubAccessTokenEncrypted !== "") {
+    return getGitHubToken(user, action);
+  }
   const encrypted = await fetchUserEncryptedToken(user.id);
-  if (!encrypted) return undefined;
+  if (encrypted === null || encrypted === "") {
+    return undefined;
+  }
   return getGitHubToken({ id: user.id, githubAccessTokenEncrypted: encrypted }, action);
-}
+};

@@ -7,17 +7,14 @@ import { useRef, useTransition } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import {
-  DEPENDENCY_LIST_SORT_OPTIONS,
-  dependencyListHref,
-  type DependencyListFilters,
-} from "@/lib/dependency-list-filters";
+import { DEPENDENCY_LIST_SORT_OPTIONS, dependencyListHref } from "@/lib/dependency-list-filters";
+import type { DependencyListFilters } from "@/lib/dependency-list-filters";
 import { useUrlSearchSync } from "@/lib/use-url-search-sync";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
 /** Search + sort of `/dependencies`; the state lives in the URL, the server filters. */
-export function DependencyListToolbar({
+export const DependencyListToolbar = ({
   filters,
   shown,
   total,
@@ -25,28 +22,32 @@ export function DependencyListToolbar({
   filters: DependencyListFilters;
   shown: number;
   total: number;
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const urlQuery = filters.q ?? "";
   const { value: query, setValue: setQuery, recordPush, schedulePush, cancelPush } = useUrlSearchSync(urlQuery);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  function navigate(next: Partial<DependencyListFilters>) {
+  const navigate = (next: Partial<DependencyListFilters>) => {
     cancelPush();
     const nextQuery = next.q ?? query;
     recordPush(nextQuery);
-    startTransition(() => router.replace(dependencyListHref({ ...filters, q: query, ...next }), { scroll: false }));
-  }
+    startTransition(() => {
+      router.replace(dependencyListHref({ ...filters, q: query, ...next }), { scroll: false });
+    });
+  };
 
-  function handleQueryChange(next: string) {
+  const handleQueryChange = (next: string) => {
     setQuery(next);
     if (next.trim() === urlQuery) {
       cancelPush();
       return;
     }
-    schedulePush(SEARCH_DEBOUNCE_MS, () => navigate({ q: next }));
-  }
+    schedulePush(SEARCH_DEBOUNCE_MS, () => {
+      navigate({ q: next });
+    });
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -59,7 +60,9 @@ export function DependencyListToolbar({
           ref={inputRef}
           type="search"
           value={query}
-          onChange={(event) => handleQueryChange(event.target.value)}
+          onChange={(event) => {
+            handleQueryChange(event.target.value);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Escape" && query) {
               event.preventDefault();
@@ -81,7 +84,9 @@ export function DependencyListToolbar({
               onClick={() => {
                 setQuery("");
                 cancelPush();
-                if (urlQuery !== "") navigate({ q: "" });
+                if (urlQuery !== "") {
+                  navigate({ q: "" });
+                }
                 inputRef.current?.focus();
               }}
               className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
@@ -96,7 +101,9 @@ export function DependencyListToolbar({
         value={filters.sort}
         onValueChange={(value) => {
           const match = DEPENDENCY_LIST_SORT_OPTIONS.find((opt) => opt.value === value);
-          if (match) navigate({ sort: match.value });
+          if (match) {
+            navigate({ sort: match.value });
+          }
         }}
       >
         <SelectTrigger className="w-44" aria-label="Sort projects">
@@ -110,7 +117,7 @@ export function DependencyListToolbar({
           ))}
         </SelectContent>
       </Select>
-      {filters.q ? (
+      {filters.q !== undefined && filters.q !== "" ? (
         <span className="flex w-full items-center justify-end gap-3 text-xs text-muted-foreground">
           <span aria-live="polite">
             {shown} of {total} project{total === 1 ? "" : "s"}
@@ -126,4 +133,4 @@ export function DependencyListToolbar({
       ) : null}
     </div>
   );
-}
+};

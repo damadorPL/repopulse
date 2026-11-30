@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
 
-export async function signOutAction(): Promise<void> {
+export const signOutAction = async (): Promise<void> => {
   await auth.api.signOut({ headers: await headers() });
   redirect("/login");
-}
+};

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
 import type {
   FileEvaluationInput,
@@ -10,19 +10,20 @@ import type {
   StagedStatusEntry,
 } from "./types.ts";
 
-const IGNORE_DIRECTIVE_RE = /guardrail-ignore:\s*([a-z0-9-]+(?:\/[a-z0-9-]+)+)\s*(?:—|--)\s*(.+?)(?:\*\/|$)/i;
+const IGNORE_DIRECTIVE_RE =
+  /guardrail-ignore:\s*(?<ruleId>[a-z0-9-]+(?:\/[a-z0-9-]+)+)\s*(?:—|--)\s*(?<reason>.+?)(?:\*\/|$)/iu;
 
 const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] as const;
 
 const MIGRATION_BASELINE_TIMESTAMP = "20261128000000";
-const MIGRATION_FOLDER_RE = /^\d{14}_[a-z0-9_]+$/;
-const MIGRATION_SQL_PATH_RE = /^packages\/db\/prisma\/migrations\/([^/]+)\/migration\.sql$/;
-const MIGRATION_ANY_PATH_RE = /^packages\/db\/prisma\/migrations\/([^/]+)\/.+$/;
-const PEM_PRIVATE_KEY_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/;
-const GITHUB_TOKEN_RE = /\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/;
-const FORBIDDEN_ENV_FILE_RE = /(?:^|\/)\.env(?:\..+)?$/;
+const MIGRATION_FOLDER_RE = /^\d{14}_[a-z0-9_]+$/u;
+const MIGRATION_SQL_PATH_RE = /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)\/migration\.sql$/u;
+const MIGRATION_ANY_PATH_RE = /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)\/.+$/u;
+const PEM_PRIVATE_KEY_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/u;
+const GITHUB_TOKEN_RE = /\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/u;
+const FORBIDDEN_ENV_FILE_RE = /(?:^|\/)\.env(?:\..+)?$/u;
 const UI_PLACEHOLDER_PEM_RE =
-  /\bplaceholder\s*=\s*\{?\s*["'`].*-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----.*(?:…|\.\.\.).*-----END/;
+  /\bplaceholder\s*=\s*\{?\s*["'`].*-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----.*(?:…|\.\.\.).*-----END/u;
 
 /**
  * Documented bootstrap DDL exception: `bootstrap-app-role.ts` creates/alters the runtime
@@ -30,11 +31,9 @@ const UI_PLACEHOLDER_PEM_RE =
  */
 const RAW_SQL_UNSAFE_ALLOWLIST = new Set(["packages/db/src/bootstrap-app-role.ts"]);
 
-export function toPosixPath(filePath: string): string {
-  return filePath.replace(/\\/g, "/");
-}
+export const toPosixPath = (filePath: string): string => filePath.replaceAll("\\", "/");
 
-export function isGeneratedOrVendorPath(relPath: string): boolean {
+export const isGeneratedOrVendorPath = (relPath: string): boolean => {
   const norm = toPosixPath(relPath);
   return (
     norm.includes("/node_modules/") ||
@@ -47,49 +46,53 @@ export function isGeneratedOrVendorPath(relPath: string): boolean {
     norm === "apps/web/next-env.d.ts" ||
     norm === "next-env.d.ts"
   );
-}
+};
 
-function isTestFilePath(relPath: string): boolean {
+const isTestFilePath = (relPath: string): boolean => {
   const norm = toPosixPath(relPath);
   return (
     norm.includes("/tests/") ||
     norm.startsWith("e2e/") ||
-    /\.test\.(ts|tsx|js|jsx|mts|cts)$/.test(norm) ||
-    /\.spec\.(ts|tsx|js|jsx|mts|cts)$/.test(norm) ||
-    /\.test-data\.(ts|tsx|js|jsx)$/.test(norm)
+    /\.test\.(?:ts|tsx|js|jsx|mts|cts)$/u.test(norm) ||
+    /\.spec\.(?:ts|tsx|js|jsx|mts|cts)$/u.test(norm) ||
+    /\.test-data\.(?:ts|tsx|js|jsx)$/u.test(norm)
   );
-}
+};
 
-function isGuardrailSelfPath(relPath: string): boolean {
+const isGuardrailSelfPath = (relPath: string): boolean => {
   const norm = toPosixPath(relPath);
   return (
     norm === "scripts/guardrails.ts" || norm.startsWith("scripts/guardrails/") || norm.startsWith("scripts/tests/")
   );
-}
+};
 
 /**
  * Parse a `guardrail-ignore: <rule-id> — <reason>` (or `--`) directive from a line.
  * Requires a reason containing at least 5 non-whitespace characters.
  */
-export function parseIgnoreDirective(line: string): ParsedIgnoreDirective | null {
-  const match = line.match(IGNORE_DIRECTIVE_RE);
-  if (!match) return null;
-  const ruleId = match[1]?.trim() ?? "";
-  const reason = match[2]?.trim() ?? "";
-  if (!ruleId || reason.replace(/\s+/g, "").length < 5) {
+export const parseIgnoreDirective = (line: string): ParsedIgnoreDirective | null => {
+  const match = IGNORE_DIRECTIVE_RE.exec(line);
+  if (!match) {
+    return null;
+  }
+  const ruleId = match.groups?.ruleId?.trim() ?? "";
+  const reason = match.groups?.reason?.trim() ?? "";
+  if (!ruleId || reason.replaceAll(/\s+/gu, "").length < 5) {
     return null;
   }
   return { ruleId, reason };
-}
+};
 
 /**
  * Check whether `ruleId` is suppressed for `lineIndex` via an inline comment on the
  * same line, the immediately preceding line, or 2 lines above inside a JSX opening tag.
  */
-export function isLineIgnored(lines: readonly string[], lineIndex: number, ruleId: GuardrailRuleId): boolean {
+export const isLineIgnored = (lines: readonly string[], lineIndex: number, ruleId: GuardrailRuleId): boolean => {
   const candidates = [lineIndex, lineIndex - 1, lineIndex - 2];
   for (const idx of candidates) {
-    if (idx < 0 || idx >= lines.length) continue;
+    if (idx < 0 || idx >= lines.length) {
+      continue;
+    }
     if (idx === lineIndex - 2) {
       const between = lines[lineIndex - 1]?.trim() ?? "";
       if (
@@ -107,73 +110,78 @@ export function isLineIgnored(lines: readonly string[], lineIndex: number, ruleI
     }
   }
   return false;
-}
+};
 
-function addViolation(
+const addViolation = (
   out: GuardrailViolation[],
   lines: readonly string[],
   violation: Omit<GuardrailViolation, "severity">,
-): void {
+): void => {
   if (violation.line !== undefined && isLineIgnored(lines, violation.line - 1, violation.ruleId)) {
     return;
   }
   out.push({ ...violation, severity: "error" });
-}
+};
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-function parseJsonObject(content: string): Record<string, unknown> | null {
+const parseJsonObject = (content: string): Record<string, unknown> | null => {
   try {
     const parsed: unknown = JSON.parse(content);
     return isRecord(parsed) ? parsed : null;
   } catch {
     return null;
   }
-}
+};
 
-function findPackagePropertyLine(lines: readonly string[], pkgName: string, specifier?: string): number | undefined {
+const findPackagePropertyLine = (lines: readonly string[], pkgName: string, specifier?: string): number | undefined => {
   const quotedKey = `"${pkgName}"`;
-  const quotedSpec = specifier !== undefined ? `"${specifier}"` : null;
+  const quotedSpec = specifier === undefined ? null : `"${specifier}"`;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
-    if (!line.includes(quotedKey)) continue;
+    if (!line.includes(quotedKey)) {
+      continue;
+    }
     if (quotedSpec === null || line.includes(quotedSpec)) {
       return i + 1;
     }
   }
   return undefined;
-}
+};
 
-function isUnpinnedRangeSpecifier(specifier: string): boolean {
+const isUnpinnedRangeSpecifier = (specifier: string): boolean => {
   const trimmed = specifier.trim();
-  if (!trimmed) return false;
-  if (trimmed === "workspace:*" || /^catalog:(?:[A-Za-z0-9_.-]+)?$/.test(trimmed)) {
+  if (!trimmed) {
     return false;
   }
-  const normalized = trimmed.replace(/^npm:(?:@[^@/]+\/)?[^@]+@/, "");
+  if (trimmed === "workspace:*" || /^catalog:(?:[A-Za-z0-9_.-]+)?$/u.test(trimmed)) {
+    return false;
+  }
+  const normalized = trimmed.replace(/^npm:(?:@[^@/]+\/)?[^@]+@/u, "");
   return (
     normalized === "*" ||
     normalized === "latest" ||
     normalized.includes("^") ||
     normalized.includes("~") ||
-    /(?:>=|<=|>|<|\|\|| - )/.test(normalized) ||
-    /(?:^|\.)[xX*](?:\b|$)/.test(normalized)
+    /(?:>=|<=|>|<|\|\|| - )/u.test(normalized) ||
+    /(?:^|\.)[xX*](?:\b|$)/u.test(normalized)
   );
-}
+};
 
-function stripYamlScalarQuotes(value: string): string {
+const stripYamlScalarQuotes = (value: string): string => {
   const trimmed = value.trim();
   if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
     return trimmed.slice(1, -1);
   }
   const inlineComment = trimmed.indexOf(" #");
-  return (inlineComment >= 0 ? trimmed.slice(0, inlineComment) : trimmed).trim();
-}
+  return (inlineComment === -1 ? trimmed : trimmed.slice(0, inlineComment)).trim();
+};
 
-function checkPnpmWorkspaceYaml(relPath: string, lines: readonly string[]): GuardrailViolation[] {
-  if (relPath !== "pnpm-workspace.yaml") return [];
+const checkPnpmWorkspaceYaml = (relPath: string, lines: readonly string[]): GuardrailViolation[] => {
+  if (relPath !== "pnpm-workspace.yaml") {
+    return [];
+  }
 
   const violations: GuardrailViolation[] = [];
   let section: "catalog" | "catalogs" | "overrides" | null = null;
@@ -182,27 +190,40 @@ function checkPnpmWorkspaceYaml(relPath: string, lines: readonly string[]): Guar
   for (let i = 0; i < lines.length; i += 1) {
     const rawLine = lines[i] ?? "";
     const trimmed = rawLine.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
 
     const indent = rawLine.length - rawLine.trimStart().length;
     if (indent === 0) {
       subCatalog = false;
-      if (trimmed === "catalog:") section = "catalog";
-      else if (trimmed === "catalogs:") section = "catalogs";
-      else if (trimmed === "overrides:") section = "overrides";
-      else section = null;
+      if (trimmed === "catalog:") {
+        section = "catalog";
+      } else if (trimmed === "catalogs:") {
+        section = "catalogs";
+      } else if (trimmed === "overrides:") {
+        section = "overrides";
+      } else {
+        section = null;
+      }
       continue;
     }
 
-    if (section === null) continue;
+    if (section === null) {
+      continue;
+    }
     if (section === "catalogs" && indent <= 2 && trimmed.endsWith(":")) {
       subCatalog = true;
       continue;
     }
-    if (section === "catalogs" && !subCatalog) continue;
+    if (section === "catalogs" && !subCatalog) {
+      continue;
+    }
 
     const colonIdx = trimmed.indexOf(": ");
-    if (colonIdx === -1) continue;
+    if (colonIdx === -1) {
+      continue;
+    }
     const depName = stripYamlScalarQuotes(trimmed.slice(0, colonIdx));
     const specifier = stripYamlScalarQuotes(trimmed.slice(colonIdx + 2));
     if (isUnpinnedRangeSpecifier(specifier)) {
@@ -217,22 +238,24 @@ function checkPnpmWorkspaceYaml(relPath: string, lines: readonly string[]): Guar
   }
 
   return violations;
-}
+};
 
 /**
  * Rule 1: `deps/pinned-versions`
  * Enforce exact dependency versions across root, workspace manifests, and `pnpm-workspace.yaml`.
  */
-function checkPinnedVersions(relPath: string, content: string, lines: readonly string[]): GuardrailViolation[] {
+const checkPinnedVersions = (relPath: string, content: string, lines: readonly string[]): GuardrailViolation[] => {
   if (relPath === "pnpm-workspace.yaml") {
     return checkPnpmWorkspaceYaml(relPath, lines);
   }
-  if (relPath !== "package.json" && !/^(?:apps|packages)\/[^/]+\/package\.json$/.test(relPath)) {
+  if (relPath !== "package.json" && !/^(?:apps|packages)\/[^/]+\/package\.json$/u.test(relPath)) {
     return [];
   }
 
   const pkg = parseJsonObject(content);
-  if (!pkg) return [];
+  if (!pkg) {
+    return [];
+  }
 
   const violations: GuardrailViolation[] = [];
   for (const sectionName of DEPENDENCY_SECTIONS) {
@@ -241,13 +264,15 @@ function checkPinnedVersions(relPath: string, content: string, lines: readonly s
       continue;
     }
     for (const [depName, rawVersion] of Object.entries(rawSection)) {
-      if (typeof rawVersion !== "string") continue;
+      if (typeof rawVersion !== "string") {
+        continue;
+      }
       if (isUnpinnedRangeSpecifier(rawVersion)) {
         const line = findPackagePropertyLine(lines, depName, rawVersion);
         addViolation(violations, lines, {
           ruleId: "deps/pinned-versions",
           filePath: relPath,
-          ...(line !== undefined ? { line } : {}),
+          ...(line === undefined ? {} : { line }),
           message: `Unpinned dependency range "${depName}": "${rawVersion}" in ${sectionName}.`,
           remediation: 'Pin an exact version (e.g. `pnpm add -E`) or use `"workspace:*"` / `"catalog:"`.',
         });
@@ -255,18 +280,22 @@ function checkPinnedVersions(relPath: string, content: string, lines: readonly s
     }
   }
   return violations;
-}
+};
 
 /**
  * Rule 2: `security/no-raw-sql-unsafe`
  * Forbid `$queryRawUnsafe` and `$executeRawUnsafe` in `apps/**` and `packages/**` `.ts`/`.tsx` files.
  */
-function checkNoRawSqlUnsafe(relPath: string, lines: readonly string[]): GuardrailViolation[] {
-  if (!/^(?:apps|packages)\/.+\.(?:ts|tsx)$/.test(relPath)) return [];
+const checkNoRawSqlUnsafe = (relPath: string, lines: readonly string[]): GuardrailViolation[] => {
+  if (!/^(?:apps|packages)\/.+\.(?:ts|tsx)$/u.test(relPath)) {
+    return [];
+  }
   if (relPath.endsWith(".d.ts") || isTestFilePath(relPath) || relPath.includes("/generated/")) {
     return [];
   }
-  if (RAW_SQL_UNSAFE_ALLOWLIST.has(relPath)) return [];
+  if (RAW_SQL_UNSAFE_ALLOWLIST.has(relPath)) {
+    return [];
+  }
 
   const violations: GuardrailViolation[] = [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -275,7 +304,7 @@ function checkNoRawSqlUnsafe(relPath: string, lines: readonly string[]): Guardra
     if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
       continue;
     }
-    if (/\$(?:queryRawUnsafe|executeRawUnsafe)\b/.test(line)) {
+    if (/\$(?:queryRawUnsafe|executeRawUnsafe)\b/u.test(line)) {
       addViolation(violations, lines, {
         ruleId: "security/no-raw-sql-unsafe",
         filePath: relPath,
@@ -287,14 +316,16 @@ function checkNoRawSqlUnsafe(relPath: string, lines: readonly string[]): Guardra
     }
   }
   return violations;
-}
+};
 
 /**
  * Rule 3: `security/no-hardcoded-secrets`
  * Forbid committed PEM private key blocks and GitHub API tokens outside tests and UI placeholders.
  */
-function checkNoHardcodedSecrets(relPath: string, lines: readonly string[]): GuardrailViolation[] {
-  if (isTestFilePath(relPath) || isGuardrailSelfPath(relPath)) return [];
+const checkNoHardcodedSecrets = (relPath: string, lines: readonly string[]): GuardrailViolation[] => {
+  if (isTestFilePath(relPath) || isGuardrailSelfPath(relPath)) {
+    return [];
+  }
 
   const violations: GuardrailViolation[] = [];
   for (let i = 0; i < lines.length; i += 1) {
@@ -320,19 +351,25 @@ function checkNoHardcodedSecrets(relPath: string, lines: readonly string[]): Gua
     }
   }
   return violations;
-}
+};
 
 /**
  * Rule 3b: `security/no-env-files`
  * Forbid staging `.env*` files (except `.env.example`).
  */
-export function evaluateStagedEnvPaths(entries: readonly StagedStatusEntry[]): GuardrailViolation[] {
+export const evaluateStagedEnvPaths = (entries: readonly StagedStatusEntry[]): GuardrailViolation[] => {
   const violations: GuardrailViolation[] = [];
   for (const entry of entries) {
-    if (entry.status === "D") continue;
-    const norm = toPosixPath(entry.path).replace(/^\.\//, "");
-    if (norm === ".env.example" || norm.endsWith("/.env.example")) continue;
-    if (!FORBIDDEN_ENV_FILE_RE.test(norm)) continue;
+    if (entry.status === "D") {
+      continue;
+    }
+    const norm = toPosixPath(entry.path).replace(/^\.\//u, "");
+    if (norm === ".env.example" || norm.endsWith("/.env.example")) {
+      continue;
+    }
+    if (!FORBIDDEN_ENV_FILE_RE.test(norm)) {
+      continue;
+    }
     violations.push({
       ruleId: "security/no-env-files",
       severity: "error",
@@ -342,18 +379,22 @@ export function evaluateStagedEnvPaths(entries: readonly StagedStatusEntry[]): G
     });
   }
   return violations;
-}
+};
 
 /**
  * Rule 4 (file-level): `migrations/folder-naming`
  * Validate the migration directory segment for files under `packages/db/prisma/migrations/`.
  */
-function checkMigrationFolderNaming(relPath: string, lines: readonly string[]): GuardrailViolation[] {
-  const match = relPath.match(MIGRATION_ANY_PATH_RE);
-  if (!match) return [];
+const checkMigrationFolderNaming = (relPath: string, lines: readonly string[]): GuardrailViolation[] => {
+  const match = MIGRATION_ANY_PATH_RE.exec(relPath);
+  if (!match) {
+    return [];
+  }
 
-  const folder = match[1] ?? "";
-  if (MIGRATION_FOLDER_RE.test(folder)) return [];
+  const folder = match.groups?.folder ?? "";
+  if (MIGRATION_FOLDER_RE.test(folder)) {
+    return [];
+  }
 
   const violations: GuardrailViolation[] = [];
   addViolation(violations, lines, {
@@ -363,21 +404,25 @@ function checkMigrationFolderNaming(relPath: string, lines: readonly string[]): 
     remediation: "Rename the migration directory to `<14-digit-timestamp>_<snake_case_name>`.",
   });
   return violations;
-}
+};
 
 /**
  * Rule 4 (directory scan): `migrations/folder-naming`
  * Check every subdirectory under `packages/db/prisma/migrations/`, skipping non-directories
  * such as `migration_lock.toml`.
  */
-export function evaluateRepoMigrationsDir(repoRoot: string): GuardrailViolation[] {
+export const evaluateRepoMigrationsDir = (repoRoot: string): GuardrailViolation[] => {
   const migrationsRel = "packages/db/prisma/migrations";
-  const migrationsAbs = resolve(repoRoot, migrationsRel);
-  if (!existsSync(migrationsAbs)) return [];
+  const migrationsAbs = path.resolve(repoRoot, migrationsRel);
+  if (!existsSync(migrationsAbs)) {
+    return [];
+  }
 
   const violations: GuardrailViolation[] = [];
   for (const entry of readdirSync(migrationsAbs, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory()) {
+      continue;
+    }
     if (!MIGRATION_FOLDER_RE.test(entry.name)) {
       violations.push({
         ruleId: "migrations/folder-naming",
@@ -389,9 +434,9 @@ export function evaluateRepoMigrationsDir(repoRoot: string): GuardrailViolation[
     }
   }
   return violations;
-}
+};
 
-function toGitChangeStatus(char: string): GitChangeStatus {
+const toGitChangeStatus = (char: string): GitChangeStatus => {
   switch (char) {
     case "A":
     case "M":
@@ -399,21 +444,25 @@ function toGitChangeStatus(char: string): GitChangeStatus {
     case "R":
     case "C":
     case "T":
-    case "U":
+    case "U": {
       return char;
-    default:
+    }
+    default: {
       return "M";
+    }
   }
-}
+};
 
 /**
  * Parse `git diff --name-status` output into normalized status entries.
  */
-export function parseGitNameStatus(output: string): StagedStatusEntry[] {
+export const parseGitNameStatus = (output: string): StagedStatusEntry[] => {
   const entries: StagedStatusEntry[] = [];
-  for (const rawLine of output.split(/\r?\n/)) {
+  for (const rawLine of output.split(/\r?\n/u)) {
     const line = rawLine.trim();
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
     const parts = line.split("\t");
     const rawCode = parts[0] ?? "";
     const statusChar = toGitChangeStatus(rawCode.charAt(0));
@@ -433,26 +482,32 @@ export function parseGitNameStatus(output: string): StagedStatusEntry[] {
     }
   }
   return entries;
-}
+};
 
-function isPreBaselineMigrationPath(filePath: string): boolean {
-  const match = filePath.match(MIGRATION_SQL_PATH_RE);
-  if (!match) return false;
-  const folder = match[1] ?? "";
-  if (!MIGRATION_FOLDER_RE.test(folder)) return false;
+const isPreBaselineMigrationPath = (filePath: string): boolean => {
+  const match = MIGRATION_SQL_PATH_RE.exec(filePath);
+  if (!match) {
+    return false;
+  }
+  const folder = match.groups?.folder ?? "";
+  if (!MIGRATION_FOLDER_RE.test(folder)) {
+    return false;
+  }
   return folder.slice(0, 14) < MIGRATION_BASELINE_TIMESTAMP;
-}
+};
 
 /**
  * Rule 5: `migrations/no-shipped-migration-edits`
  * Forbid modifying (`M`), deleting (`D`), or renaming (`R`) existing `migration.sql` files.
  * Newly added (`A`) migrations and retiring pre-baseline (`< 20261128000000`) migrations are permitted.
  */
-export function evaluateStagedMigrationEntries(entries: readonly StagedStatusEntry[]): GuardrailViolation[] {
+export const evaluateStagedMigrationEntries = (entries: readonly StagedStatusEntry[]): GuardrailViolation[] => {
   const violations: GuardrailViolation[] = [];
 
   for (const entry of entries) {
-    if (entry.status === "A") continue;
+    if (entry.status === "A") {
+      continue;
+    }
 
     if (entry.status === "M" || entry.status === "D") {
       if (MIGRATION_SQL_PATH_RE.test(entry.path)) {
@@ -499,7 +554,7 @@ export function evaluateStagedMigrationEntries(entries: readonly StagedStatusEnt
   }
 
   return violations;
-}
+};
 
 interface IsolationRule {
   forbiddenExact: readonly string[];
@@ -542,11 +597,13 @@ const APP_PACKAGE_NAMES = new Set([
   "@repopulse/deps-sandbox",
 ]);
 
-function isolationRulesFor(relPath: string): IsolationRule[] {
+const isolationRulesFor = (relPath: string): IsolationRule[] => {
   const rules: IsolationRule[] = [];
   const exact = WORKSPACE_ISOLATION_RULES[relPath];
-  if (exact) rules.push(exact);
-  if (/^packages\/[^/]+\/package\.json$/.test(relPath)) {
+  if (exact) {
+    rules.push(exact);
+  }
+  if (/^packages\/[^/]+\/package\.json$/u.test(relPath)) {
     rules.push({
       forbiddenExact: [...APP_PACKAGE_NAMES],
       forbiddenPrefixes: [],
@@ -554,18 +611,26 @@ function isolationRulesFor(relPath: string): IsolationRule[] {
     });
   }
   return rules;
-}
+};
 
 /**
  * Rule 6: `arch/workspace-dep-isolation`
  * Verify forbidden cross-package dependencies are absent in package manifests.
  */
-function checkWorkspaceDepIsolation(relPath: string, content: string, lines: readonly string[]): GuardrailViolation[] {
+const checkWorkspaceDepIsolation = (
+  relPath: string,
+  content: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
   const rules = isolationRulesFor(relPath);
-  if (rules.length === 0) return [];
+  if (rules.length === 0) {
+    return [];
+  }
 
   const pkg = parseJsonObject(content);
-  if (!pkg) return [];
+  if (!pkg) {
+    return [];
+  }
 
   const violations: GuardrailViolation[] = [];
   for (const sectionName of DEPENDENCY_SECTIONS) {
@@ -577,13 +642,15 @@ function checkWorkspaceDepIsolation(relPath: string, content: string, lines: rea
       for (const rule of rules) {
         const isForbidden =
           rule.forbiddenExact.includes(depName) || rule.forbiddenPrefixes.some((prefix) => depName.startsWith(prefix));
-        if (!isForbidden) continue;
+        if (!isForbidden) {
+          continue;
+        }
 
         const line = findPackagePropertyLine(lines, depName);
         addViolation(violations, lines, {
           ruleId: "arch/workspace-dep-isolation",
           filePath: relPath,
-          ...(line !== undefined ? { line } : {}),
+          ...(line === undefined ? {} : { line }),
           message: `Forbidden dependency "${depName}" in ${sectionName}: ${rule.reason}`,
           remediation: `Remove "${depName}" from ${relPath} to preserve package boundaries.`,
         });
@@ -591,16 +658,16 @@ function checkWorkspaceDepIsolation(relPath: string, content: string, lines: rea
     }
   }
   return violations;
-}
+};
 
 /** Evaluate a single repository file against all file-level guardrail rules. */
-export function evaluateFile(input: FileEvaluationInput): GuardrailViolation[] {
-  const relPath = toPosixPath(input.relPath).replace(/^\.\//, "");
+export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] => {
+  const relPath = toPosixPath(input.relPath).replace(/^\.\//u, "");
   if (!relPath || isGeneratedOrVendorPath(relPath)) {
     return [];
   }
 
-  const lines = input.content.split(/\r?\n/);
+  const lines = input.content.split(/\r?\n/u);
   return [
     ...checkPinnedVersions(relPath, input.content, lines),
     ...checkNoRawSqlUnsafe(relPath, lines),
@@ -608,4 +675,4 @@ export function evaluateFile(input: FileEvaluationInput): GuardrailViolation[] {
     ...checkMigrationFolderNaming(relPath, lines),
     ...checkWorkspaceDepIsolation(relPath, input.content, lines),
   ];
-}
+};

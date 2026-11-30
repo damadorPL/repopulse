@@ -1,14 +1,17 @@
 /** `package-lock.json` / `npm-shrinkwrap.json` (v1, v2, v3) reader. */
 import { isRecord } from "../util.js";
-import { formatLockfileVersion, guardPrepareLockfile, type LockfileVersions, type PreparedLockfile } from "./common.js";
+import { formatLockfileVersion, guardPrepareLockfile } from "./common.js";
+import type { LockfileVersions, PreparedLockfile } from "./common.js";
 
 const DEPENDENCY_KEYS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] as const;
 
 /** Parses `package-lock.json` / `npm-shrinkwrap.json` once and allows reading any importer without re-parsing JSON. */
-export function preparePackageLock(text: string, path = "package-lock.json"): PreparedLockfile {
-  return guardPrepareLockfile(text, path, () => {
-    const data: unknown = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
-    if (!isRecord(data)) throw new Error("not a JSON object");
+export const preparePackageLock = (text: string, path = "package-lock.json"): PreparedLockfile =>
+  guardPrepareLockfile(text, path, () => {
+    const data: unknown = JSON.parse(text.codePointAt(0) === 0xfe_ff ? text.slice(1) : text);
+    if (!isRecord(data)) {
+      throw new Error("not a JSON object");
+    }
     const formatVersion = formatLockfileVersion(data.lockfileVersion);
     const packages = isRecord(data.packages) ? data.packages : null;
     const v1Dependencies = !packages && isRecord(data.dependencies) ? data.dependencies : null;
@@ -22,7 +25,11 @@ export function preparePackageLock(text: string, path = "package-lock.json"): Pr
           if (isRecord(importerEntry)) {
             for (const key of DEPENDENCY_KEYS) {
               const section = importerEntry[key];
-              if (isRecord(section)) for (const name of Object.keys(section)) names.add(name);
+              if (isRecord(section)) {
+                for (const name of Object.keys(section)) {
+                  names.add(name);
+                }
+              }
             }
           }
           for (const name of names) {
@@ -30,8 +37,12 @@ export function preparePackageLock(text: string, path = "package-lock.json"): Pr
               importer === "" ? [`node_modules/${name}`] : [`${importer}/node_modules/${name}`, `node_modules/${name}`];
             for (const key of candidates) {
               const entry = packages[key];
-              if (!isRecord(entry)) continue;
-              if (entry.link === true) break;
+              if (!isRecord(entry)) {
+                continue;
+              }
+              if (entry.link === true) {
+                break;
+              }
               if (typeof entry.version === "string") {
                 versions.set(name, entry.version);
                 break;
@@ -50,15 +61,15 @@ export function preparePackageLock(text: string, path = "package-lock.json"): Pr
       },
     };
   });
-}
 
 /**
  * Resolved versions of the direct dependencies of `importer` (the manifest's directory relative to the lockfile's,
  * `""` = root). Workspace members resolve `<importer>/node_modules/<name>` first, then the hoisted
  * `node_modules/<name>`. Linked (workspace) packages are skipped.
  *
- * @internal Exported for unit tests.
+ * Exported for unit tests.
+ *
+ * @internal
  */
-export function readPackageLock(text: string, importer = "", path = "package-lock.json"): LockfileVersions {
-  return preparePackageLock(text, path).readFor(importer, []);
-}
+export const readPackageLock = (text: string, importer = "", path = "package-lock.json"): LockfileVersions =>
+  preparePackageLock(text, path).readFor(importer, []);

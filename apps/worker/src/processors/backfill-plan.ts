@@ -19,27 +19,29 @@ export interface BackfillStop {
  * hard cap is what stopped it (more history exists but will not be imported), `DONE` otherwise
  * ("Load older releases" can raise the target).
  */
-export function targetStop(target: number, hardCap: number): BackfillStop {
-  return { status: target >= hardCap ? "PARTIAL" : "DONE", reason: "TARGET" };
-}
+export const targetStop = (target: number, hardCap: number): BackfillStop => ({
+  status: target >= hardCap ? "PARTIAL" : "DONE",
+  reason: "TARGET",
+});
 
 /** `backfillTarget` clamped to [0, hard cap]. */
-export function effectiveTarget(backfillTarget: number, hardCap: number): number {
-  return Math.max(0, Math.min(backfillTarget, hardCap));
-}
+export const effectiveTarget = (backfillTarget: number, hardCap: number): number =>
+  Math.max(0, Math.min(backfillTarget, hardCap));
 
 /**
  * `RELEASE_BACKFILL_MAX_AGE_DAYS` limits only the *automatic* backfill. Once a user raised the target
  * past the default ("Load older releases"), they asked for older history, so no age limit applies.
  */
-export function maxAgeCutoff(
+export const maxAgeCutoff = (
   config: { maxAgeDays: number; defaultTarget: number },
   target: number,
   now: Date,
-): Date | null {
-  if (config.maxAgeDays <= 0 || target > config.defaultTarget) return null;
+): Date | null => {
+  if (config.maxAgeDays <= 0 || target > config.defaultTarget) {
+    return null;
+  }
   return new Date(now.getTime() - config.maxAgeDays * DAY_MS);
-}
+};
 
 export interface BackfillPageInput {
   page: number;
@@ -74,7 +76,7 @@ export interface BackfillPagePlan {
   stop: BackfillStop | null;
 }
 
-export function planBackfillPage(input: BackfillPageInput): BackfillPagePlan {
+export const planBackfillPage = (input: BackfillPageInput): BackfillPagePlan => {
   const { page, releases, cutoff } = input;
 
   const historical = releases.filter((r) => r.publishedAt <= input.newestKnownAt);
@@ -99,4 +101,4 @@ export function planBackfillPage(input: BackfillPageInput): BackfillPagePlan {
   }
 
   return { insert, nextPage, stop };
-}
+};

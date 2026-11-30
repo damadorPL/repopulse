@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -17,11 +16,9 @@ import {
   parseIgnoreDirective,
 } from "../guardrails/rules.ts";
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
-function evalRel(relPath: string, content: string) {
-  return evaluateFile({ repoRoot: REPO_ROOT, relPath, content });
-}
+const evalRel = (relPath: string, content: string) => evaluateFile({ repoRoot: REPO_ROOT, relPath, content });
 
 describe("guardrail file rules", () => {
   it("enforces deps/pinned-versions across root, apps, and packages manifests", () => {
@@ -37,7 +34,7 @@ describe("guardrail file rules", () => {
         2,
       ),
     );
-    expect(caretViolations.map((v) => v.ruleId)).toEqual(["deps/pinned-versions", "deps/pinned-versions"]);
+    expect(caretViolations.map((v) => v.ruleId)).toStrictEqual(["deps/pinned-versions", "deps/pinned-versions"]);
 
     const rootOptionalPeer = evalRel(
       "package.json",
@@ -51,7 +48,7 @@ describe("guardrail file rules", () => {
         2,
       ),
     );
-    expect(rootOptionalPeer.map((v) => v.ruleId)).toEqual(["deps/pinned-versions", "deps/pinned-versions"]);
+    expect(rootOptionalPeer.map((v) => v.ruleId)).toStrictEqual(["deps/pinned-versions", "deps/pinned-versions"]);
 
     const npmAliasRange = evalRel(
       "packages/deps/package.json",
@@ -65,7 +62,7 @@ describe("guardrail file rules", () => {
         2,
       ),
     );
-    expect(npmAliasRange.map((v) => v.ruleId)).toEqual(["deps/pinned-versions"]);
+    expect(npmAliasRange.map((v) => v.ruleId)).toStrictEqual(["deps/pinned-versions"]);
 
     const cleanManifest = evalRel(
       "packages/deps/package.json",
@@ -82,7 +79,7 @@ describe("guardrail file rules", () => {
         2,
       ),
     );
-    expect(cleanManifest).toEqual([]);
+    expect(cleanManifest).toStrictEqual([]);
 
     const extendedRangeViolations = evalRel(
       "apps/web/package.json",
@@ -102,13 +99,20 @@ describe("guardrail file rules", () => {
         2,
       ),
     );
-    expect(extendedRangeViolations.map((v) => v.ruleId)).toEqual(Array(7).fill("deps/pinned-versions"));
+    expect(extendedRangeViolations.map((v) => v.ruleId)).toStrictEqual(
+      Array.from({ length: 7 }, () => "deps/pinned-versions"),
+    );
+  });
 
+  it("enforces deps/pinned-versions in pnpm-workspace.yaml", () => {
     const workspaceYamlViolations = evalRel(
       "pnpm-workspace.yaml",
       ["catalog:", '  typescript: "7.0.2"', "  vitest: ^5.1.2", "overrides:", "  effect: ~3.22.5"].join("\n"),
     );
-    expect(workspaceYamlViolations.map((v) => v.ruleId)).toEqual(["deps/pinned-versions", "deps/pinned-versions"]);
+    expect(workspaceYamlViolations.map((v) => v.ruleId)).toStrictEqual([
+      "deps/pinned-versions",
+      "deps/pinned-versions",
+    ]);
   });
 
   it("enforces security/no-raw-sql-unsafe and supports guardrail-ignore", () => {
@@ -116,19 +120,24 @@ describe("guardrail file rules", () => {
       "apps/web/src/server/bad-query.ts",
       'await prisma.$queryRawUnsafe("SELECT 1");\nawait prisma.$executeRawUnsafe("DELETE FROM t");\n',
     );
-    expect(rawViolations.map((v) => v.ruleId)).toEqual(["security/no-raw-sql-unsafe", "security/no-raw-sql-unsafe"]);
+    expect(rawViolations.map((v) => v.ruleId)).toStrictEqual([
+      "security/no-raw-sql-unsafe",
+      "security/no-raw-sql-unsafe",
+    ]);
 
     const suppressed = evalRel(
       "apps/web/src/server/ok-query.ts",
       '// guardrail-ignore: security/no-raw-sql-unsafe — static DDL migration check\nawait prisma.$queryRawUnsafe("SELECT 1");\n',
     );
-    expect(suppressed).toEqual([]);
+    expect(suppressed).toStrictEqual([]);
 
-    expect(evalRel("apps/web/src/server/safe.test.ts", 'await prisma.$queryRawUnsafe("SELECT 1");\n')).toEqual([]);
+    expect(evalRel("apps/web/src/server/safe.test.ts", 'await prisma.$queryRawUnsafe("SELECT 1");\n')).toStrictEqual(
+      [],
+    );
     expect(
       evalRel("packages/db/src/generated/prisma/client.ts", 'await prisma.$queryRawUnsafe("SELECT 1");\n'),
-    ).toEqual([]);
-    expect(evalRel("apps/web/src/server/safe.ts", "await prisma.$queryRaw`SELECT 1`;\n")).toEqual([]);
+    ).toStrictEqual([]);
+    expect(evalRel("apps/web/src/server/safe.ts", "await prisma.$queryRaw`SELECT 1`;\n")).toStrictEqual([]);
   });
 
   it("enforces security/no-hardcoded-secrets outside test files and allows suppression", () => {
@@ -150,32 +159,34 @@ describe("guardrail file rules", () => {
         "apps/worker/src/auth/key.ts",
         '// guardrail-ignore: security/no-hardcoded-secrets -- format parser header check\nconst header = "-----BEGIN RSA PRIVATE KEY-----";\n',
       ),
-    ).toEqual([]);
+    ).toStrictEqual([]);
 
     expect(
       evalRel("packages/github/src/app.test.ts", 'const pem = "-----BEGIN RSA PRIVATE KEY-----\\nsecret";\n'),
-    ).toEqual([]);
+    ).toStrictEqual([]);
 
     expect(
       evalRel(
         "apps/web/src/components/admin/github-app-settings.tsx",
         'placeholder={"-----BEGIN RSA PRIVATE KEY-----\\n…\\n-----END RSA PRIVATE KEY-----"}\n',
       ),
-    ).toEqual([]);
+    ).toStrictEqual([]);
 
     expect(
       evalRel("apps/web/src/lib/leak.ts", 'const tok = "ghp_abcdefghijklmnopqrstuvwxyz1234567890";\n').map(
         (v) => v.ruleId,
       ),
-    ).toEqual(["security/no-hardcoded-secrets"]);
+    ).toStrictEqual(["security/no-hardcoded-secrets"]);
     expect(
       evalRel("apps/web/src/lib/leak2.ts", 'const pat = "github_pat_11AAAAAA_abcdefghijklmnopqrstuvwxyz";\n').map(
         (v) => v.ruleId,
       ),
-    ).toEqual(["security/no-hardcoded-secrets"]);
+    ).toStrictEqual(["security/no-hardcoded-secrets"]);
+  });
 
+  it("enforces security/no-env-files for staged .env paths", () => {
     const envEntries = parseGitNameStatus("A\t.env\nM\tapps/web/.env.local\nA\t.env.example\nD\t.env.old\n");
-    expect(evaluateStagedEnvPaths(envEntries).map((v) => v.filePath)).toEqual([".env", "apps/web/.env.local"]);
+    expect(evaluateStagedEnvPaths(envEntries).map((v) => v.filePath)).toStrictEqual([".env", "apps/web/.env.local"]);
   });
 
   it("enforces migrations/folder-naming for directories and migration files", () => {
@@ -187,16 +198,16 @@ describe("guardrail file rules", () => {
 
     expect(
       evalRel("packages/db/prisma/migrations/20261127180000_valid_name/migration.sql", "CREATE TABLE test (id int);\n"),
-    ).toEqual([]);
+    ).toStrictEqual([]);
 
-    expect(evalRel("packages/db/prisma/migrations/migration_lock.toml", 'provider = "postgresql"\n')).toEqual([]);
+    expect(evalRel("packages/db/prisma/migrations/migration_lock.toml", 'provider = "postgresql"\n')).toStrictEqual([]);
 
-    const tempRoot = mkdtempSync(join(tmpdir(), "repopulse-mig-test-"));
+    const tempRoot = mkdtempSync(path.join(tmpdir(), "repopulse-mig-test-"));
     try {
-      const migBase = join(tempRoot, "packages/db/prisma/migrations");
-      mkdirSync(join(migBase, "20261127180000_valid_init"), { recursive: true });
-      mkdirSync(join(migBase, "invalid_folder"), { recursive: true });
-      writeFileSync(join(migBase, "migration_lock.toml"), 'provider = "postgresql"\n', "utf8");
+      const migBase = path.join(tempRoot, "packages/db/prisma/migrations");
+      mkdirSync(path.join(migBase, "20261127180000_valid_init"), { recursive: true });
+      mkdirSync(path.join(migBase, "invalid_folder"), { recursive: true });
+      writeFileSync(path.join(migBase, "migration_lock.toml"), 'provider = "postgresql"\n', "utf-8");
 
       const dirViolations = evaluateRepoMigrationsDir(tempRoot);
       expect(dirViolations).toHaveLength(1);
@@ -221,8 +232,8 @@ describe("guardrail file rules", () => {
     const entries = parseGitNameStatus(rawStatus);
     const violations = evaluateStagedMigrationEntries(entries);
     expect(violations).toHaveLength(3);
-    expect(violations.every((v) => v.ruleId === "migrations/no-shipped-migration-edits")).toBe(true);
-    expect(violations.map((v) => v.filePath)).toEqual([
+    expect(violations.every((v) => v.ruleId === "migrations/no-shipped-migration-edits")).toBeTruthy();
+    expect(violations.map((v) => v.filePath)).toStrictEqual([
       "packages/db/prisma/migrations/20261128000000_init/migration.sql",
       "packages/db/prisma/migrations/20261128120000_extra/migration.sql",
       "packages/db/prisma/migrations/20261128090000_tag_tracking/migration.sql",
@@ -231,7 +242,7 @@ describe("guardrail file rules", () => {
     const cleanEntries = parseGitNameStatus(
       "A\tpackages/db/prisma/migrations/20261129000000_new_migration/migration.sql\nM\tapps/web/src/app/page.tsx\n",
     );
-    expect(evaluateStagedMigrationEntries(cleanEntries)).toEqual([]);
+    expect(evaluateStagedMigrationEntries(cleanEntries)).toStrictEqual([]);
   });
 
   it("enforces arch/workspace-dep-isolation boundaries", () => {
@@ -242,63 +253,65 @@ describe("guardrail file rules", () => {
           dependencies: { "@repopulse/db": "workspace:*", "@octokit/rest": "21.0.0" },
         }),
       ).map((v) => v.ruleId),
-    ).toEqual(["arch/workspace-dep-isolation", "arch/workspace-dep-isolation"]);
+    ).toStrictEqual(["arch/workspace-dep-isolation", "arch/workspace-dep-isolation"]);
 
     expect(
       evalRel(
         "packages/notifications/package.json",
         JSON.stringify({ dependencies: { "@repopulse/db": "workspace:*" } }),
       ).map((v) => v.ruleId),
-    ).toEqual(["arch/workspace-dep-isolation"]);
+    ).toStrictEqual(["arch/workspace-dep-isolation"]);
 
     expect(
       evalRel(
         "apps/worker/package.json",
         JSON.stringify({ dependencies: { "@repopulse/deps-worker": "workspace:*" } }),
       ).map((v) => v.ruleId),
-    ).toEqual(["arch/workspace-dep-isolation"]);
+    ).toStrictEqual(["arch/workspace-dep-isolation"]);
 
     expect(
       evalRel(
         "apps/deps-worker/package.json",
         JSON.stringify({ devDependencies: { "@repopulse/worker": "workspace:*" } }),
       ).map((v) => v.ruleId),
-    ).toEqual(["arch/workspace-dep-isolation"]);
+    ).toStrictEqual(["arch/workspace-dep-isolation"]);
 
     expect(
       evalRel("packages/deps/package.json", JSON.stringify({ dependencies: { semver: "catalog:", zod: "catalog:" } })),
-    ).toEqual([]);
+    ).toStrictEqual([]);
+  });
 
+  it("forbids packages/* from depending on apps/* and enforces deps-sandbox isolation", () => {
     expect(
       evalRel(
         "packages/github/package.json",
         JSON.stringify({ dependencies: { "@repopulse/web": "workspace:*" } }),
       ).map((v) => v.ruleId),
-    ).toEqual(["arch/workspace-dep-isolation"]);
+    ).toStrictEqual(["arch/workspace-dep-isolation"]);
 
     expect(
       evalRel(
         "apps/deps-sandbox/package.json",
         JSON.stringify({ dependencies: { "@repopulse/db": "workspace:*", "@repopulse/github": "workspace:*" } }),
       ).map((v) => v.ruleId),
-    ).toEqual(["arch/workspace-dep-isolation", "arch/workspace-dep-isolation"]);
+    ).toStrictEqual(["arch/workspace-dep-isolation", "arch/workspace-dep-isolation"]);
   });
 
   it("checks migration immutability against --base <ref> in git history", () => {
-    const tempRoot = mkdtempSync(join(tmpdir(), "repopulse-base-test-"));
+    const tempRoot = mkdtempSync(path.join(tmpdir(), "repopulse-base-test-"));
     try {
-      const git = (args: string[]) => execFileSync("git", args, { cwd: tempRoot, encoding: "utf8" });
+      const git = (args: string[]) => execFileSync("git", args, { cwd: tempRoot, encoding: "utf-8" });
       git(["init", "-q"]);
       git(["config", "user.email", "test@repopulse.local"]);
       git(["config", "user.name", "Test"]);
-      const migDir = join(tempRoot, "packages/db/prisma/migrations/20261128000000_init");
+      const migDir = path.join(tempRoot, "packages/db/prisma/migrations/20261128000000_init");
       mkdirSync(migDir, { recursive: true });
-      writeFileSync(join(migDir, "migration.sql"), "CREATE TABLE a (id int);\n", "utf8");
+      writeFileSync(path.join(migDir, "migration.sql"), "CREATE TABLE a (id int);\n", "utf-8");
       git(["add", "."]);
       git(["commit", "-q", "-m", "init"]);
       const baseSha = git(["rev-parse", "HEAD"]).trim();
 
-      writeFileSync(join(migDir, "migration.sql"), "CREATE TABLE a (id bigint);\n", "utf8");
+      writeFileSync(path.join(migDir, "migration.sql"), "CREATE TABLE a (id bigint);\n", "utf-8");
       git(["add", "."]);
       git(["commit", "-q", "-m", "edit shipped migration"]);
 
@@ -312,20 +325,22 @@ describe("guardrail file rules", () => {
   it("parses guardrail-ignore directives with em-dash or double-hyphen and >=5 non-ws chars", () => {
     expect(parseIgnoreDirective("// guardrail-ignore: security/no-raw-sql-unsafe — ok")).toBeNull();
     expect(parseIgnoreDirective("// guardrail-ignore: security/no-raw-sql-unsafe —     ")).toBeNull();
-    expect(parseIgnoreDirective("// guardrail-ignore: security/no-raw-sql-unsafe — static DDL")).toEqual({
+    expect(parseIgnoreDirective("// guardrail-ignore: security/no-raw-sql-unsafe — static DDL")).toStrictEqual({
       ruleId: "security/no-raw-sql-unsafe",
       reason: "static DDL",
     });
-    expect(parseIgnoreDirective("// guardrail-ignore: security/no-hardcoded-secrets -- fixture regex")).toEqual({
+    expect(parseIgnoreDirective("// guardrail-ignore: security/no-hardcoded-secrets -- fixture regex")).toStrictEqual({
       ruleId: "security/no-hardcoded-secrets",
       reason: "fixture regex",
     });
+  });
 
+  it("applies guardrail-ignore directives via isLineIgnored", () => {
     const lines = [
       "// guardrail-ignore: security/no-raw-sql-unsafe — intentional static query",
       'await prisma.$queryRawUnsafe("SELECT 1");',
     ];
-    expect(isLineIgnored(lines, 1, "security/no-raw-sql-unsafe")).toBe(true);
-    expect(isLineIgnored(lines, 1, "security/no-hardcoded-secrets")).toBe(false);
+    expect(isLineIgnored(lines, 1, "security/no-raw-sql-unsafe")).toBeTruthy();
+    expect(isLineIgnored(lines, 1, "security/no-hardcoded-secrets")).toBeFalsy();
   });
 });

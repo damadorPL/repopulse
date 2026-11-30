@@ -1,28 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { dispatchDependencyNotification } from "./dependency-dispatcher.js";
-import { NotificationDeliveryError, WebhookUrlError } from "./errors.js";
+import { NotificationDeliveryError } from "./errors.js";
 import type { DependencyNotificationInput } from "./formatters/dependencies.js";
 import type { MailSender } from "./formatters/email.js";
 import type { WebhookSender } from "./http.js";
 import type { NotificationChannel } from "./types.js";
+import { WebhookUrlError } from "./webhook-url-error.js";
 
-function input(
+const getCall = <T extends unknown[]>(mock: { mock: { calls: T[] } }, index = 0): T => {
+  const call = mock.mock.calls[index];
+  if (call === undefined) {
+    throw new Error(`Expected mock call at index ${index}`);
+  }
+  return call;
+};
+
+const input = (
   channel: NotificationChannel,
   destinationUrl: string | null,
   extra: Partial<DependencyNotificationInput> = {},
-): DependencyNotificationInput {
-  return {
-    project: { fullName: "acme/widget", url: "https://pulse.example.com/dependencies/acme/widget" },
-    kind: "digest",
-    updates: [
-      { name: "react", from: "18.3.1", to: "19.3.0", level: "MAJOR", manifest: "package.json", ecosystem: "NPM" },
-    ],
-    rule: { id: "rule1", channel, destinationUrl },
-    user: { email: "dev@example.com" },
-    ...extra,
-  };
-}
+): DependencyNotificationInput => ({
+  project: { fullName: "acme/widget", url: "https://pulse.example.com/dependencies/acme/widget" },
+  kind: "digest",
+  updates: [
+    { name: "react", from: "18.3.1", to: "19.3.0", level: "MAJOR", manifest: "package.json", ecosystem: "NPM" },
+  ],
+  rule: { id: "rule1", channel, destinationUrl },
+  user: { email: "dev@example.com" },
+  ...extra,
+});
 
 const SMTP = {
   host: "smtp.example.com",
@@ -33,7 +40,7 @@ const SMTP = {
   from: "RepoPulse <r@example.com>",
 };
 
-describe("dispatchDependencyNotification", () => {
+describe(dispatchDependencyNotification, () => {
   it.each([
     ["DISCORD_WEBHOOK", "https://discord.com/api/webhooks/1/token", "application/json"],
     ["SLACK_WEBHOOK", "https://hooks.slack.com/services/T/B/X", "application/json"],
@@ -45,10 +52,12 @@ describe("dispatchDependencyNotification", () => {
     const result = await dispatchDependencyNotification(input(channel, url), { env: {}, sendWebhook, timeoutMs: 1234 });
     expect(result).toMatchObject({ channel, status: 204 });
     expect(result.destination).not.toContain("token=abc");
-    const [request, options] = sendWebhook.mock.calls[0]!;
-    expect(request.headers["Content-Type"]).toBe(contentType);
-    expect(request.destination).toBe(result.destination);
-    expect(request.body).toContain("react");
+    const [request, options] = getCall(sendWebhook);
+    expect(request).toMatchObject({
+      headers: { "Content-Type": contentType },
+      destination: result.destination,
+      body: expect.stringContaining("react"),
+    });
     expect(options).toMatchObject({ policy: { mode: "none" }, timeoutMs: 1234 });
   });
 
@@ -72,8 +81,8 @@ describe("dispatchDependencyNotification", () => {
       sendWebhook,
     });
     const events = sendWebhook.mock.calls.map(([request]) => request.headers["X-RepoPulse-Event"]);
-    expect(events).toEqual(["dependencies.outdated", "dependencies.pull_request", "test"]);
-    const body = JSON.parse(sendWebhook.mock.calls[1]![0].body) as { event: string; pullRequest: { number: number } };
+    expect(events).toStrictEqual(["dependencies.outdated", "dependencies.pull_request", "test"]);
+    const body = JSON.parse(getCall(sendWebhook, 1)[0].body) as { event: string; pullRequest: { number: number } };
     expect(body.event).toBe("dependencies.pull_request");
     expect(body.pullRequest.number).toBe(3);
   });
@@ -84,7 +93,7 @@ describe("dispatchDependencyNotification", () => {
       env: { ALLOW_INTERNAL_WEBHOOK_HOSTS: "true" },
       sendWebhook,
     });
-    expect(sendWebhook.mock.calls[0]![1].policy).toEqual({ mode: "all" });
+    expect(getCall(sendWebhook)[1].policy).toStrictEqual({ mode: "all" });
   });
 
   it("sends email to the rule's address, or the user's email", async () => {
@@ -92,7 +101,7 @@ describe("dispatchDependencyNotification", () => {
     await dispatchDependencyNotification(input("EMAIL_INSTANT", null), { env: {}, smtp: SMTP, sendMail });
     await dispatchDependencyNotification(input("EMAIL_INSTANT", "team@example.com"), { env: {}, smtp: SMTP, sendMail });
     const sent = sendMail.mock.calls.map(([message]) => message);
-    expect(sent.map((m) => m.to)).toEqual(["dev@example.com", "team@example.com"]);
+    expect(sent.map((m) => m.to)).toStrictEqual(["dev@example.com", "team@example.com"]);
     expect(sent[0]).toMatchObject({ from: SMTP.from, subject: "acme/widget: 1 outdated dependency (major)" });
     expect(sent[0]?.html).toContain("<table");
   });
@@ -113,9 +122,11 @@ describe("dispatchDependencyNotification", () => {
       permanent: true,
     });
     for (const channel of ["IN_APP", "EMAIL_DIGEST"] as const) {
-      const error = await dispatchDependencyNotification(input(channel, null), { env: {} }).catch((e: unknown) => e);
+      const error = await dispatchDependencyNotification(input(channel, null), { env: {} }).catch(
+        (error_: unknown) => error_,
+      );
       expect(error).toBeInstanceOf(NotificationDeliveryError);
-      expect((error as NotificationDeliveryError).permanent).toBe(true);
+      expect((error as NotificationDeliveryError).permanent).toBeTruthy();
     }
   });
 
@@ -135,7 +146,7 @@ describe("dispatchDependencyNotification", () => {
   it("blocks a private destination before sending anything (real transport)", async () => {
     const error = await dispatchDependencyNotification(input("CUSTOM_WEBHOOK", "http://127.0.0.1:9/hook"), {
       env: {},
-    }).catch((e: unknown) => e);
+    }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(WebhookUrlError);
   });
 

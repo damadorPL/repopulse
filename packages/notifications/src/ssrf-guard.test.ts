@@ -2,25 +2,21 @@ import type { LookupAddress } from "node:dns";
 
 import { describe, expect, it } from "vitest";
 
-import { WebhookUrlError } from "./errors.js";
-import {
-  classifyAddress,
-  createGuardedLookup,
-  parseInternalHostsPolicy,
-  validateWebhookUrl,
-  type InternalHostsPolicy,
-  type ResolveAll,
-} from "./ssrf-guard.js";
+import { classifyAddress, createGuardedLookup, parseInternalHostsPolicy, validateWebhookUrl } from "./ssrf-guard.js";
+import type { InternalHostsPolicy, ResolveAll } from "./ssrf-guard.js";
+import { WebhookUrlError } from "./webhook-url-error.js";
 
 const NONE: InternalHostsPolicy = { mode: "none" };
 
-function resolver(map: Record<string, string[]>): ResolveAll {
-  return async (hostname) => {
+const resolver =
+  (map: Record<string, string[]>): ResolveAll =>
+  async (hostname) => {
     const addresses = map[hostname];
-    if (!addresses) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: "ENOTFOUND" });
+    if (!addresses) {
+      throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: "ENOTFOUND" });
+    }
     return addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
   };
-}
 
 const dns = resolver({
   "discord.com": ["162.159.128.233", "2606:4700::6810:84e5"],
@@ -32,20 +28,20 @@ const dns = resolver({
   "metadata.example": ["169.254.169.254"],
 });
 
-describe("validateWebhookUrl", () => {
+describe(validateWebhookUrl, () => {
   it("blocks http://127.0.0.1:8080", async () => {
     await expect(validateWebhookUrl("http://127.0.0.1:8080", { policy: NONE, resolveAll: dns })).rejects.toThrow(
       WebhookUrlError,
     );
     await expect(validateWebhookUrl("http://127.0.0.1:8080", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /private or loopback/,
+      /private or loopback/u,
     );
   });
 
   it("blocks the cloud metadata endpoint http://169.254.169.254/latest/meta-data/", async () => {
     await expect(
       validateWebhookUrl("http://169.254.169.254/latest/meta-data/", { policy: NONE, resolveAll: dns }),
-    ).rejects.toThrow(/link-local, metadata or reserved/);
+    ).rejects.toThrow(/link-local, metadata or reserved/u);
   });
 
   it("allows valid public webhook URLs", async () => {
@@ -93,27 +89,27 @@ describe("validateWebhookUrl", () => {
 
   it("blocks host names that resolve to a private address, including when only one record is private", async () => {
     await expect(validateWebhookUrl("http://localhost:6379", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /localhost \(127\.0\.0\.1\)/,
+      /localhost \(127\.0\.0\.1\)/u,
     );
     await expect(validateWebhookUrl("https://rebind.example/x", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /10\.0\.0\.5/,
+      /10\.0\.0\.5/u,
     );
   });
 
   it("rejects non-http schemes, garbage and unresolvable hosts", async () => {
     await expect(validateWebhookUrl("ftp://ntfy.sh/topic", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /Only http/,
+      /Only http/u,
     );
     await expect(validateWebhookUrl("file:///etc/passwd", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /Only http/,
+      /Only http/u,
     );
-    await expect(validateWebhookUrl("not a url", { policy: NONE, resolveAll: dns })).rejects.toThrow(/valid URL/);
+    await expect(validateWebhookUrl("not a url", { policy: NONE, resolveAll: dns })).rejects.toThrow(/valid URL/u);
     await expect(validateWebhookUrl("https://nope.invalid/", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /Could not resolve/,
+      /Could not resolve/u,
     );
   });
 
-  it("ALLOW_INTERNAL_WEBHOOK_HOSTS=true opens private ranges (including IPv6 literals) but never link-local or unspecified", async () => {
+  it("ALLOW_INTERNAL_WEBHOOK_HOSTS=true opens private ranges (including IPv6 literals)", async () => {
     const all = parseInternalHostsPolicy("true");
     await expect(validateWebhookUrl("http://127.0.0.1:8080", { policy: all, resolveAll: dns })).resolves.toBeInstanceOf(
       URL,
@@ -127,6 +123,10 @@ describe("validateWebhookUrl", () => {
     await expect(
       validateWebhookUrl("http://gotify.lan/message", { policy: all, resolveAll: dns }),
     ).resolves.toBeInstanceOf(URL);
+  });
+
+  it("ALLOW_INTERNAL_WEBHOOK_HOSTS=true never opens link-local or unspecified ranges", async () => {
+    const all = parseInternalHostsPolicy("true");
     await expect(validateWebhookUrl("http://metadata.example/", { policy: all, resolveAll: dns })).rejects.toThrow(
       WebhookUrlError,
     );
@@ -156,12 +156,12 @@ describe("validateWebhookUrl", () => {
       WebhookUrlError,
     );
     await expect(validateWebhookUrl("http://empty.lan/hook", { policy: list, resolveAll: dnsWithDot })).rejects.toThrow(
-      /Could not resolve/,
+      /Could not resolve/u,
     );
   });
 });
 
-describe("parseInternalHostsPolicy", () => {
+describe(parseInternalHostsPolicy, () => {
   it.each([
     [undefined, "none"],
     ["", "none"],
@@ -180,7 +180,7 @@ describe("parseInternalHostsPolicy", () => {
   });
 });
 
-describe("classifyAddress", () => {
+describe(classifyAddress, () => {
   it.each([
     ["8.8.8.8", "public"],
     ["::ffff:0808:0808", "public"],
@@ -227,38 +227,32 @@ describe("classifyAddress", () => {
   });
 });
 
-describe("createGuardedLookup", () => {
-  function run(
+describe(createGuardedLookup, () => {
+  const run = async (
     lookup: ReturnType<typeof createGuardedLookup>,
     hostname: string,
     options: { all?: boolean; family?: number | "IPv4" | "IPv6" },
-  ) {
-    return new Promise<{ error: NodeJS.ErrnoException | null; result: unknown }>((resolve) => {
-      lookup(hostname, options, (error, address, family) =>
-        resolve({ error, result: options.all ? address : { address, family } }),
-      );
+  ) => {
+    const { promise, resolve } = Promise.withResolvers<{ error: NodeJS.ErrnoException | null; result: unknown }>();
+    // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Testing Node net LookupFunction callback contract.
+    lookup(hostname, options, (error, address, family) => {
+      resolve({ error, result: options.all === true ? address : { address, family } });
     });
-  }
+    return await promise;
+  };
 
   it("returns public addresses in both call shapes and filters by family", async () => {
     const lookup = createGuardedLookup(NONE, dns);
-    expect((await run(lookup, "discord.com", { all: false })).result).toEqual({
-      address: "162.159.128.233",
-      family: 4,
-    });
-    expect((await run(lookup, "discord.com", { all: true })).result as LookupAddress[]).toHaveLength(2);
-    expect((await run(lookup, "discord.com", { family: 6 })).result).toEqual({
-      address: "2606:4700::6810:84e5",
-      family: 6,
-    });
-    expect((await run(lookup, "discord.com", { family: "IPv6" })).result).toEqual({
-      address: "2606:4700::6810:84e5",
-      family: 6,
-    });
-    expect((await run(lookup, "discord.com", { family: "IPv4" })).result).toEqual({
-      address: "162.159.128.233",
-      family: 4,
-    });
+    const single = await run(lookup, "discord.com", { all: false });
+    expect(single.result).toStrictEqual({ address: "162.159.128.233", family: 4 });
+    const all = await run(lookup, "discord.com", { all: true });
+    expect(all.result as LookupAddress[]).toHaveLength(2);
+    const v6Num = await run(lookup, "discord.com", { family: 6 });
+    expect(v6Num.result).toStrictEqual({ address: "2606:4700::6810:84e5", family: 6 });
+    const v6Name = await run(lookup, "discord.com", { family: "IPv6" });
+    expect(v6Name.result).toStrictEqual({ address: "2606:4700::6810:84e5", family: 6 });
+    const v4Name = await run(lookup, "discord.com", { family: "IPv4" });
+    expect(v4Name.result).toStrictEqual({ address: "162.159.128.233", family: 4 });
   });
 
   it("returns ENOTFOUND when family filter leaves 0 addresses and forwards DNS errors", async () => {

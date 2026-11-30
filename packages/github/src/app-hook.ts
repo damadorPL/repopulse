@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { createAppOctokit, rethrowAppError, type GitHubAppAuth, type GitHubAppRequestOptions } from "./app.js";
+import { createAppOctokit, rethrowAppError } from "./app.js";
+import type { GitHubAppAuth, GitHubAppRequestOptions } from "./app.js";
 
 /**
  * GitHub App webhook helpers.
@@ -32,7 +33,7 @@ interface WebhookConfigData {
   insecure_ssl?: string | number;
 }
 
-function mapConfig(data: WebhookConfigData): AppWebhookConfig {
+const mapConfig = (data: WebhookConfigData): AppWebhookConfig => {
   const contentType = data.content_type === "json" || data.content_type === "form" ? data.content_type : null;
   return {
     url: data.url !== undefined && data.url.length > 0 ? data.url : null,
@@ -40,27 +41,29 @@ function mapConfig(data: WebhookConfigData): AppWebhookConfig {
     hasSecret: Boolean(data.secret),
     insecureSsl: String(data.insecure_ssl ?? "0") === "1",
   };
-}
+};
 
-function assertHttpsUrl(url: string): void {
+const assertHttpsUrl = (url: string): void => {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
     throw new Error("The webhook URL is not a valid URL.");
   }
-  if (parsed.protocol !== "https:") throw new Error("The webhook URL must use https.");
-}
+  if (parsed.protocol !== "https:") {
+    throw new Error("The webhook URL must use https.");
+  }
+};
 
 /**
- * `GET /app/hook/config` (App JWT).
+ * `GET /app/hook/config` (App JWT). Exported for unit tests.
  *
- * @internal Exported for unit tests.
+ * @internal
  */
-export async function getAppWebhookConfig(
+export const getAppWebhookConfig = async (
   auth: GitHubAppAuth,
   options: GitHubAppRequestOptions = {},
-): Promise<AppWebhookConfig> {
+): Promise<AppWebhookConfig> => {
   const octokit = createAppOctokit(auth, options);
   try {
     const response = await octokit.request("GET /app/hook/config");
@@ -68,20 +71,21 @@ export async function getAppWebhookConfig(
   } catch (error) {
     rethrowAppError(error);
   }
-}
+};
 
 /**
  * `PATCH /app/hook/config` (App JWT): delivery URL (https only), `json` content type, TLS
  * verification on, and the secret when given.
  */
-export async function updateAppWebhookConfig(
+export const updateAppWebhookConfig = async (
   auth: GitHubAppAuth,
   input: UpdateAppWebhookConfigInput,
   options: GitHubAppRequestOptions = {},
-): Promise<AppWebhookConfig> {
+): Promise<AppWebhookConfig> => {
   assertHttpsUrl(input.url);
-  if (input.secret !== undefined && input.secret.length < 16)
+  if (input.secret !== undefined && input.secret.length < 16) {
     throw new Error("The webhook secret must be at least 16 characters.");
+  }
   const octokit = createAppOctokit(auth, options);
   try {
     // The body goes in `data`: a top-level `url` parameter would replace the route's own URL in Octokit.
@@ -90,40 +94,45 @@ export async function updateAppWebhookConfig(
         url: input.url,
         content_type: input.contentType,
         insecure_ssl: "0",
-        ...(input.secret !== undefined ? { secret: input.secret } : {}),
+        ...(input.secret === undefined ? {} : { secret: input.secret }),
       },
     });
     return mapConfig(response.data);
   } catch (error) {
     rethrowAppError(error);
   }
-}
+};
 
-const SIGNATURE_PATTERN = /^sha256=([0-9a-f]{64})$/i;
+const SIGNATURE_PATTERN = /^sha256=(?<digest>[0-9a-f]{64})$/iu;
 
 /**
  * Verifies `X-Hub-Signature-256` (`sha256=<hex HMAC-SHA256 of the raw body>`) in constant time.
  * `false` for a missing / malformed header or an empty secret.
  */
-export function verifyWebhookSignature(
+export const verifyWebhookSignature = (
   rawBody: Buffer | string,
   signatureHeader: string | null,
   secret: string,
-): boolean {
-  if (!secret || !signatureHeader) return false;
-  const match = SIGNATURE_PATTERN.exec(signatureHeader.trim());
-  if (!match?.[1]) return false;
-  const received = Buffer.from(match[1], "hex");
+): boolean => {
+  if (secret === "" || signatureHeader === null || signatureHeader === "") {
+    return false;
+  }
+  const digest = SIGNATURE_PATTERN.exec(signatureHeader.trim())?.groups?.digest;
+  if (digest === undefined) {
+    return false;
+  }
+  const received = Buffer.from(digest, "hex");
   const expected = createHmac("sha256", secret).update(rawBody).digest();
-  if (received.length !== expected.length) return false;
+  if (received.length !== expected.length) {
+    return false;
+  }
   return timingSafeEqual(received, expected);
-}
+};
 
 /**
- * `sha256=<hex>` for a body: what GitHub sends (tests and local tooling).
+ * `sha256=<hex>` for a body: what GitHub sends (tests and local tooling). Exported for unit tests.
  *
- * @internal Exported for unit tests.
+ * @internal
  */
-export function signWebhookPayload(rawBody: Buffer | string, secret: string): string {
-  return `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;
-}
+export const signWebhookPayload = (rawBody: Buffer | string, secret: string): string =>
+  `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;

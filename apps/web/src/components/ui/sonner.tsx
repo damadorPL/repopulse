@@ -1,7 +1,8 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { Toaster as Sonner } from "sonner";
+import type { ToasterProps } from "sonner";
 
 import { useTheme } from "@/components/theme/theme-provider";
 
@@ -15,9 +16,9 @@ const TOASTER_STYLE: ToasterStyle = {
 
 const DEFAULT_TOAST_DURATION_MS = 15_000;
 
-function Toaster({ duration = DEFAULT_TOAST_DURATION_MS, ...props }: ToasterProps) {
+const Toaster = ({ duration = DEFAULT_TOAST_DURATION_MS, ...props }: ToasterProps) => {
   const { theme } = useTheme();
   return <Sonner theme={theme} className="group" style={TOASTER_STYLE} duration={duration} {...props} />;
-}
+};
 
 export { Toaster };

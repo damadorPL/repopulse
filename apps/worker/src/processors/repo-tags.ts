@@ -1,25 +1,12 @@
 import type { NotificationLevel, Prisma, PrismaClient, TrackMode } from "@repopulse/db";
-import {
-  buildTagChangelog,
-  compareCommits,
-  fetchRecentTags,
-  isGitHubHttpError,
-  mapTag,
-  type CompareResult,
-  type GitTag,
-  type MappedTag,
-} from "@repopulse/github";
+import { buildTagChangelog, compareCommits, fetchRecentTags, isGitHubHttpError, mapTag } from "@repopulse/github";
+import type { CompareResult, GitTag, MappedTag } from "@repopulse/github";
 
 import { createLogger } from "../logger.js";
 import { createUserReleaseStatesInBatches } from "./batch-db.js";
 import { mapWithConcurrency } from "./concurrency.js";
-import {
-  EMPTY_FAN_OUT_PLAN,
-  planFanOut,
-  selectFreshReleases,
-  type FanOutPlan,
-  type FanOutSubscriber,
-} from "./fan-out.js";
+import { EMPTY_FAN_OUT_PLAN, planFanOut, selectFreshReleases } from "./fan-out.js";
+import type { FanOutPlan, FanOutSubscriber } from "./fan-out.js";
 import type { TokenCandidate } from "./github-tokens.js";
 
 const log = createLogger("repo-tags");
@@ -47,7 +34,7 @@ export type SubscriberWithMode = FanOutSubscriber & {
 type Tx = Prisma.TransactionClient | PrismaClient;
 
 /** Every subscriber of a repository with what the fan-out needs, plus their tracking mode. */
-export async function loadSubscribers(tx: Tx, repositoryId: string): Promise<SubscriberWithMode[]> {
+export const loadSubscribers = async (tx: Tx, repositoryId: string): Promise<SubscriberWithMode[]> => {
   const subscriptions = await tx.userSubscription.findMany({
     where: { repositoryId },
     select: {
@@ -87,16 +74,12 @@ export async function loadSubscribers(tx: Tx, repositoryId: string): Promise<Sub
       rules: row.user.notificationRules,
     };
   });
-}
+};
 
-export function tracksTags(subscriber: SubscriberWithMode): boolean {
-  return subscriber.trackMode === "TAGS_AND_COMMITS";
-}
+export const tracksTags = (subscriber: SubscriberWithMode): boolean => subscriber.trackMode === "TAGS_AND_COMMITS";
 
 /** GitHub Releases are shown in "Releases only" and "Releases + tags", not to a paths-only (`NONE`) subscription. */
-export function tracksReleases(subscriber: SubscriberWithMode): boolean {
-  return subscriber.trackMode !== "NONE";
-}
+export const tracksReleases = (subscriber: SubscriberWithMode): boolean => subscriber.trackMode !== "NONE";
 
 export interface TagPollTarget {
   id: string;
@@ -121,18 +104,18 @@ export interface TagStepDeps {
   now?: (() => Date) | undefined;
 }
 
-function requestSignal(jobSignal: AbortSignal | undefined): AbortSignal {
+const requestSignal = (jobSignal: AbortSignal | undefined): AbortSignal => {
   const timeout = AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS);
   return jobSignal ? AbortSignal.any([jobSignal, timeout]) : timeout;
-}
+};
 
 /** GraphQL needs a token: tries each subscriber token, moving on only on 401. */
-async function fetchTagsWithFallback(
+const fetchTagsWithFallback = async (
   deps: TagStepDeps,
   repo: TagPollTarget,
   candidates: TokenCandidate[],
   jobSignal: AbortSignal | undefined,
-): Promise<{ tags: GitTag[]; token: string } | null> {
+): Promise<{ tags: GitTag[]; token: string } | null> => {
   const tokens = candidates.filter((c): c is TokenCandidate & { token: string } => Boolean(c.token));
   const fetchTags = deps.fetchTags ?? fetchRecentTags;
   for (const [index, candidate] of tokens.entries()) {
@@ -145,12 +128,14 @@ async function fetchTagsWithFallback(
       });
       return { tags, token: candidate.token };
     } catch (error) {
-      if (isGitHubHttpError(error) && error.status === 401 && index < tokens.length - 1) continue;
+      if (isGitHubHttpError(error) && error.status === 401 && index < tokens.length - 1) {
+        continue;
+      }
       throw error;
     }
   }
   return null;
-}
+};
 
 /**
  * The tag step of a poll ("Releases + tags"). Reads the newest tags, stores those with
@@ -161,14 +146,14 @@ async function fetchTagsWithFallback(
  * Best effort: any failure is logged and the step is skipped (the next poll retries), so tags can
  * never break release polling or pause the queue. Returns `null` when skipped.
  */
-export async function pollRepoTags(
+export const pollRepoTags = async (
   deps: TagStepDeps,
   repo: TagPollTarget,
   candidates: TokenCandidate[],
   newestKnownAt: Date | null,
   jobSignal?: AbortSignal,
   preloadedSubscribers?: () => Promise<SubscriberWithMode[]>,
-): Promise<TagStepResult | null> {
+): Promise<TagStepResult | null> => {
   const { prisma } = deps;
   const now = () => deps.now?.() ?? new Date();
   try {
@@ -196,9 +181,11 @@ export async function pollRepoTags(
     // Bodies before the transaction: no DB connection held during network I/O. `tags` is newest
     // first, so the previous tag of tags[i] is tags[i + 1].
     const compare = deps.compare ?? compareCommits;
-    const missingPairs: Array<{ tag: GitTag; previous: GitTag | undefined }> = [];
+    const missingPairs: { tag: GitTag; previous: GitTag | undefined }[] = [];
     for (const [index, tag] of tags.entries()) {
-      if (!known.has(tag.name)) missingPairs.push({ tag, previous: tags[index + 1] });
+      if (!known.has(tag.name)) {
+        missingPairs.push({ tag, previous: tags[index + 1] });
+      }
     }
     const rows: MappedTag[] = await mapWithConcurrency(
       missingPairs,
@@ -235,8 +222,12 @@ export async function pollRepoTags(
       const resolvedSubscribers = mayHaveFresh && preloadedSubscribers ? await preloadedSubscribers() : undefined;
 
       result = await prisma.$transaction(async (tx) => {
+        const createData = [];
+        for (const row of rows) {
+          createData.push({ ...row, repositoryId: repo.id });
+        }
         const created = await tx.release.createManyAndReturn({
-          data: rows.map((row) => Object.assign({}, row, { repositoryId: repo.id })),
+          data: createData,
           // (repositoryId, source, tagName) is unique; a concurrent poll may insert the same tags.
           skipDuplicates: true,
           select: STORED_RELEASE_SELECT,
@@ -268,4 +259,4 @@ export async function pollRepoTags(
     log.error(`${repo.fullName}: tag step skipped`, error);
     return null;
   }
-}
+};

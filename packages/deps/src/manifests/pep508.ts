@@ -17,21 +17,29 @@ export interface Pep508Requirement {
 }
 
 /** `null` when the string does not start with a valid name. */
-export function parsePep508(input: string): Pep508Requirement | null {
+export const parsePep508 = (input: string): Pep508Requirement | null => {
   let i = 0;
-  while (input[i] === " " || input[i] === "\t") i++;
-  const nameMatch = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?/.exec(input.slice(i));
-  if (!nameMatch) return null;
-  const name = nameMatch[0];
+  while (input[i] === " " || input[i] === "\t") {
+    i += 1;
+  }
+  const nameMatch = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?/u.exec(input.slice(i));
+  if (!nameMatch) {
+    return null;
+  }
+  const [name] = nameMatch;
   i += name.length;
   const skip = (): void => {
-    while (input[i] === " " || input[i] === "\t") i++;
+    while (input[i] === " " || input[i] === "\t") {
+      i += 1;
+    }
   };
   skip();
   let extras: string[] = [];
   if (input[i] === "[") {
     const close = input.indexOf("]", i);
-    if (close === -1) return null;
+    if (close === -1) {
+      return null;
+    }
     extras = input
       .slice(i + 1, close)
       .split(",")
@@ -58,10 +66,14 @@ export function parsePep508(input: string): Pep508Requirement | null {
   let specStart = i;
   let specEnd = i + rest.trimEnd().length;
   if (input[specStart] === "(" && input[specEnd - 1] === ")") {
-    specStart++;
-    specEnd--;
-    while (input[specStart] === " ") specStart++;
-    while (specEnd > specStart && input[specEnd - 1] === " ") specEnd--;
+    specStart += 1;
+    specEnd -= 1;
+    while (input[specStart] === " ") {
+      specStart += 1;
+    }
+    while (specEnd > specStart && input[specEnd - 1] === " ") {
+      specEnd -= 1;
+    }
   }
   const specifier = input.slice(specStart, specEnd);
   return {
@@ -74,4 +86,4 @@ export function parsePep508(input: string): Pep508Requirement | null {
     url: null,
     valid: isValidPep440Constraint(specifier, "pep440"),
   };
-}
+};

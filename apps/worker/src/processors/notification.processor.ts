@@ -1,18 +1,16 @@
-import { UnrecoverableError, type Job } from "bullmq";
+import { UnrecoverableError } from "bullmq";
+import type { Job } from "bullmq";
 
-import {
-  loadSmtpSettings,
-  SmtpPasswordUnreadableError,
-  type DecryptedSmtpSettings,
-  type PrismaClient,
-} from "@repopulse/db";
+import { loadSmtpSettings, SmtpPasswordUnreadableError } from "@repopulse/db";
+import type { DecryptedSmtpSettings, PrismaClient } from "@repopulse/db";
 import {
   dispatchNotification,
   isDeliverableChannel,
   NotificationDeliveryError,
   toSmtpConfig,
 } from "@repopulse/notifications";
-import { QUEUE_NAMES, type NotificationJobData } from "@repopulse/queue";
+import { QUEUE_NAMES } from "@repopulse/queue";
+import type { NotificationJobData } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
 import { isSnoozed, passesNotificationLevel } from "./fan-out.js";
@@ -60,10 +58,71 @@ export interface NotificationDeps {
  * Email rules read the SMTP settings (Admin → Email) via `deps.loadSmtp` (cached for 15 s in the
  * worker process), so changes saved in the UI apply without restarting the worker.
  */
-export async function processNotification(
+type LoadedRelease = NonNullable<Awaited<ReturnType<PrismaClient["release"]["findUnique"]>>>;
+
+const checkNotificationTarget = (
+  rule: {
+    userId: string;
+    enabled: boolean;
+    events: readonly string[];
+    onlyMajorReleases: boolean;
+    channel: string;
+  } | null,
+  release: { semverType: LoadedRelease["semverType"] } | null,
+  user: { id: string } | null,
+  userId: string,
+): NotificationSkipReason | null => {
+  if (!rule || rule.userId !== userId || !user) {
+    return "RULE_GONE";
+  }
+  if (!rule.enabled) {
+    return "RULE_DISABLED";
+  }
+  if (!rule.events.includes("RELEASES")) {
+    return "EVENT_DISABLED";
+  }
+  if (!release) {
+    return "RELEASE_GONE";
+  }
+  if (rule.onlyMajorReleases && release.semverType !== "MAJOR") {
+    return "NOT_MAJOR";
+  }
+  if (!isDeliverableChannel(rule.channel)) {
+    return "UNSUPPORTED_CHANNEL";
+  }
+  return null;
+};
+
+const checkSubscription = async (
+  prisma: PrismaClient,
+  userId: string,
+  repositoryId: string,
+  tagId: string | null,
+  release: Parameters<typeof passesNotificationLevel>[1],
+): Promise<NotificationSkipReason | null> => {
+  const subscription = await prisma.userSubscription.findUnique({
+    where: { userId_repositoryId: { userId, repositoryId } },
+    select: { tags: { select: { tagId: true } }, notificationLevel: true, snoozedUntil: true },
+  });
+  if (!subscription) {
+    return "UNSUBSCRIBED";
+  }
+  if (tagId !== null && tagId !== "" && !subscription.tags.some((t) => t.tagId === tagId)) {
+    return "TAG_REMOVED";
+  }
+  if (isSnoozed(subscription.snoozedUntil, new Date())) {
+    return "SNOOZED";
+  }
+  if (!passesNotificationLevel(subscription.notificationLevel, release)) {
+    return "NOTIFICATION_LEVEL";
+  }
+  return null;
+};
+
+export const processNotification = async (
   job: Job<NotificationJobData>,
   deps: NotificationDeps,
-): Promise<NotificationOutcome> {
+): Promise<NotificationOutcome> => {
   const { ruleId, releaseId, userId } = job.data;
   const ctx = { queue: QUEUE_NAMES.notification, jobId: job.id, ruleId, releaseId, userId };
   const skip = (reason: NotificationSkipReason): NotificationOutcome => {
@@ -105,21 +164,15 @@ export async function processNotification(
     deps.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, name: true } }),
   ]);
 
-  if (!rule || rule.userId !== userId || !user) return skip("RULE_GONE");
-  if (!rule.enabled) return skip("RULE_DISABLED");
-  if (!rule.events.includes("RELEASES")) return skip("EVENT_DISABLED");
-  if (!release) return skip("RELEASE_GONE");
-  if (rule.onlyMajorReleases && release.semverType !== "MAJOR") return skip("NOT_MAJOR");
-  if (!isDeliverableChannel(rule.channel)) return skip("UNSUPPORTED_CHANNEL");
+  const targetSkip = checkNotificationTarget(rule, release, user, userId);
+  if (targetSkip !== null || !rule || !release || !user || !isDeliverableChannel(rule.channel)) {
+    return skip(targetSkip ?? "RULE_GONE");
+  }
 
-  const subscription = await deps.prisma.userSubscription.findUnique({
-    where: { userId_repositoryId: { userId, repositoryId: release.repositoryId } },
-    select: { tags: { select: { tagId: true } }, notificationLevel: true, snoozedUntil: true },
-  });
-  if (!subscription) return skip("UNSUBSCRIBED");
-  if (rule.tagId && !subscription.tags.some((t) => t.tagId === rule.tagId)) return skip("TAG_REMOVED");
-  if (isSnoozed(subscription.snoozedUntil, new Date())) return skip("SNOOZED");
-  if (!passesNotificationLevel(subscription.notificationLevel, release)) return skip("NOTIFICATION_LEVEL");
+  const subscriptionSkip = await checkSubscription(deps.prisma, userId, release.repositoryId, rule.tagId, release);
+  if (subscriptionSkip !== null) {
+    return skip(subscriptionSkip);
+  }
 
   const dispatch = deps.dispatch ?? dispatchNotification;
   const label = `${release.repository.fullName} ${release.tagName} via ${rule.channel} (rule ${ruleId})`;
@@ -129,15 +182,16 @@ export async function processNotification(
       { rule, release, repository: release.repository, user },
       { smtp, ...(deps.signal ? { signal: deps.signal } : {}) },
     );
+    const hasStatus = result.status !== undefined && result.status !== 0;
     log.info(
       {
         ...ctx,
         repositoryId: release.repositoryId,
         channel: result.channel,
         destination: result.destination,
-        ...(result.status ? { status: result.status } : {}),
+        ...(hasStatus ? { status: result.status } : {}),
       },
-      `${label}: delivered to ${result.destination}${result.status ? ` (HTTP ${result.status})` : ""}`,
+      `${label}: delivered to ${result.destination}${hasStatus ? ` (HTTP ${result.status})` : ""}`,
     );
     return { status: "SENT", channel: result.channel, destination: result.destination };
   } catch (error) {
@@ -155,10 +209,10 @@ export async function processNotification(
     );
     throw error;
   }
-}
+};
 
 /** A stored password that can't be decrypted won't fix itself on retry. */
-async function loadSmtp(prisma: PrismaClient, loader?: () => Promise<DecryptedSmtpSettings | null>) {
+const loadSmtp = async (prisma: PrismaClient, loader?: () => Promise<DecryptedSmtpSettings | null>) => {
   try {
     return await (loader ? loader() : loadSmtpSettings(prisma));
   } catch (error) {
@@ -167,4 +221,4 @@ async function loadSmtp(prisma: PrismaClient, loader?: () => Promise<DecryptedSm
     }
     throw error;
   }
-}
+};

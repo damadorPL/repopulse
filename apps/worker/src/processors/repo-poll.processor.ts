@@ -1,4 +1,5 @@
-import { Worker, type Job, type Queue } from "bullmq";
+import { Worker } from "bullmq";
+import type { Job, Queue } from "bullmq";
 
 import type { PrismaClient } from "@repopulse/db";
 import {
@@ -6,38 +7,27 @@ import {
   GitHubRepositoryNotFoundError,
   isGitHubHttpError,
   pollRepoReleases,
-  type compareCommits,
-  type fetchCommitDetail,
-  type fetchCommitsForPath,
-  type fetchRecentTags,
-  type MappedRelease,
 } from "@repopulse/github";
-import {
-  JOB_NAMES,
-  notificationJobId,
-  publishUserEvent,
-  QUEUE_NAMES,
-  rateLimitDelayMs,
-  type NotificationJobData,
-  type RealtimeEvent,
-  type Redis,
-  type RepoPollJobData,
-} from "@repopulse/queue";
+import type {
+  compareCommits,
+  fetchCommitDetail,
+  fetchCommitsForPath,
+  fetchRecentTags,
+  MappedRelease,
+} from "@repopulse/github";
+import { JOB_NAMES, notificationJobId, publishUserEvent, QUEUE_NAMES, rateLimitDelayMs } from "@repopulse/queue";
+import type { NotificationJobData, RealtimeEvent, Redis, RepoPollJobData } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
 import { createUserReleaseStatesInBatches } from "./batch-db.js";
-import { EMPTY_FAN_OUT_PLAN, mergeFanOutPlans, planFanOut, selectFreshReleases, type FanOutPlan } from "./fan-out.js";
-import { tokenCandidates, type TokenCandidate } from "./github-tokens.js";
-import { pollRepoPaths, type PathStepCounts, type PathStepResult } from "./repo-paths.js";
-import {
-  loadSubscribers,
-  pollRepoTags,
-  STORED_RELEASE_SELECT,
-  tracksReleases,
-  tracksTags,
-  type SubscriberWithMode,
-  type TagStepResult,
-} from "./repo-tags.js";
+import { EMPTY_FAN_OUT_PLAN, mergeFanOutPlans, planFanOut, selectFreshReleases } from "./fan-out.js";
+import type { FanOutPlan } from "./fan-out.js";
+import { tokenCandidates } from "./github-tokens.js";
+import type { TokenCandidate } from "./github-tokens.js";
+import { pollRepoPaths } from "./repo-paths.js";
+import type { PathStepCounts, PathStepResult } from "./repo-paths.js";
+import { loadSubscribers, pollRepoTags, STORED_RELEASE_SELECT, tracksReleases, tracksTags } from "./repo-tags.js";
+import type { SubscriberWithMode, TagStepResult } from "./repo-tags.js";
 
 const log = createLogger("repo-poll");
 
@@ -49,10 +39,10 @@ const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
  * Outcomes of the tag step ("Releases + tags" subscribers) and the path step ("Files /
  * folders" subscribers), each present only when it ran.
  */
-type TagOutcome = {
+interface TagOutcome {
   tags?: { received: number; stored: number; fresh: number };
   paths?: PathStepCounts;
-};
+}
 
 export type RepoPollOutcome =
   | { status: "SKIPPED"; reason: "REPOSITORY_GONE" | "NO_SUBSCRIBERS" }
@@ -80,29 +70,29 @@ export interface RepoPollDeps {
   now?: () => Date;
 }
 
-type PollTarget = {
+interface PollTarget {
   id: string;
   owner: string;
   name: string;
   fullName: string;
   htmlUrl: string;
   lastEtag: string | null;
-};
+}
 
 /** Polls with each candidate token in turn, moving on only when GitHub rejects the token (401). */
-async function pollWithFallback(
+const pollWithFallback = async (
   repo: PollTarget,
   candidates: TokenCandidate[],
   poll: typeof pollRepoReleases,
   signal: AbortSignal,
-) {
+) => {
   for (const [index, candidate] of candidates.entries()) {
     try {
       return await poll({
         owner: repo.owner,
         name: repo.name,
         lastEtag: repo.lastEtag,
-        ...(candidate.token !== undefined ? { accessToken: candidate.token } : {}),
+        ...(candidate.token === undefined ? {} : { accessToken: candidate.token }),
         signal,
       });
     } catch (error) {
@@ -114,7 +104,7 @@ async function pollWithFallback(
     }
   }
   throw new Error("unreachable: the anonymous candidate always returns or throws");
-}
+};
 
 /**
  * Inserts the releases not yet in PostgreSQL and fans the genuinely new ones out as unread
@@ -124,13 +114,13 @@ async function pollWithFallback(
  * that row in place instead of adding a second entry: `TAGS_AND_COMMITS` subscribers keep their
  * read state and get no second notification; only `RELEASES` subscribers receive it as new.
  */
-async function storeAndFanOut(
+const storeAndFanOut = async (
   prisma: PrismaClient,
   repositoryId: string,
   releases: MappedRelease[],
   onSubscribersLoaded?: (subscribers: SubscriberWithMode[]) => void,
-): Promise<{ stored: number; promoted: number; fresh: number; plan: FanOutPlan }> {
-  return prisma.$transaction(async (tx) => {
+): Promise<{ stored: number; promoted: number; fresh: number; plan: FanOutPlan }> =>
+  await prisma.$transaction(async (tx) => {
     // Tag rows are dated by their commit, so only GitHub Releases define what counts as new here.
     const newestKnown = await tx.release.findFirst({
       where: { repositoryId, source: "RELEASE" },
@@ -163,12 +153,22 @@ async function storeAndFanOut(
     // A GitHub Release already stored under this tag name (e.g. deleted and re-created): keep the stored one.
     const releaseTagNames = new Set(sameTag.filter((r) => r.source === "RELEASE").map((r) => r.tagName));
     const toInsert = missing.filter((r) => !tagRowByName.has(r.tagName) && !releaseTagNames.has(r.tagName));
-    const toPromote = missing.filter((r) => tagRowByName.has(r.tagName) && !releaseTagNames.has(r.tagName));
+    const toPromote = missing.flatMap((release) => {
+      if (releaseTagNames.has(release.tagName)) {
+        return [];
+      }
+      const tagRowId = tagRowByName.get(release.tagName);
+      return tagRowId === undefined ? [] : [{ release, tagRowId }];
+    });
 
+    const insertData = [];
+    for (const release of toInsert) {
+      insertData.push({ ...release, repositoryId });
+    }
     const created =
-      toInsert.length > 0
+      insertData.length > 0
         ? await tx.release.createManyAndReturn({
-            data: toInsert.map((release) => Object.assign({}, release, { repositoryId })),
+            data: insertData,
             // A concurrent addRepositoryAction may insert the same rows.
             skipDuplicates: true,
             select: STORED_RELEASE_SELECT,
@@ -177,12 +177,13 @@ async function storeAndFanOut(
     const promoted =
       toPromote.length > 0
         ? await Promise.all(
-            toPromote.map((release) =>
-              tx.release.update({
-                where: { id: tagRowByName.get(release.tagName)! },
-                data: { ...release, source: "RELEASE", tagSha: null },
-                select: STORED_RELEASE_SELECT,
-              }),
+            toPromote.map(
+              async ({ release, tagRowId }) =>
+                await tx.release.update({
+                  where: { id: tagRowId },
+                  data: { ...release, source: "RELEASE", tagSha: null },
+                  select: STORED_RELEASE_SELECT,
+                }),
             ),
           )
         : [];
@@ -215,22 +216,21 @@ async function storeAndFanOut(
 
     return { stored: created.length, promoted: promoted.length, fresh: fresh.length + freshPromoted.length, plan };
   });
-}
 
 /**
  * Records a failed attempt. `lastPolledAt` marks the attempt, so neither the scheduler nor
  * "Sync now" hammers a failing repository. Only the last BullMQ attempt counts towards
  * `errorCount`; at {@link MAX_ERROR_COUNT} the repository is flagged `ERROR`.
  */
-async function recordFailure(
+const recordFailure = async (
   prisma: PrismaClient,
   repositoryId: string,
   polledAt: Date,
   countIt: boolean,
-): Promise<number> {
+): Promise<number> => {
   const increment = countIt ? 1 : 0;
   if (typeof prisma.$queryRaw === "function") {
-    const rows = await prisma.$queryRaw<Array<{ errorCount: number }>>`
+    const rows = await prisma.$queryRaw<{ errorCount: number }[]>`
       UPDATE "Repository"
       SET "lastPolledAt" = ${polledAt}::timestamptz,
           "errorCount" = "errorCount" + ${increment},
@@ -257,10 +257,10 @@ async function recordFailure(
     });
   }
   return errorCount;
-}
+};
 
 /** Publishing is best effort: the data is committed, a missed live update is fixed by the next page load. */
-async function publish(redis: Pick<Redis, "publish">, userId: string, event: RealtimeEvent): Promise<void> {
+const publish = async (redis: Pick<Redis, "publish">, userId: string, event: RealtimeEvent): Promise<void> => {
   try {
     await publishUserEvent(redis, userId, event);
   } catch (error) {
@@ -275,29 +275,31 @@ async function publish(redis: Pick<Redis, "publish">, userId: string, event: Rea
       `could not publish ${event.type} to user ${userId}`,
     );
   }
-}
+};
 
-async function dispatchFanOut(
+const dispatchFanOut = async (
   deps: RepoPollDeps,
   repo: PollTarget,
   plan: FanOutPlan,
   jobId: string | undefined,
-): Promise<void> {
+): Promise<void> => {
   await Promise.all(
     plan.deliveries.flatMap(({ userId, releases }) =>
-      releases.map((release) =>
-        publish(deps.redis, userId, {
+      releases.map(async (release) => {
+        await publish(deps.redis, userId, {
           type: "NEW_RELEASE",
           repositoryId: repo.id,
           repositoryName: repo.fullName,
           tagName: release.tagName,
           releaseId: release.id,
-        }),
-      ),
+        });
+      }),
     ),
   );
 
-  if (plan.notifications.length === 0) return;
+  if (plan.notifications.length === 0) {
+    return;
+  }
   try {
     await deps.notificationQueue.addBulk(
       plan.notifications.map((data) => ({
@@ -320,25 +322,212 @@ async function dispatchFanOut(
       `${repo.fullName}: could not enqueue ${plan.notifications.length} notification job(s)`,
     );
   }
-}
+};
 
-function quota(remaining: number | null): string {
-  return remaining === null ? "" : `, quota left ${remaining}`;
-}
+const quota = (remaining: number | null): string => (remaining === null ? "" : `, quota left ${remaining}`);
 
-function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((value, index) => value === b[index]);
-}
+const arraysEqual = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
+
+const loadNewestBefore = async (prisma: PrismaClient, repositoryId: string): Promise<Date | null> => {
+  // Two separate 1-row seeks hit Release_repositoryId_source_publishedAt_idx directly.
+  const [latestRelease, latestTag] = await Promise.all([
+    prisma.release.findFirst({
+      where: { repositoryId, source: "RELEASE" },
+      orderBy: { publishedAt: "desc" },
+      select: { publishedAt: true },
+    }),
+    prisma.release.findFirst({
+      where: { repositoryId, source: "TAG" },
+      orderBy: { publishedAt: "desc" },
+      select: { publishedAt: true },
+    }),
+  ]);
+  if (!latestRelease) {
+    return latestTag?.publishedAt ?? null;
+  }
+  if (!latestTag) {
+    return latestRelease.publishedAt;
+  }
+  return latestRelease.publishedAt >= latestTag.publishedAt ? latestRelease.publishedAt : latestTag.publishedAt;
+};
+
+const resolveNextPolledPaths = (
+  pathStep: PathStepResult | null,
+  withPaths: boolean,
+  polledPaths: readonly string[],
+): string[] | undefined => {
+  // Nobody watches paths any more: forget them, so a path watched again later is imported quietly
+  // instead of notifying its subscriber about everything committed in between.
+  if (pathStep) {
+    return arraysEqual(pathStep.polledPaths, polledPaths) ? undefined : pathStep.polledPaths;
+  }
+  if (!withPaths && polledPaths.length > 0) {
+    return [];
+  }
+  return undefined;
+};
+
+const handlePollError = async (params: {
+  error: unknown;
+  prisma: PrismaClient;
+  repo: PollTarget;
+  ctx: { queue: string; jobId: string | undefined; repositoryId: string };
+  job: Job<RepoPollJobData>;
+  deps: RepoPollDeps;
+  now: () => Date;
+  syncFailed: (reason: "NOT_FOUND" | "RATE_LIMITED" | "ERROR", message: string) => Promise<void>;
+}): Promise<RepoPollOutcome> => {
+  const { error, prisma, repo, ctx, job, deps, now, syncFailed } = params;
+  if (error instanceof GitHubRateLimitError) {
+    const delayMs = rateLimitDelayMs(error.resetAt, now());
+    await prisma.repository.update({
+      where: { id: repo.id },
+      data: { pollStatus: "IDLE" },
+      select: { id: true },
+    });
+    // Pause the whole queue until the quota resets; the job goes back to waiting
+    // without consuming an attempt.
+    await deps.repoPollQueue.rateLimit(delayMs);
+    log.warn(
+      { ...ctx, repository: repo.fullName, delayMs },
+      `${repo.fullName}: GitHub rate limit exceeded; pausing repo-poll for ${Math.ceil(delayMs / 1000)}s`,
+    );
+    await syncFailed(
+      "RATE_LIMITED",
+      `GitHub rate limit reached. The sync resumes in about ${Math.ceil(delayMs / 60_000)} min.`,
+    );
+    // oxlint-disable-next-line unicorn/throw-new-error -- BullMQ Worker.RateLimitError() is a static factory, not a constructor.
+    throw Worker.RateLimitError();
+  }
+
+  if (error instanceof GitHubRepositoryNotFoundError) {
+    // Retrying within this job is pointless; the counter spans scheduler ticks instead.
+    const errorCount = await recordFailure(prisma, repo.id, now(), true);
+    log.warn(
+      { ...ctx, repository: repo.fullName, errorCount },
+      `${repo.fullName}: HTTP 404 Not Found (errorCount ${errorCount}/${MAX_ERROR_COUNT})`,
+    );
+    await syncFailed(
+      "NOT_FOUND",
+      `${repo.fullName} was not found on GitHub. It may have been renamed, deleted or made private.`,
+    );
+    return { status: "NOT_FOUND", errorCount };
+  }
+
+  // Network errors, timeouts, 5xx: BullMQ retries with exponential backoff.
+  const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+  await recordFailure(prisma, repo.id, now(), finalAttempt).catch((error_: unknown) => {
+    log.error({ ...ctx, repository: repo.fullName, err: error_ }, `${repo.fullName}: could not record the failure`);
+  });
+  if (finalAttempt) {
+    await syncFailed("ERROR", `Could not sync ${repo.fullName}. It will be retried on the next scheduled poll.`);
+  }
+  throw error;
+};
+
+const buildPollOutcome = (params: {
+  pollResult: Awaited<ReturnType<typeof pollWithFallback>>;
+  releaseStep: Awaited<ReturnType<typeof storeAndFanOut>> | null;
+  tagStep: TagStepResult | null;
+  pathStep: PathStepResult | null;
+  notificationsCount: number;
+}): RepoPollOutcome => {
+  const { pollResult, releaseStep, tagStep, pathStep, notificationsCount } = params;
+  const tags = tagStep ? { tags: { received: tagStep.received, stored: tagStep.stored, fresh: tagStep.fresh } } : {};
+  const stepOutcomes: TagOutcome = { ...tags, ...(pathStep ? { paths: pathStep.counts } : {}) };
+  if (!releaseStep) {
+    return { status: "NOT_MODIFIED", ...stepOutcomes };
+  }
+  const { stored, promoted, fresh } = releaseStep;
+  return {
+    status: "UPDATED",
+    received: pollResult.releases.length,
+    stored,
+    promoted,
+    fresh,
+    notifications: notificationsCount,
+    ...stepOutcomes,
+  };
+};
+
+const finalizePoll = async (params: {
+  deps: RepoPollDeps;
+  repo: PollTarget;
+  polledPaths: string[];
+  withPaths: boolean;
+  releasePolledAt: Date;
+  pollResult: Awaited<ReturnType<typeof pollWithFallback>>;
+  releaseStep: Awaited<ReturnType<typeof storeAndFanOut>> | null;
+  tagStep: TagStepResult | null;
+  pathStep: PathStepResult | null;
+  jobId: string | undefined;
+  requestedByUserId: string | undefined;
+  notifyRequester: (event: RealtimeEvent) => Promise<void>;
+}): Promise<RepoPollOutcome> => {
+  const {
+    deps,
+    repo,
+    polledPaths,
+    withPaths,
+    releasePolledAt,
+    pollResult,
+    releaseStep,
+    tagStep,
+    pathStep,
+    jobId,
+    requestedByUserId,
+    notifyRequester,
+  } = params;
+  const nextPolledPaths = resolveNextPolledPaths(pathStep, withPaths, polledPaths);
+
+  await deps.prisma.repository.update({
+    where: { id: repo.id },
+    data: {
+      pollStatus: "IDLE",
+      errorCount: 0,
+      lastPolledAt: releasePolledAt,
+      ...(pollResult.status === "UPDATED" ? { lastEtag: pollResult.etag } : {}),
+      ...(tagStep ? { lastTagsPolledAt: tagStep.polledAt } : {}),
+      ...(pathStep ? { lastPathsPolledAt: pathStep.polledAt } : {}),
+      ...(nextPolledPaths === undefined ? {} : { polledPaths: nextPolledPaths }),
+    },
+    select: { id: true },
+  });
+
+  const plan = mergeFanOutPlans(
+    releaseStep?.plan ?? EMPTY_FAN_OUT_PLAN,
+    tagStep?.plan ?? EMPTY_FAN_OUT_PLAN,
+    pathStep?.plan ?? EMPTY_FAN_OUT_PLAN,
+  );
+  await dispatchFanOut(deps, repo, plan, jobId);
+  const hasStepUpdates = (tagStep?.stored ?? 0) > 0 || (pathStep?.counts.stored ?? 0) > 0;
+  await notifyRequester({
+    type: "SYNC_COMPLETED",
+    repositoryId: repo.id,
+    repositoryName: repo.fullName,
+    result: releaseStep !== null || hasStepUpdates ? "UPDATED" : "NOT_MODIFIED",
+    newReleases: plan.deliveries.find((d) => d.userId === requestedByUserId)?.releases.length ?? 0,
+  });
+
+  return buildPollOutcome({
+    pollResult,
+    releaseStep,
+    tagStep,
+    pathStep,
+    notificationsCount: plan.notifications.length,
+  });
+};
 
 /**
  * `repo-poll` job: conditional (`If-None-Match`) poll of one repository, storage of new releases,
  * fan-out to subscribers, Pub/Sub events and notification jobs.
  */
-export async function processRepoPoll(
+export const processRepoPoll = async (
   job: Job<RepoPollJobData>,
   deps: RepoPollDeps,
   jobSignal?: AbortSignal,
-): Promise<RepoPollOutcome> {
+): Promise<RepoPollOutcome> => {
   const { prisma } = deps;
   const now = () => deps.now?.() ?? new Date();
   const { repositoryId, requestedByUserId } = job.data;
@@ -362,17 +551,25 @@ export async function processRepoPoll(
       },
     },
   });
-  if (!row) return { status: "SKIPPED", reason: "REPOSITORY_GONE" };
+  if (!row) {
+    return { status: "SKIPPED", reason: "REPOSITORY_GONE" };
+  }
   // The last subscriber left between enqueue and processing.
-  if (row._count.subscriptions === 0) return { status: "SKIPPED", reason: "NO_SUBSCRIBERS" };
+  if (row._count.subscriptions === 0) {
+    return { status: "SKIPPED", reason: "NO_SUBSCRIBERS" };
+  }
   const { _count, subscriptions: modeSubscribers, polledPaths, ...repo } = row satisfies PollTarget & object;
   const withTags = modeSubscribers.some((s) => s.trackMode === "TAGS_AND_COMMITS");
   const withPaths = modeSubscribers.some((s) => s.trackPaths);
 
-  const notifyRequester = (event: RealtimeEvent) =>
-    requestedByUserId ? publish(deps.redis, requestedByUserId, event) : Promise.resolve();
-  const syncFailed = (reason: "NOT_FOUND" | "RATE_LIMITED" | "ERROR", message: string) =>
-    notifyRequester({ type: "SYNC_FAILED", repositoryId, repositoryName: repo.fullName, reason, message });
+  const notifyRequester = async (event: RealtimeEvent) => {
+    if (requestedByUserId !== undefined && requestedByUserId !== "") {
+      await publish(deps.redis, requestedByUserId, event);
+    }
+  };
+  const syncFailed = async (reason: "NOT_FOUND" | "RATE_LIMITED" | "ERROR", message: string) => {
+    await notifyRequester({ type: "SYNC_FAILED", repositoryId, repositoryName: repo.fullName, reason, message });
+  };
 
   await prisma.repository.update({
     where: { id: repositoryId },
@@ -386,31 +583,13 @@ export async function processRepoPoll(
     const candidates = await tokenCandidates(prisma, repositoryId, requestedByUserId);
     // Tags are new when newer than every release or tag row stored before this poll. Commit rows
     // are far more frequent and would push genuinely new tags into read history.
-    // Two separate 1-row seeks hit Release_repositoryId_source_publishedAt_idx directly.
-    const newestBefore = withTags
-      ? await Promise.all([
-          prisma.release.findFirst({
-            where: { repositoryId, source: "RELEASE" },
-            orderBy: { publishedAt: "desc" },
-            select: { publishedAt: true },
-          }),
-          prisma.release.findFirst({
-            where: { repositoryId, source: "TAG" },
-            orderBy: { publishedAt: "desc" },
-            select: { publishedAt: true },
-          }),
-        ]).then(([latestRelease, latestTag]) => {
-          if (!latestRelease) return latestTag?.publishedAt ?? null;
-          if (!latestTag) return latestRelease.publishedAt;
-          return latestRelease.publishedAt >= latestTag.publishedAt ? latestRelease.publishedAt : latestTag.publishedAt;
-        })
-      : null;
+    const newestBefore = withTags ? await loadNewestBefore(prisma, repositoryId) : null;
     const result = await pollWithFallback(repo, candidates, deps.poll ?? pollRepoReleases, signal);
 
     let cachedSubscribersPromise: Promise<SubscriberWithMode[]> | null = null;
-    const getSubscribers = () => {
+    const getSubscribers = async () => {
       cachedSubscribersPromise ??= loadSubscribers(prisma, repositoryId);
-      return cachedSubscribersPromise;
+      return await cachedSubscribersPromise;
     };
 
     const releasePolledAt = now();
@@ -471,102 +650,21 @@ export async function processRepoPoll(
         : Promise.resolve(null),
     ]);
 
-    // Nobody watches paths any more: forget them, so a path watched again later is imported quietly
-    // instead of notifying its subscriber about everything committed in between.
-    const nextPolledPaths = pathStep
-      ? arraysEqual(pathStep.polledPaths, polledPaths)
-        ? undefined
-        : pathStep.polledPaths
-      : !withPaths && polledPaths.length > 0
-        ? []
-        : undefined;
-
-    await prisma.repository.update({
-      where: { id: repositoryId },
-      data: {
-        pollStatus: "IDLE",
-        errorCount: 0,
-        lastPolledAt: releasePolledAt,
-        ...(result.status === "UPDATED" ? { lastEtag: result.etag } : {}),
-        ...(tagStep ? { lastTagsPolledAt: tagStep.polledAt } : {}),
-        ...(pathStep ? { lastPathsPolledAt: pathStep.polledAt } : {}),
-        ...(nextPolledPaths !== undefined ? { polledPaths: nextPolledPaths } : {}),
-      },
-      select: { id: true },
+    return await finalizePoll({
+      deps,
+      repo,
+      polledPaths,
+      withPaths,
+      releasePolledAt,
+      pollResult: result,
+      releaseStep,
+      tagStep,
+      pathStep,
+      jobId: job.id,
+      requestedByUserId,
+      notifyRequester,
     });
-
-    const tags = tagStep ? { tags: { received: tagStep.received, stored: tagStep.stored, fresh: tagStep.fresh } } : {};
-    const stepOutcomes: TagOutcome = { ...tags, ...(pathStep ? { paths: pathStep.counts } : {}) };
-
-    const plan = mergeFanOutPlans(
-      releaseStep?.plan ?? EMPTY_FAN_OUT_PLAN,
-      tagStep?.plan ?? EMPTY_FAN_OUT_PLAN,
-      pathStep?.plan ?? EMPTY_FAN_OUT_PLAN,
-    );
-    await dispatchFanOut(deps, repo, plan, job.id);
-    await notifyRequester({
-      type: "SYNC_COMPLETED",
-      repositoryId,
-      repositoryName: repo.fullName,
-      result:
-        releaseStep || (tagStep?.stored ?? 0) > 0 || (pathStep?.counts.stored ?? 0) > 0 ? "UPDATED" : "NOT_MODIFIED",
-      newReleases: plan.deliveries.find((d) => d.userId === requestedByUserId)?.releases.length ?? 0,
-    });
-
-    if (!releaseStep) return { status: "NOT_MODIFIED", ...stepOutcomes };
-    const { stored, promoted, fresh } = releaseStep;
-    return {
-      status: "UPDATED",
-      received: result.releases.length,
-      stored,
-      promoted,
-      fresh,
-      notifications: plan.notifications.length,
-      ...stepOutcomes,
-    };
   } catch (error) {
-    if (error instanceof GitHubRateLimitError) {
-      const delayMs = rateLimitDelayMs(error.resetAt, now());
-      await prisma.repository.update({
-        where: { id: repositoryId },
-        data: { pollStatus: "IDLE" },
-        select: { id: true },
-      });
-      // Pause the whole queue until the quota resets; the job goes back to waiting
-      // without consuming an attempt.
-      await deps.repoPollQueue.rateLimit(delayMs);
-      log.warn(
-        { ...ctx, repository: repo.fullName, delayMs },
-        `${repo.fullName}: GitHub rate limit exceeded; pausing repo-poll for ${Math.ceil(delayMs / 1000)}s`,
-      );
-      await syncFailed(
-        "RATE_LIMITED",
-        `GitHub rate limit reached. The sync resumes in about ${Math.ceil(delayMs / 60_000)} min.`,
-      );
-      throw Worker.RateLimitError();
-    }
-
-    if (error instanceof GitHubRepositoryNotFoundError) {
-      // Retrying within this job is pointless; the counter spans scheduler ticks instead.
-      const errorCount = await recordFailure(prisma, repositoryId, now(), true);
-      log.warn(
-        { ...ctx, repository: repo.fullName, errorCount },
-        `${repo.fullName}: HTTP 404 Not Found (errorCount ${errorCount}/${MAX_ERROR_COUNT})`,
-      );
-      await syncFailed(
-        "NOT_FOUND",
-        `${repo.fullName} was not found on GitHub. It may have been renamed, deleted or made private.`,
-      );
-      return { status: "NOT_FOUND", errorCount };
-    }
-
-    // Network errors, timeouts, 5xx: BullMQ retries with exponential backoff.
-    const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
-    await recordFailure(prisma, repositoryId, now(), finalAttempt).catch((e: unknown) =>
-      log.error({ ...ctx, repository: repo.fullName, err: e }, `${repo.fullName}: could not record the failure`),
-    );
-    if (finalAttempt)
-      await syncFailed("ERROR", `Could not sync ${repo.fullName}. It will be retried on the next scheduled poll.`);
-    throw error;
+    return await handlePollError({ error, prisma, repo, ctx, job, deps, now, syncFailed });
   }
-}
+};

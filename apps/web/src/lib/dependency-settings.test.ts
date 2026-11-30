@@ -14,14 +14,14 @@ describe("ignore rules helpers", () => {
   it("reads stored JSON defensively", () => {
     expect(
       readIgnoreRules([{ name: "react" }, { name: "vue", versions: ">=3" }, { name: "" }, 3, null, { versions: "1" }]),
-    ).toEqual([{ name: "react" }, { name: "vue", versions: ">=3" }]);
-    expect(readIgnoreRules("nope")).toEqual([]);
+    ).toStrictEqual([{ name: "react" }, { name: "vue", versions: ">=3" }]);
+    expect(readIgnoreRules("nope")).toStrictEqual([]);
   });
 
   it("compares rules by name (case-insensitive) and range", () => {
-    expect(sameIgnoreRule({ name: "React" }, { name: "react" })).toBe(true);
-    expect(sameIgnoreRule({ name: "react", versions: "18" }, { name: "react" })).toBe(false);
-    expect(sameIgnoreRule({ name: "react", versions: "" }, { name: "react" })).toBe(true);
+    expect(sameIgnoreRule({ name: "React" }, { name: "react" })).toBeTruthy();
+    expect(sameIgnoreRule({ name: "react", versions: "18" }, { name: "react" })).toBeFalsy();
+    expect(sameIgnoreRule({ name: "react", versions: "" }, { name: "react" })).toBeTruthy();
   });
 });
 
@@ -44,16 +44,19 @@ describe("display helpers", () => {
     );
   });
 
-  it("builds registry and changelog links", () => {
+  it("builds registry links and extracts GitHub repos from URLs", () => {
     expect(registryUrl("NPM", "@types/node")).toBe("https://www.npmjs.com/package/%40types/node");
     expect(registryUrl("PYPI", "django")).toBe("https://pypi.org/project/django/");
-    expect(githubRepoFromUrl("https://github.com/facebook/react.git")).toEqual({
+    expect(githubRepoFromUrl("https://github.com/facebook/react.git")).toStrictEqual({
       owner: "facebook",
       name: "react",
       fullName: "facebook/react",
     });
     expect(githubRepoFromUrl("https://gitlab.com/a/b")).toBeNull();
     expect(githubRepoFromUrl("javascript:alert(1)")).toBeNull();
+  });
+
+  it("builds changelog links from GitHub URLs", () => {
     expect(changelogUrl("https://github.com/vercel/next.js")).toBe("https://github.com/vercel/next.js/releases");
     expect(changelogUrl(null)).toBeNull();
   });

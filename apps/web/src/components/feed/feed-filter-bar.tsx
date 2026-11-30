@@ -3,13 +3,15 @@
 import { CheckCheckIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTransition, type ReactNode } from "react";
+import { useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { useReaderList } from "@/components/reader/reader-context";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { feedHref, SEMVER_TYPES, type FeedFilters, type FeedSort, type SemverTypeValue } from "@/lib/feed-filters";
+import { feedHref, SEMVER_TYPES } from "@/lib/feed-filters";
+import type { FeedFilters, FeedSort, SemverTypeValue } from "@/lib/feed-filters";
 import { SEMVER_META } from "@/lib/semver-meta";
 import { cn } from "@/lib/utils";
 import { markAllReadAction } from "@/server/actions/release-state";
@@ -18,22 +20,23 @@ import { TagDot } from "./tag-pill";
 
 const ALL = "all";
 
-function toSemverType(value: string): SemverTypeValue | undefined {
+const toSemverType = (value: string): SemverTypeValue | undefined => {
   switch (value) {
     case "MAJOR":
     case "MINOR":
     case "PATCH":
     case "PRERELEASE":
-    case "OTHER":
+    case "OTHER": {
       return value;
-    default:
+    }
+    default: {
       return undefined;
+    }
   }
-}
+};
 
-function toFeedSort(value: string): FeedSort | undefined {
-  return value === "newest" || value === "oldest" ? value : undefined;
-}
+const toFeedSort = (value: string): FeedSort | undefined =>
+  value === "newest" || value === "oldest" ? value : undefined;
 
 interface FilterChip {
   key: string;
@@ -41,13 +44,13 @@ interface FilterChip {
   clear: Partial<FeedFilters>;
 }
 
-function buildFilterChips(
+const buildFilterChips = (
   filters: FeedFilters,
   tag: { name: string; colorHex: string } | null,
   repositoryName: string | null,
-): FilterChip[] {
+): FilterChip[] => {
   const chips: FilterChip[] = [];
-  if (filters.tagSlug) {
+  if (filters.tagSlug !== undefined && filters.tagSlug !== "") {
     chips.push({
       key: "tag",
       label: (
@@ -59,16 +62,16 @@ function buildFilterChips(
       clear: { tagSlug: undefined },
     });
   }
-  if (filters.repositoryId) {
+  if (filters.repositoryId !== undefined && filters.repositoryId !== "") {
     chips.push({ key: "repo", label: <>Repo: {repositoryName ?? "unknown"}</>, clear: { repositoryId: undefined } });
   }
-  if (filters.searchQuery) {
+  if (filters.searchQuery !== undefined && filters.searchQuery !== "") {
     chips.push({ key: "q", label: <>Search: “{filters.searchQuery}”</>, clear: { searchQuery: undefined } });
   }
   return chips;
-}
+};
 
-function ActiveFilterChips({
+const ActiveFilterChips = ({
   filters,
   tag,
   repositoryName,
@@ -76,9 +79,11 @@ function ActiveFilterChips({
   filters: FeedFilters;
   tag: { name: string; colorHex: string } | null;
   repositoryName: string | null;
-}) {
+}) => {
   const chips = buildFilterChips(filters, tag, repositoryName);
-  if (chips.length === 0) return null;
+  if (chips.length === 0) {
+    return null;
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -107,9 +112,9 @@ function ActiveFilterChips({
       ) : null}
     </div>
   );
-}
+};
 
-export function FeedFilterBar({
+export const FeedFilterBar = ({
   filters,
   tag,
   repositoryName,
@@ -121,18 +126,19 @@ export function FeedFilterBar({
   repositoryName: string | null;
   /** Whether the current view has anything to mark read (disables the button otherwise). */
   unreadInView: boolean;
-}) {
+}) => {
   const router = useRouter();
   const { resetReadOverrides } = useReaderList();
   const [marking, startMarking] = useTransition();
   const [navigating, startNavigating] = useTransition();
 
-  const go = (next: Partial<FeedFilters>) =>
+  const go = (next: Partial<FeedFilters>) => {
     startNavigating(() => {
       router.push(feedHref({ ...filters, ...next }), { scroll: false });
     });
+  };
 
-  function markAllRead() {
+  const markAllRead = () => {
     startMarking(async () => {
       const result = await markAllReadAction({
         tagSlug: filters.tagSlug,
@@ -151,7 +157,7 @@ export function FeedFilterBar({
           : `Marked ${result.data.count} release${result.data.count === 1 ? "" : "s"} as read`,
       );
     });
-  }
+  };
 
   return (
     <div className="space-y-3">
@@ -179,7 +185,9 @@ export function FeedFilterBar({
 
         <Select
           value={filters.semverType ?? ALL}
-          onValueChange={(value) => go({ semverType: value === ALL ? undefined : toSemverType(value) })}
+          onValueChange={(value) => {
+            go({ semverType: value === ALL ? undefined : toSemverType(value) });
+          }}
         >
           <SelectTrigger aria-label="Release type" className={cn("min-w-36", navigating && "opacity-70")}>
             <SelectValue />
@@ -198,7 +206,9 @@ export function FeedFilterBar({
           value={filters.sort}
           onValueChange={(value) => {
             const sort = toFeedSort(value);
-            if (sort) go({ sort });
+            if (sort) {
+              go({ sort });
+            }
           }}
         >
           <SelectTrigger aria-label="Sort order" className={cn("min-w-32", navigating && "opacity-70")}>
@@ -219,4 +229,4 @@ export function FeedFilterBar({
       <ActiveFilterChips filters={filters} tag={tag} repositoryName={repositoryName} />
     </div>
   );
-}
+};

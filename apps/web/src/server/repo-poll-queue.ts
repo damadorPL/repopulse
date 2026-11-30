@@ -11,8 +11,10 @@ import { getRepoPollQueue, isRealtimeConfigured, withRedisTimeout } from "@/serv
  * (dedup id `poll-{id}`) is bumped to priority; an active one already runs the tag and path
  * steps (a path watched after it read the subscriptions is picked up by the next poll).
  */
-export async function queueRepoImport(repositoryId: string, caller: string): Promise<void> {
-  if (!isRealtimeConfigured()) return;
+export const queueRepoImport = async (repositoryId: string, caller: string): Promise<void> => {
+  if (!isRealtimeConfigured()) {
+    return;
+  }
   try {
     const queue = getRepoPollQueue();
     await withRedisTimeout(
@@ -27,4 +29,4 @@ export async function queueRepoImport(repositoryId: string, caller: string): Pro
   } catch (error) {
     console.warn(`[${caller}] could not queue the import of ${repositoryId}`, error);
   }
-}
+};

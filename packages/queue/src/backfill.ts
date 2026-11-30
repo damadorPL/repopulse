@@ -52,22 +52,26 @@ export const BACKFILL_LIMITS: Record<BackfillSettingKey, { min: number; max: num
   hardCap: { min: 1, max: 100_000 },
   minQuota: { min: 0, max: 15_000 },
   deepStep: { min: 1, max: 10_000 },
-  deepCooldownMinutes: { min: 0, max: 1_440 },
+  deepCooldownMinutes: { min: 0, max: 1440 },
 };
 
 /** Admin overrides: `null` (or missing) keeps the environment / default value. */
 export type BackfillOverrides = Partial<Record<BackfillSettingKey, number | null | undefined>>;
 
-function nonNegativeInt(env: Record<string, string | undefined>, name: string, fallback: number): number {
+const nonNegativeInt = (env: Record<string, string | undefined>, name: string, fallback: number): number => {
   const raw = env[name]?.trim();
-  if (!raw) return fallback;
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0) throw new Error(`Invalid ${name} "${raw}"`);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`Invalid ${name} "${raw}"`);
+  }
   return value;
-}
+};
 
 /** The `RELEASE_BACKFILL_*` environment variables, or the defaults. Throws on invalid values. */
-export function readBackfillConfig(env: Record<string, string | undefined> = process.env): BackfillConfig {
+export const readBackfillConfig = (env: Record<string, string | undefined> = process.env): BackfillConfig => {
   const hardCap = Math.max(1, nonNegativeInt(env, "RELEASE_BACKFILL_HARD_CAP", BACKFILL_DEFAULTS.hardCap));
   return {
     defaultTarget: Math.min(
@@ -80,27 +84,29 @@ export function readBackfillConfig(env: Record<string, string | undefined> = pro
     deepStep: BACKFILL_DEFAULTS.deepStep,
     deepCooldownMinutes: BACKFILL_DEFAULTS.deepCooldownMinutes,
   };
-}
+};
 
-function clamp(value: number, key: BackfillSettingKey): number {
+const clamp = (value: number, key: BackfillSettingKey): number => {
   const { min, max } = BACKFILL_LIMITS[key];
   return Math.min(max, Math.max(min, Math.trunc(value)));
-}
+};
 
 /**
  * `base` with the admin overrides applied. Out-of-range or non-integer overrides are clamped (they
  * are validated on save; this guards hand-edited rows), and the default target never exceeds the
  * hard cap, as in `readBackfillConfig`.
  */
-export function applyBackfillOverrides(
+export const applyBackfillOverrides = (
   base: BackfillConfig,
   overrides: BackfillOverrides | null | undefined,
-): BackfillConfig {
+): BackfillConfig => {
   const merged = { ...base };
   for (const key of BACKFILL_SETTING_KEYS) {
     const value = overrides?.[key];
-    if (typeof value === "number" && Number.isFinite(value)) merged[key] = clamp(value, key);
+    if (typeof value === "number" && Number.isFinite(value)) {
+      merged[key] = clamp(value, key);
+    }
   }
   merged.defaultTarget = Math.min(merged.defaultTarget, merged.hardCap);
   return merged;
-}
+};

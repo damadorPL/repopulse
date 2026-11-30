@@ -1,4 +1,5 @@
-import { INSTANCE_SETTINGS_ID, prisma, type Prisma } from "@repopulse/db";
+import { INSTANCE_SETTINGS_ID, prisma } from "@repopulse/db";
+import type { Prisma } from "@repopulse/db";
 
 import { isWellFormedInviteToken } from "@/lib/invites";
 import { hashInviteToken } from "@/server/invite-tokens";
@@ -11,24 +12,26 @@ export interface RegistrationDbClient {
 }
 
 /** `true` unless the super admin turned public sign-up off. A missing settings row means the default. */
-export async function isPublicRegistrationOpen(
+export const isPublicRegistrationOpen = async (
   db: Pick<RegistrationDbClient, "instanceSettings"> = prisma,
-): Promise<boolean> {
+): Promise<boolean> => {
   const settings = await db.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: { publicRegistration: true },
   });
   return settings?.publicRegistration ?? true;
-}
+};
 
 /** An unused, unexpired invite for this raw token, or null. */
-export async function findUsableInvite(token: string) {
-  if (!isWellFormedInviteToken(token)) return null;
-  return prisma.invite.findFirst({
+export const findUsableInvite = async (token: string) => {
+  if (!isWellFormedInviteToken(token)) {
+    return null;
+  }
+  return await prisma.invite.findFirst({
     where: { tokenHash: hashInviteToken(token), usedAt: null, expiresAt: { gt: new Date() } },
     select: { id: true, expiresAt: true, createdBy: { select: { name: true, email: true } } },
   });
-}
+};
 
 /** Where a refused sign-in lands. */
 export const INVITE_REQUIRED_REDIRECT = "/login?error=InviteRequired";
@@ -38,10 +41,10 @@ export type RegistrationAdmission =
   | { admitted: true; isSuperAdmin: boolean; claimedInviteTokenHash: string | null }
   | { admitted: false; errorCode: "InviteRequired" | "InviteInvalid"; redirectTo: string };
 
-async function runAdmissionInTx(
+const runAdmissionInTx = async (
   tx: RegistrationDbClient,
   inviteToken: string | undefined,
-): Promise<RegistrationAdmission> {
+): Promise<RegistrationAdmission> => {
   if ((await tx.user.findFirst({ select: { id: true } })) === null) {
     // Serialize bootstrap across web processes: two initial OAuth callbacks must not
     // both observe an empty instance and acquire administrator privileges.
@@ -53,7 +56,7 @@ async function runAdmissionInTx(
 
   const publicRegistration = await isPublicRegistrationOpen(tx);
 
-  if (inviteToken && isWellFormedInviteToken(inviteToken)) {
+  if (inviteToken !== undefined && inviteToken !== "" && isWellFormedInviteToken(inviteToken)) {
     const tokenHash = hashInviteToken(inviteToken);
     const now = new Date();
     const { count } = await tx.invite.updateMany({
@@ -72,7 +75,7 @@ async function runAdmissionInTx(
   return publicRegistration
     ? { admitted: true, isSuperAdmin: false, claimedInviteTokenHash: null }
     : { admitted: false, errorCode: "InviteRequired", redirectTo: INVITE_REQUIRED_REDIRECT };
-}
+};
 
 /**
  * Registration gate for a brand-new GitHub user (`databaseHooks.user.create.before`).
@@ -83,12 +86,12 @@ async function runAdmissionInTx(
  *   (and `databaseHooks.account.create.before` sets `usedById` once the user row exists).
  * - Otherwise new accounts need public registration to be enabled.
  */
-export async function admitNewGitHubUser(
+export const admitNewGitHubUser = async (
   inviteToken: string | undefined,
   tx?: RegistrationDbClient,
-): Promise<RegistrationAdmission> {
+): Promise<RegistrationAdmission> => {
   if (tx) {
-    return runAdmissionInTx(tx, inviteToken);
+    return await runAdmissionInTx(tx, inviteToken);
   }
-  return prisma.$transaction((innerTx) => runAdmissionInTx(innerTx, inviteToken));
-}
+  return await prisma.$transaction(async (innerTx) => await runAdmissionInTx(innerTx, inviteToken));
+};

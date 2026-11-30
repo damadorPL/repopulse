@@ -3,21 +3,21 @@ import { Worker } from "bullmq";
 import { createCachedLoader, loadDepsEnabled, loadGitHubAppSettings, loadSmtpSettings, prisma } from "@repopulse/db";
 import { fetchRegistryPackage } from "@repopulse/deps";
 import { closeSmtpTransports } from "@repopulse/notifications";
-import {
-  attachWorkerListeners,
-  DEPS_QUEUE_NAMES,
-  type DEPS_JOB_NAMES,
-  type DepsNotifyJobData,
-  type DepsScanJobData,
-  type DepsSchedulerJobData,
-  type DepsUpdateJobData,
-  type Redis,
+import { attachWorkerListeners, DEPS_QUEUE_NAMES } from "@repopulse/queue";
+import type {
+  DEPS_JOB_NAMES,
+  DepsNotifyJobData,
+  DepsScanJobData,
+  DepsSchedulerJobData,
+  DepsUpdateJobData,
+  Redis,
 } from "@repopulse/queue";
 
 import type { RegistryLookupFn } from "./analysis.js";
 import { readConfig } from "./config.js";
 import { GitHubAccess } from "./github-access.js";
-import { startHealthServer, type HealthServer } from "./health.js";
+import { startHealthServer } from "./health.js";
+import type { HealthServer } from "./health.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { createLogger, log } from "./logger.js";
 import { startNotificationOutbox } from "./notification-outbox.js";
@@ -25,7 +25,8 @@ import { processDepsNotify } from "./processors/deps-notify.processor.js";
 import { processDepsScan } from "./processors/deps-scan.processor.js";
 import { processDepsSchedulerTick } from "./processors/deps-scheduler.processor.js";
 import { processDepsUpdate } from "./processors/deps-update.processor.js";
-import { closeQueues, createQueues, registerSchedule, type DepsQueues } from "./queues.js";
+import { closeQueues, createQueues, registerSchedule } from "./queues.js";
+import type { DepsQueues } from "./queues.js";
 import { createWorkerRedis } from "./redis.js";
 import {
   createRedisBlobCache,
@@ -47,8 +48,8 @@ const LONG_RUNNING_LOCK_DURATION_MS = 120_000;
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
 interface ManagedWorker {
-  cancelAllJobs(reason?: string): void;
-  close(): Promise<void>;
+  cancelAllJobs: (reason?: string) => void;
+  close: () => Promise<void>;
 }
 
 let healthServer: HealthServer | undefined;
@@ -59,7 +60,7 @@ let stopHeartbeat: (() => void) | undefined;
 let stopNotificationOutbox: (() => Promise<void>) | undefined;
 let shuttingDown = false;
 
-async function gracefulShutdown(reason: string, exitCode = 0): Promise<void> {
+const gracefulShutdown = async (reason: string, exitCode = 0): Promise<void> => {
   if (shuttingDown) {
     log.info(`received ${reason} while already shutting down; ignoring`);
     return;
@@ -75,11 +76,19 @@ async function gracefulShutdown(reason: string, exitCode = 0): Promise<void> {
   try {
     stopHeartbeat?.();
     await stopNotificationOutbox?.();
-    for (const worker of workers) worker.cancelAllJobs("shutdown");
-    await Promise.all(workers.map((worker) => worker.close()));
+    for (const worker of workers) {
+      worker.cancelAllJobs("shutdown");
+    }
+    await Promise.all(
+      workers.map(async (worker) => {
+        await worker.close();
+      }),
+    );
     log.info(`${workers.length} BullMQ workers drained and closed`);
     closeSmtpTransports();
-    if (queues) await closeQueues(queues);
+    if (queues) {
+      await closeQueues(queues);
+    }
     if (healthServer) {
       await healthServer.close();
       log.info("health server closed");
@@ -93,15 +102,19 @@ async function gracefulShutdown(reason: string, exitCode = 0): Promise<void> {
     clearTimeout(forceExit);
     log.info("graceful shutdown complete");
     process.exit(exitCode);
-  } catch (err) {
-    log.error("error during shutdown", err);
+  } catch (error) {
+    log.error("error during shutdown", error);
     clearTimeout(forceExit);
     process.exit(1);
   }
-}
+};
 
-process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
-process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
+process.on("SIGTERM", () => {
+  void gracefulShutdown("SIGTERM");
+});
+process.on("SIGINT", () => {
+  void gracefulShutdown("SIGINT");
+});
 process.on("unhandledRejection", (reason) => {
   log.error("unhandledRejection", reason);
   void gracefulShutdown("unhandledRejection", 1);
@@ -111,12 +124,12 @@ process.on("uncaughtException", (err) => {
   process.exit(1);
 });
 
-function registerWorker<D, R, N extends string>(worker: Worker<D, R, N>): ManagedWorker {
+const registerWorker = <D, R, N extends string>(worker: Worker<D, R, N>): ManagedWorker => {
   attachWorkerListeners(worker, createLogger(worker.name));
   return worker;
-}
+};
 
-async function main(): Promise<void> {
+const main = async (): Promise<void> => {
   log.info(`starting (node ${process.version}, NODE_ENV=${process.env.NODE_ENV ?? "undefined"})`);
   const config = readConfig();
 
@@ -126,12 +139,14 @@ async function main(): Promise<void> {
   try {
     await prisma.$connect();
     log.info("database connection established");
-  } catch (err) {
-    log.error("initial database connection failed", err instanceof Error ? err.message : err);
+  } catch (error) {
+    log.error("initial database connection failed", error instanceof Error ? error.message : error);
   }
 
-  if (!process.env.REDIS_URL)
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl === undefined || redisUrl.length === 0) {
     throw new Error("REDIS_URL is not set; the deps-worker cannot start BullMQ without Redis");
+  }
   redis = createWorkerRedis();
   const connection = redis;
   queues = createQueues(connection);
@@ -139,34 +154,41 @@ async function main(): Promise<void> {
 
   // Health is unauthenticated: probe it even without a token, so Admin → Dependencies can show reachability.
   const sandboxProbe = createSandboxClient({ baseUrl: config.sandboxUrl, token: config.sandboxToken ?? "" });
-  const sandbox = config.sandboxToken ? sandboxProbe : null;
-  if (!sandbox)
+  const sandbox = config.sandboxToken !== null && config.sandboxToken.length > 0 ? sandboxProbe : null;
+  if (!sandbox) {
     log.warn("DEPS_SANDBOX_TOKEN is not set: update pull requests that need a regenerated lockfile are refused");
+  }
 
-  const loadDepsEnabledCached = createCachedLoader(() => loadDepsEnabled(prisma));
-  const loadGitHubAppSettingsCached = createCachedLoader(() => loadGitHubAppSettings(prisma));
-  const loadSmtpSettingsCached = createCachedLoader(() => loadSmtpSettings(prisma));
+  const loadDepsEnabledCached = createCachedLoader(async () => await loadDepsEnabled(prisma));
+  const loadGitHubAppSettingsCached = createCachedLoader(async () => await loadGitHubAppSettings(prisma));
+  const loadSmtpSettingsCached = createCachedLoader(async () => await loadSmtpSettings(prisma));
 
   const access = new GitHubAccess({ loadApp: loadGitHubAppSettingsCached });
   const registryCache = createRedisRegistryCache(connection);
   const blobCache = createRedisBlobCache(connection);
   const lockCache = createRedisLockfileCache(connection);
   const treeCache = createRedisTreeCache(connection);
-  const registry: RegistryLookupFn = (ecosystem, name, signal) =>
-    fetchRegistryPackage(ecosystem, name, { fetch, cache: registryCache, ...(signal ? { signal } : {}) });
+  const registry: RegistryLookupFn = async (ecosystem, name, signal) =>
+    await fetchRegistryPackage(ecosystem, name, { fetch, cache: registryCache, ...(signal ? { signal } : {}) });
   // Updates revalidate every registry entry (ETag), so a PR never sets a version the policy rejects now.
-  const freshRegistry: RegistryLookupFn = (ecosystem, name, signal) =>
-    fetchRegistryPackage(ecosystem, name, { fetch, cache: registryCache, ttlMs: 0, ...(signal ? { signal } : {}) });
+  const freshRegistry: RegistryLookupFn = async (ecosystem, name, signal) =>
+    await fetchRegistryPackage(ecosystem, name, {
+      fetch,
+      cache: registryCache,
+      ttlMs: 0,
+      ...(signal ? { signal } : {}),
+    });
 
   const schedulerWorker = new Worker<DepsSchedulerJobData, unknown, typeof DEPS_JOB_NAMES.schedule>(
     DEPS_QUEUE_NAMES.scheduler,
-    () => processDepsSchedulerTick({ prisma, scanQueue: q.scanQueue, loadDepsEnabled: loadDepsEnabledCached }),
+    async () =>
+      await processDepsSchedulerTick({ prisma, scanQueue: q.scanQueue, loadDepsEnabled: loadDepsEnabledCached }),
     { connection, concurrency: 1, name: `repopulse-deps-worker:${DEPS_QUEUE_NAMES.scheduler}` },
   );
   const scanWorker = new Worker<DepsScanJobData, unknown, typeof DEPS_JOB_NAMES.scan>(
     DEPS_QUEUE_NAMES.scan,
-    (job, _token, signal) =>
-      processDepsScan(
+    async (job, _token, signal) =>
+      await processDepsScan(
         job,
         {
           prisma,
@@ -190,13 +212,13 @@ async function main(): Promise<void> {
       name: `repopulse-deps-worker:${DEPS_QUEUE_NAMES.scan}`,
       concurrency: config.scanConcurrency,
       lockDuration: LONG_RUNNING_LOCK_DURATION_MS,
-      limiter: { max: 10, duration: 1_000 },
+      limiter: { max: 10, duration: 1000 },
     },
   );
   const updateWorker = new Worker<DepsUpdateJobData, unknown, typeof DEPS_JOB_NAMES.update>(
     DEPS_QUEUE_NAMES.update,
-    (job, _token, signal) =>
-      processDepsUpdate(
+    async (job, _token, signal) =>
+      await processDepsUpdate(
         job,
         {
           prisma,
@@ -218,13 +240,13 @@ async function main(): Promise<void> {
       name: `repopulse-deps-worker:${DEPS_QUEUE_NAMES.update}`,
       concurrency: config.updateConcurrency,
       lockDuration: LONG_RUNNING_LOCK_DURATION_MS,
-      limiter: { max: 5, duration: 1_000 },
+      limiter: { max: 5, duration: 1000 },
     },
   );
   const notifyWorker = new Worker<DepsNotifyJobData, unknown, typeof DEPS_JOB_NAMES.notify>(
     DEPS_QUEUE_NAMES.notify,
-    (job, _token, signal) =>
-      processDepsNotify(job, {
+    async (job, _token, signal) =>
+      await processDepsNotify(job, {
         prisma,
         loadDepsEnabled: loadDepsEnabledCached,
         loadSmtp: loadSmtpSettingsCached,
@@ -252,9 +274,15 @@ async function main(): Promise<void> {
       `update concurrency ${config.updateConcurrency}, sandbox ${config.sandboxUrl}`,
   );
   log.info("ready");
-}
+};
 
-main().catch((err: unknown) => {
-  log.error("fatal startup error", err);
-  process.exit(1);
-});
+const start = async (): Promise<void> => {
+  try {
+    await main();
+  } catch (error: unknown) {
+    log.error("fatal startup error", error);
+    process.exit(1);
+  }
+};
+
+void start();

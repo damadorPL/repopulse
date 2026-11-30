@@ -1,16 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../prisma/migrations", import.meta.url));
 
-function stripSqlComments(sql: string): string {
-  return sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n\r]*/g, "");
-}
+const stripSqlComments = (sql: string): string =>
+  sql.replaceAll(/\/\*[\s\S]*?\*\//gu, " ").replaceAll(/--[^\n\r]*/gu, "");
 
-function replayMigrationObjects(): { activeIndexes: Set<string>; activeStatistics: Set<string> } {
+const replayMigrationObjects = (): { activeIndexes: Set<string>; activeStatistics: Set<string> } => {
   const dirs = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -20,22 +19,26 @@ function replayMigrationObjects(): { activeIndexes: Set<string>; activeStatistic
   const activeStatistics = new Set<string>();
 
   const statementRe =
-    /(CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"([^"]+)"|DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?"([^"]+)"|CREATE\s+STATISTICS\s+(?:IF\s+NOT\s+EXISTS\s+)?"([^"]+)"|DROP\s+STATISTICS\s+(?:IF\s+EXISTS\s+)?"([^"]+)")/gi;
+    /(?:CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"(?<createIdx>[^"]+)"|DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?"(?<dropIdx>[^"]+)"|CREATE\s+STATISTICS\s+(?:IF\s+NOT\s+EXISTS\s+)?"(?<createStats>[^"]+)"|DROP\s+STATISTICS\s+(?:IF\s+EXISTS\s+)?"(?<dropStats>[^"]+)")/giu;
 
   for (const dir of dirs) {
-    const sql = stripSqlComments(readFileSync(join(MIGRATIONS_DIR, dir, "migration.sql"), "utf8"));
+    const sql = stripSqlComments(readFileSync(path.join(MIGRATIONS_DIR, dir, "migration.sql"), "utf-8"));
     for (const match of sql.matchAll(statementRe)) {
-      const [, full, createIdx, dropIdx, createStats, dropStats] = match;
-      if (!full) continue;
-      if (createIdx) activeIndexes.add(createIdx);
-      else if (dropIdx) activeIndexes.delete(dropIdx);
-      else if (createStats) activeStatistics.add(createStats);
-      else if (dropStats) activeStatistics.delete(dropStats);
+      const { createIdx, dropIdx, createStats, dropStats } = match.groups ?? {};
+      if (createIdx !== undefined && createIdx !== "") {
+        activeIndexes.add(createIdx);
+      } else if (dropIdx !== undefined && dropIdx !== "") {
+        activeIndexes.delete(dropIdx);
+      } else if (createStats !== undefined && createStats !== "") {
+        activeStatistics.add(createStats);
+      } else if (dropStats !== undefined && dropStats !== "") {
+        activeStatistics.delete(dropStats);
+      }
     }
   }
 
   return { activeIndexes, activeStatistics };
-}
+};
 
 describe("PostgreSQL migration drift guard", () => {
   const { activeIndexes, activeStatistics } = replayMigrationObjects();
@@ -57,9 +60,9 @@ describe("PostgreSQL migration drift guard", () => {
       "DependencyBranchWriteIntent_createdAt_idx",
     ];
     for (const name of expectedIndexes) {
-      expect(activeIndexes.has(name), `Expected active index "${name}"`).toBe(true);
+      expect(activeIndexes.has(name), `Expected active index "${name}"`).toBeTruthy();
     }
-    expect(activeStatistics.has("Release_visibility_stats")).toBe(true);
+    expect(activeStatistics.has("Release_visibility_stats")).toBeTruthy();
   });
 
   it("ensures dropped dead and redundant indexes are not active", () => {
@@ -78,7 +81,7 @@ describe("PostgreSQL migration drift guard", () => {
       "Release_repositoryId_source_publishedAt_idx",
     ];
     for (const name of droppedIndexes) {
-      expect(activeIndexes.has(name), `Expected dropped index "${name}" to be inactive`).toBe(false);
+      expect(activeIndexes.has(name), `Expected dropped index "${name}" to be inactive`).toBeFalsy();
     }
   });
 });

@@ -8,17 +8,23 @@ import { defineConfig } from "prisma/config";
  * (found by walking up to pnpm-workspace.yaml). Variables already set in the
  * environment win, and it is skipped when NODE_ENV=production (Docker migrator).
  */
-function loadRootEnv(): void {
-  if (process.env.NODE_ENV === "production") return;
+const loadRootEnv = (): void => {
+  if (process.env.NODE_ENV === "production") {
+    return;
+  }
   for (let dir = process.cwd(); ; dir = path.dirname(dir)) {
     if (existsSync(path.join(dir, "pnpm-workspace.yaml"))) {
       const envFile = path.join(dir, ".env");
-      if (existsSync(envFile)) process.loadEnvFile(envFile);
+      if (existsSync(envFile)) {
+        process.loadEnvFile(envFile);
+      }
       return;
     }
-    if (path.dirname(dir) === dir) return;
+    if (path.dirname(dir) === dir) {
+      return;
+    }
   }
-}
+};
 loadRootEnv();
 
 /**

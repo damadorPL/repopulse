@@ -7,7 +7,8 @@ import { prisma } from "@repopulse/db";
 import { RELEASE_BACKFILL_PRIORITY } from "@repopulse/queue";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
-import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import { enqueueReleaseBackfill } from "@/server/backfill-queue";
 import { getBackfillConfig } from "@/server/backfill-settings";
 import { RealtimeUnavailableError } from "@/server/realtime";
@@ -29,9 +30,8 @@ export type DeepBackfillResult =
 
 const backfillInput = z.object({ repositoryId: z.string().min(1).max(64) });
 
-function retryAfterSeconds(requestedAt: Date, now: number, cooldownMs: number): number {
-  return Math.max(1, Math.ceil((requestedAt.getTime() + cooldownMs - now) / 1000));
-}
+const retryAfterSeconds = (requestedAt: Date, now: number, cooldownMs: number): number =>
+  Math.max(1, Math.ceil((requestedAt.getTime() + cooldownMs - now) / 1000));
 
 /**
  * "Load older releases": raises the repository's `backfillTarget` by the configured step (up to the
@@ -42,13 +42,15 @@ function retryAfterSeconds(requestedAt: Date, now: number, cooldownMs: number): 
  * The cooldown is an atomic claim: one `updateMany` matching the state that was read plus an
  * expired `backfillRequestedAt`. Of two concurrent clicks, only one updates a row.
  */
-export async function requestDeepBackfillAction(input: {
+export const requestDeepBackfillAction = async (input: {
   repositoryId: string;
-}): Promise<ActionResult<DeepBackfillResult>> {
+}): Promise<ActionResult<DeepBackfillResult>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = backfillInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { repositoryId } = parsed.data;
 
     const subscription = await prisma.userSubscription.findUnique({
@@ -65,21 +67,27 @@ export async function requestDeepBackfillAction(input: {
         },
       },
     });
-    if (!subscription) return fail("NOT_FOUND", "You are not tracking this repository.");
+    if (!subscription) {
+      return fail("NOT_FOUND", "You are not tracking this repository.");
+    }
     const repo = subscription.repository;
     const { fullName } = repo;
     const { hardCap, deepStep, deepCooldownMinutes } = await getBackfillConfig();
     const cooldownMs = deepCooldownMinutes * 60_000;
 
-    if (repo.backfillStatus === "QUEUED" || repo.backfillStatus === "RUNNING")
+    if (repo.backfillStatus === "QUEUED" || repo.backfillStatus === "RUNNING") {
       return ok({ status: "IN_PROGRESS", fullName });
+    }
 
     const retry = repo.backfillStatus === "NONE" || repo.backfillStatus === "ERROR";
     if (!retry) {
-      if (repo.backfillStatus === "PARTIAL" || repo.backfillTarget >= hardCap)
+      if (repo.backfillStatus === "PARTIAL" || repo.backfillTarget >= hardCap) {
         return ok({ status: "AT_CAP", fullName, hardCap });
+      }
       // DONE with no page left to resume from: the whole history is stored.
-      if (repo.backfillNextPage === null) return ok({ status: "COMPLETE", fullName });
+      if (repo.backfillNextPage === null) {
+        return ok({ status: "COMPLETE", fullName });
+      }
     }
 
     const now = Date.now();
@@ -134,7 +142,9 @@ export async function requestDeepBackfillAction(input: {
     revalidatePath("/repositories");
     return ok({ status: "QUEUED", fullName, target, retry });
   } catch (error) {
-    if (error instanceof RealtimeUnavailableError) return fail("UNAVAILABLE", error.message);
+    if (error instanceof RealtimeUnavailableError) {
+      return fail("UNAVAILABLE", error.message);
+    }
     return toActionError(error, "requestDeepBackfillAction");
   }
-}
+};

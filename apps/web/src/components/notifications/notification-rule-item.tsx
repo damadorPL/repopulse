@@ -3,15 +3,12 @@
 import { LoaderCircleIcon, PencilIcon, SendIcon, TrashIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useOptimistic, useState, useTransition, type SubmitEvent } from "react";
+import { useId, useOptimistic, useState, useTransition } from "react";
+import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
 
-import {
-  CHANNEL_INFO,
-  channelLabel,
-  isDeliverableChannel,
-  type DeliverableChannel,
-} from "@repopulse/notifications/channels";
+import { CHANNEL_INFO, channelLabel, isDeliverableChannel } from "@repopulse/notifications/channels";
+import type { DeliverableChannel } from "@repopulse/notifications/channels";
 
 import { TagDot, TagPill } from "@/components/feed/tag-pill";
 import { ChannelIcon } from "@/components/notifications/channel-icon";
@@ -35,11 +32,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import {
-  isEventAllowedForScope,
-  NOTIFICATION_EVENT_LABELS,
-  type NotificationEventValue,
-} from "@/lib/notification-events";
+import { isEventAllowedForScope, NOTIFICATION_EVENT_LABELS } from "@/lib/notification-events";
+import type { NotificationEventValue } from "@/lib/notification-events";
 import { cn } from "@/lib/utils";
 import {
   deleteNotificationRuleAction,
@@ -58,28 +52,28 @@ interface EditRuleDraft {
   events: NotificationEventValue[];
 }
 
-function createRuleDraft(rule: NotificationRuleView, isEmail: boolean): EditRuleDraft {
-  return {
-    scope: rule.tag?.id ?? ALL,
-    destination: isEmail && !rule.usesAccountEmail ? rule.destination : "",
-    onlyMajor: rule.onlyMajorReleases,
-    events: rule.events,
-  };
-}
+const createRuleDraft = (rule: NotificationRuleView, isEmail: boolean): EditRuleDraft => ({
+  scope: rule.tag?.id ?? ALL,
+  destination: isEmail && !rule.usesAccountEmail ? rule.destination : "",
+  onlyMajor: rule.onlyMajorReleases,
+  events: rule.events,
+});
 
-function resolveEditScopeTags(rule: NotificationRuleView, tags: TagPillData[]): TagPillData[] {
-  if (!rule.tag || tags.some((tag) => tag.id === rule.tag?.id)) return tags;
+const resolveEditScopeTags = (rule: NotificationRuleView, tags: TagPillData[]): TagPillData[] => {
+  if (!rule.tag || tags.some((tag) => tag.id === rule.tag?.id)) {
+    return tags;
+  }
   return [...tags, rule.tag];
-}
+};
 
-function computeRulePatch(params: {
+const computeRulePatch = (params: {
   rule: NotificationRuleView;
   draft: EditRuleDraft;
   initial: EditRuleDraft;
   isEmail: boolean;
   smtpConfigured: boolean;
   pending: boolean;
-}) {
+}) => {
   const { rule, draft, initial, isEmail, smtpConfigured, pending } = params;
   const tagScoped = draft.scope !== ALL;
   const effectiveEvents = draft.events.filter((event) => isEventAllowedForScope(event, tagScoped));
@@ -106,9 +100,9 @@ function computeRulePatch(params: {
       ...(eventsChanged ? { events: effectiveEvents } : {}),
     },
   };
-}
+};
 
-export function NotificationRuleItem({
+export const NotificationRuleItem = ({
   rule,
   tags,
   smtpConfigured,
@@ -118,31 +112,33 @@ export function NotificationRuleItem({
   tags: TagPillData[];
   smtpConfigured: boolean;
   canConfigureSmtp?: boolean;
-}) {
+}) => {
   const router = useRouter();
   const label = channelLabel(rule.channel);
   const [enabled, setOptimisticEnabled] = useOptimistic(rule.enabled);
   const [toggling, startToggle] = useTransition();
   const [testing, startTest] = useTransition();
 
-  function toggle(next: boolean) {
+  const toggle = (next: boolean) => {
     startToggle(async () => {
       setOptimisticEnabled(next);
       const result = await toggleNotificationRuleAction({ ruleId: rule.id, enabled: next });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
       toast.success(next ? `${label} rule enabled` : `${label} rule paused`);
     });
-  }
+  };
 
-  function test() {
+  const test = () => {
     startTest(async () => {
       await sendTestWithToast(rule.id, label);
     });
-  }
+  };
 
   return (
     <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 p-4", !enabled && "bg-muted/30")}>
@@ -175,11 +171,11 @@ export function NotificationRuleItem({
                 Major only
               </Badge>
             ) : null}
-            {!enabled ? (
+            {enabled ? null : (
               <Badge variant="secondary" className="rounded-full text-[11px]">
                 Paused
               </Badge>
-            ) : null}
+            )}
           </div>
         </div>
       </div>
@@ -207,9 +203,9 @@ export function NotificationRuleItem({
       </div>
     </li>
   );
-}
+};
 
-function EditRuleScopeField({
+const EditRuleScopeField = ({
   id,
   value,
   tags,
@@ -221,29 +217,27 @@ function EditRuleScopeField({
   tags: TagPillData[];
   disabled: boolean;
   onChange: (value: string) => void;
-}) {
-  return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>Repositories</Label>
-      <Select value={value} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger id={id} className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ALL}>All repositories</SelectItem>
-          {tags.map((tag) => (
-            <SelectItem key={tag.id} value={tag.id}>
-              <TagDot color={tag.colorHex} />
-              Tagged “{tag.name}”
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
+}) => (
+  <div className="grid gap-2">
+    <Label htmlFor={id}>Repositories</Label>
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
+      <SelectTrigger id={id} className="w-full">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={ALL}>All repositories</SelectItem>
+        {tags.map((tag) => (
+          <SelectItem key={tag.id} value={tag.id}>
+            <TagDot color={tag.colorHex} />
+            Tagged “{tag.name}”
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  </div>
+);
 
-function EditRuleDestinationField({
+const EditRuleDestinationField = ({
   id,
   channel,
   currentDestination,
@@ -263,11 +257,36 @@ function EditRuleDestinationField({
   smtpConfigured: boolean;
   canConfigureSmtp: boolean;
   invalid: boolean;
-}) {
-  if (!channel) return null;
+}) => {
+  if (!channel) {
+    return null;
+  }
   const info = CHANNEL_INFO[channel];
   const isEmail = info.destination === "email";
   const emailUnavailable = isEmail && !smtpConfigured;
+
+  let hintContent: ReactNode;
+  if (emailUnavailable) {
+    hintContent = canConfigureSmtp ? (
+      <>
+        Email needs an SMTP server.{" "}
+        <Link href="/admin/email" className="font-medium text-foreground underline underline-offset-2">
+          Set it up in Admin → Email
+        </Link>
+        .
+      </>
+    ) : (
+      "Email isn't set up on this RepoPulse instance yet. Ask the super admin to configure SMTP."
+    );
+  } else if (isEmail) {
+    hintContent = info.hint;
+  } else {
+    hintContent = (
+      <>
+        Current: <code className="font-mono text-[11px]">{currentDestination}</code>. Leave empty to keep it.
+      </>
+    );
+  }
 
   return (
     <div className="grid gap-2">
@@ -279,7 +298,9 @@ function EditRuleDestinationField({
         type={isEmail ? "email" : "url"}
         inputMode={isEmail ? "email" : "url"}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
         placeholder={isEmail ? info.placeholder : "Leave empty to keep current URL"}
         autoComplete="off"
         spellCheck={false}
@@ -289,31 +310,13 @@ function EditRuleDestinationField({
         aria-describedby={`${id}-hint`}
       />
       <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-        {emailUnavailable ? (
-          canConfigureSmtp ? (
-            <>
-              Email needs an SMTP server.{" "}
-              <Link href="/admin/email" className="font-medium text-foreground underline underline-offset-2">
-                Set it up in Admin → Email
-              </Link>
-              .
-            </>
-          ) : (
-            "Email isn't set up on this RepoPulse instance yet. Ask the super admin to configure SMTP."
-          )
-        ) : isEmail ? (
-          info.hint
-        ) : (
-          <>
-            Current: <code className="font-mono text-[11px]">{currentDestination}</code>. Leave empty to keep it.
-          </>
-        )}
+        {hintContent}
       </p>
     </div>
   );
-}
+};
 
-function EditRuleMajorCheckbox({
+const EditRuleMajorCheckbox = ({
   id,
   checked,
   disabled,
@@ -323,28 +326,28 @@ function EditRuleMajorCheckbox({
   checked: boolean;
   disabled: boolean;
   onChange: (checked: boolean) => void;
-}) {
-  return (
-    <Label htmlFor={id} className="items-start font-normal">
-      <Checkbox
-        id={id}
-        className="mt-0.5"
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={(v) => onChange(v === true)}
-      />
-      <span className="grid gap-0.5">
-        Only major releases
-        <span className="text-xs text-muted-foreground">
-          Skip minor, patch and pre-releases (for example v2.0.0, but not v2.0.1). Dependency notifications follow each
-          project&apos;s own notification level.
-        </span>
+}) => (
+  <Label htmlFor={id} className="items-start font-normal">
+    <Checkbox
+      id={id}
+      className="mt-0.5"
+      checked={checked}
+      disabled={disabled}
+      onCheckedChange={(v) => {
+        onChange(v === true);
+      }}
+    />
+    <span className="grid gap-0.5">
+      Only major releases
+      <span className="text-xs text-muted-foreground">
+        Skip minor, patch and pre-releases (for example v2.0.0, but not v2.0.1). Dependency notifications follow each
+        project&apos;s own notification level.
       </span>
-    </Label>
-  );
-}
+    </span>
+  </Label>
+);
 
-function EditRuleForm({
+const EditRuleForm = ({
   rule,
   label,
   tags,
@@ -362,7 +365,7 @@ function EditRuleForm({
   pending: boolean;
   onPendingChange: (start: () => Promise<void>) => void;
   onSaved: () => void;
-}) {
+}) => {
   const router = useRouter();
   const ids = { scope: useId(), dest: useId(), major: useId() };
   const channel = isDeliverableChannel(rule.channel) ? rule.channel : null;
@@ -382,13 +385,15 @@ function EditRuleForm({
     pending,
   });
 
-  function save(event: SubmitEvent<HTMLFormElement>) {
+  const save = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     onPendingChange(async () => {
       const result = await updateNotificationRuleAction({ ruleId: rule.id, ...patch });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         setError(result.error.message);
         toast.error(result.error.message);
         return;
@@ -396,7 +401,7 @@ function EditRuleForm({
       onSaved();
       toast.success(`${label} rule updated`);
     });
-  }
+  };
 
   return (
     <form onSubmit={save} noValidate className="grid gap-4">
@@ -412,7 +417,9 @@ function EditRuleForm({
         value={draft.scope}
         tags={scopeTags}
         disabled={pending}
-        onChange={(scope) => setDraft((current) => ({ ...current, scope }))}
+        onChange={(scope) => {
+          setDraft((current) => ({ ...current, scope }));
+        }}
       />
 
       <EditRuleDestinationField
@@ -445,10 +452,12 @@ function EditRuleForm({
         id={ids.major}
         checked={draft.onlyMajor}
         disabled={pending}
-        onChange={(onlyMajor) => setDraft((current) => ({ ...current, onlyMajor }))}
+        onChange={(onlyMajor) => {
+          setDraft((current) => ({ ...current, onlyMajor }));
+        }}
       />
 
-      {error ? (
+      {error !== null && error !== "" ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
@@ -467,9 +476,9 @@ function EditRuleForm({
       </DialogFooter>
     </form>
   );
-}
+};
 
-function EditRuleButton({
+const EditRuleButton = ({
   rule,
   label,
   tags,
@@ -481,7 +490,7 @@ function EditRuleButton({
   tags: TagPillData[];
   smtpConfigured: boolean;
   canConfigureSmtp: boolean;
-}) {
+}) => {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -489,7 +498,9 @@ function EditRuleButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!pending) setOpen(next);
+        if (!pending) {
+          setOpen(next);
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -507,32 +518,38 @@ function EditRuleButton({
             smtpConfigured={smtpConfigured}
             canConfigureSmtp={canConfigureSmtp}
             pending={pending}
-            onPendingChange={(run) => startTransition(run)}
-            onSaved={() => setOpen(false)}
+            onPendingChange={(run) => {
+              startTransition(run);
+            }}
+            onSaved={() => {
+              setOpen(false);
+            }}
           />
         ) : null}
       </DialogContent>
     </Dialog>
   );
-}
+};
 
-function DeleteRuleButton({ ruleId, label }: { ruleId: string; label: string }) {
+const DeleteRuleButton = ({ ruleId, label }: { ruleId: string; label: string }) => {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  function remove() {
+  const remove = () => {
     startTransition(async () => {
       const result = await deleteNotificationRuleAction({ ruleId });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
       setOpen(false);
       toast.success(`${label} rule deleted`);
     });
-  }
+  };
 
   return (
     <ConfirmDialog
@@ -556,4 +573,4 @@ function DeleteRuleButton({ ruleId, label }: { ruleId: string; label: string }) 
       onConfirm={remove}
     />
   );
-}
+};

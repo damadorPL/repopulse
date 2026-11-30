@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { depsNotifyJobId, type DepsNotifyJobData } from "@repopulse/queue";
+import { depsNotifyJobId } from "@repopulse/queue";
+import type { DepsNotifyJobData } from "@repopulse/queue";
 
 import {
   flushNotificationOutbox,
@@ -25,9 +26,9 @@ const setup = () => {
   return { db: prisma as never, prisma, queue };
 };
 
-afterEach(() => vi.useRealTimers());
-
 describe("dependency notification outbox", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("retains a durable intent on Redis failure and enqueues it on recovery", async () => {
     const { db, prisma, queue } = setup();
     await storeNotificationIntents(db, [data]);
@@ -49,7 +50,7 @@ describe("dependency notification outbox", () => {
     remove.mockRejectedValueOnce(new Error("Database unavailable"));
     await expect(flushNotificationOutbox(db, queue)).rejects.toThrow("Database unavailable");
     await flushNotificationOutbox(db, queue);
-    expect(queue.addBulk.mock.calls[0]).toEqual(queue.addBulk.mock.calls[1]);
+    expect(queue.addBulk.mock.calls[0]).toStrictEqual(queue.addBulk.mock.calls[1]);
     expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
   });
 
@@ -61,7 +62,7 @@ describe("dependency notification outbox", () => {
     const stop = startNotificationOutbox(db, queue);
     await vi.advanceTimersByTimeAsync(0);
     expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(5000);
     expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
     await stop();
     await vi.advanceTimersByTimeAsync(10_000);
@@ -71,29 +72,26 @@ describe("dependency notification outbox", () => {
   it("serializes concurrent flush calls with a single-flight guard", async () => {
     const { db, prisma, queue } = setup();
     await storeNotificationIntents(db, [data]);
-    let releaseAddBulk!: () => void;
-    queue.addBulk.mockImplementationOnce(
-      () =>
-        new Promise<never[]>((resolve) => {
-          releaseAddBulk = () => resolve([]);
-        }),
-    );
+    const { promise: pendingAddBulk, resolve: resolveAddBulk } = Promise.withResolvers<never[]>();
+    queue.addBulk.mockImplementationOnce(async () => await pendingAddBulk);
 
     const first = flushNotificationOutbox(db, queue);
     const second = flushNotificationOutbox(db, queue);
-    await vi.waitFor(() => expect(queue.addBulk).toHaveBeenCalledTimes(1));
-    releaseAddBulk();
+    await vi.waitFor(() => {
+      expect(queue.addBulk).toHaveBeenCalledOnce();
+    });
+    resolveAddBulk([]);
     const [count1, count2] = await Promise.all([first, second]);
     expect(count1).toBe(1);
     expect(count2).toBe(1);
-    expect(queue.addBulk).toHaveBeenCalledTimes(1);
+    expect(queue.addBulk).toHaveBeenCalledOnce();
     expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
   });
 
   it("drains multiple batches up to MAX_FLUSH_BATCHES", async () => {
     const { db, prisma, queue } = setup();
     const total = MAX_FLUSH_BATCHES * OUTBOX_BATCH_SIZE + 5;
-    for (let i = 0; i < total; i++) {
+    for (let i = 0; i < total; i += 1) {
       prisma.dependencyNotificationOutbox.rows.push({
         id: `job-${String(i).padStart(4, "0")}`,
         projectId: "p1",

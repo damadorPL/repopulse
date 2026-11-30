@@ -6,12 +6,14 @@ import {
   MAX_SANDBOX_BODY_BYTES,
   readLockfile,
   sandboxHealthSchema,
-  type DependencyEcosystem,
-  type LockErrorCode,
-  type LockRequest,
-  type PackageManager,
-  type SandboxHealth,
 } from "@repopulse/deps";
+import type { DependencyEcosystem, LockErrorCode, LockRequest, PackageManager, SandboxHealth } from "@repopulse/deps";
+
+import { SandboxBusyError } from "./sandbox-busy-error.js";
+import { SandboxUnavailableError } from "./sandbox-unavailable-error.js";
+
+export { SandboxBusyError } from "./sandbox-busy-error.js";
+export { SandboxUnavailableError } from "./sandbox-unavailable-error.js";
 
 /**
  * HTTP client of `deps-sandbox`: `POST /v1/lock` with the bearer token, a timeout above the
@@ -21,25 +23,9 @@ import {
 
 /** Above `DEPS_SANDBOX_TIMEOUT_MS` (300 s), so the sandbox reports its own timeout first. */
 const SANDBOX_LOCK_TIMEOUT_MS = 330_000;
-const SANDBOX_HEALTH_TIMEOUT_MS = 3_000;
+const SANDBOX_HEALTH_TIMEOUT_MS = 3000;
 /** base64 inflates by 4/3; plus JSON framing. */
 const MAX_RESPONSE_BYTES = Math.ceil((MAX_LOCKFILE_BYTES * 4) / 3) + 64 * 1024;
-
-/** The sandbox runs one job at a time and answered 503 `BUSY`: retry the job later (BullMQ backoff). */
-export class SandboxBusyError extends Error {
-  constructor() {
-    super("The lockfile sandbox is busy with another job.");
-    this.name = "SandboxBusyError";
-  }
-}
-
-/** Unreachable, timed out, or answered something that is not the contract. Transient: retried. */
-export class SandboxUnavailableError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SandboxUnavailableError";
-  }
-}
 
 /**
  * The sandbox could not produce a lockfile (`ok: false`), or its lockfile failed validation. Permanent. `message`
@@ -72,9 +58,9 @@ const USER_MESSAGES: Record<LockErrorCode, string> = {
 
 export interface SandboxClient {
   /** Returns the new lockfile text (decoded); throws the errors above. */
-  lock(request: LockRequest, signal?: AbortSignal): Promise<{ path: string; text: string }>;
+  lock: (request: LockRequest, signal?: AbortSignal) => Promise<{ path: string; text: string }>;
   /** `GET /health`; `null` when unreachable or malformed. */
-  health(): Promise<SandboxHealth | null>;
+  health: () => Promise<SandboxHealth | null>;
 }
 
 export interface SandboxClientOptions {
@@ -84,19 +70,21 @@ export interface SandboxClientOptions {
   timeoutMs?: number;
 }
 
-function withTimeout(ms: number, signal?: AbortSignal): AbortSignal {
+const withTimeout = (ms: number, signal?: AbortSignal): AbortSignal => {
   const timeout = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
-}
+};
 
-export function createSandboxClient(options: SandboxClientOptions): SandboxClient {
+export const createSandboxClient = (options: SandboxClientOptions): SandboxClient => {
   const fetchImpl = options.fetch ?? fetch;
-  const base = options.baseUrl.replace(/\/+$/, "");
+  const base = options.baseUrl.replace(/\/+$/u, "");
 
   return {
     async lock(request, signal) {
       const parsed = lockRequestSchema.safeParse(request);
-      if (!parsed.success) throw new SandboxLockError("BAD_REQUEST", "The lockfile request is invalid.");
+      if (!parsed.success) {
+        throw new SandboxLockError("BAD_REQUEST", "The lockfile request is invalid.");
+      }
       const body = JSON.stringify(parsed.data);
       if (Buffer.byteLength(body) > MAX_SANDBOX_BODY_BYTES) {
         throw new SandboxLockError("TOO_LARGE", USER_MESSAGES.TOO_LARGE);
@@ -110,7 +98,9 @@ export function createSandboxClient(options: SandboxClientOptions): SandboxClien
           signal: withTimeout(options.timeoutMs ?? SANDBOX_LOCK_TIMEOUT_MS, signal),
         });
       } catch (error) {
-        if (signal?.aborted) throw error;
+        if (signal?.aborted === true) {
+          throw error;
+        }
         const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
         throw new SandboxUnavailableError(
           timedOut ? "The lockfile sandbox did not answer in time." : "The lockfile sandbox is unreachable.",
@@ -118,40 +108,52 @@ export function createSandboxClient(options: SandboxClientOptions): SandboxClien
       }
 
       const text = await response.text();
-      if (text.length > MAX_RESPONSE_BYTES)
+      if (text.length > MAX_RESPONSE_BYTES) {
         throw new SandboxLockError("INVALID_LOCKFILE", "The regenerated lockfile is too large.");
+      }
       let json: unknown;
       try {
         json = JSON.parse(text);
       } catch {
-        if (response.status === 503) throw new SandboxBusyError();
+        if (response.status === 503) {
+          throw new SandboxBusyError();
+        }
         throw new SandboxUnavailableError(
           `The lockfile sandbox answered HTTP ${response.status} without a valid body.`,
         );
       }
       const result = lockResponseSchema.safeParse(json);
       if (!result.success) {
-        if (response.status === 503) throw new SandboxBusyError();
+        if (response.status === 503) {
+          throw new SandboxBusyError();
+        }
         throw new SandboxUnavailableError(
           `The lockfile sandbox answered HTTP ${response.status} outside the contract.`,
         );
       }
-      const data = result.data;
+      const { data } = result;
       if (!data.ok) {
-        if (data.code === "BUSY") throw new SandboxBusyError();
+        if (data.code === "BUSY") {
+          throw new SandboxBusyError();
+        }
         throw new SandboxLockError(data.code, USER_MESSAGES[data.code], data.stderrTail);
       }
-      if (!response.ok) throw new SandboxUnavailableError(`The lockfile sandbox answered HTTP ${response.status}.`);
+      if (!response.ok) {
+        throw new SandboxUnavailableError(`The lockfile sandbox answered HTTP ${response.status}.`);
+      }
       const bytes = Buffer.from(data.lockfile.contentBase64, "base64");
-      if (bytes.byteLength > MAX_LOCKFILE_BYTES)
+      if (bytes.byteLength > MAX_LOCKFILE_BYTES) {
         throw new SandboxLockError("INVALID_LOCKFILE", "The regenerated lockfile is too large.");
-      return { path: data.lockfile.path, text: bytes.toString("utf8") };
+      }
+      return { path: data.lockfile.path, text: bytes.toString("utf-8") };
     },
 
     async health() {
       try {
         const response = await fetchImpl(`${base}/health`, { signal: AbortSignal.timeout(SANDBOX_HEALTH_TIMEOUT_MS) });
-        if (!response.ok) return null;
+        if (!response.ok) {
+          return null;
+        }
         const parsed = sandboxHealthSchema.safeParse(await response.json());
         return parsed.success ? parsed.data : null;
       } catch {
@@ -159,7 +161,7 @@ export function createSandboxClient(options: SandboxClientOptions): SandboxClien
       }
     },
   };
-}
+};
 
 export interface LockfileExpectation {
   packageManager: PackageManager;
@@ -168,27 +170,30 @@ export interface LockfileExpectation {
   /** `formatVersion` read from the current lockfile (must be kept). */
   inputFormatVersion: string | null;
   /** Each importer (manifest) whose planned upgrades must resolve to their targets. */
-  importers: ReadonlyArray<{
+  importers: readonly {
     importer: string;
     ecosystem: DependencyEcosystem;
-    dependencies: ReadonlyArray<{ name: string; declared: string }>;
-    expected: ReadonlyArray<{ name: string; version: string }>;
-  }>;
+    dependencies: readonly { name: string; declared: string }[];
+    expected: readonly { name: string; version: string }[];
+  }[];
 }
 
-function failLockfileValidation(detail: string): never {
+const failLockfileValidation: (detail: string) => never = (detail) => {
   throw new SandboxLockError("INVALID_LOCKFILE", `The regenerated lockfile was rejected: ${detail}.`);
-}
+};
 
 /**
  * Worker-side validation of a sandbox lockfile: only the expected path, ≤ 20 MiB, parses with
  * `readLockfile`, the same format version as the input, and every planned dependency resolves to its target.
  * Throws {@link SandboxLockError} (`INVALID_LOCKFILE`) otherwise.
  */
-export function validateLockfile(result: { path: string; text: string }, expectation: LockfileExpectation): void {
-  if (result.path !== expectation.expectLockfile)
+export const validateLockfile = (result: { path: string; text: string }, expectation: LockfileExpectation): void => {
+  if (result.path !== expectation.expectLockfile) {
     failLockfileValidation(`unexpected path ${JSON.stringify(result.path)}`);
-  if (Buffer.byteLength(result.text) > MAX_LOCKFILE_BYTES) failLockfileValidation("it is larger than 20 MiB");
+  }
+  if (Buffer.byteLength(result.text) > MAX_LOCKFILE_BYTES) {
+    failLockfileValidation("it is larger than 20 MiB");
+  }
   for (const importer of expectation.importers) {
     const read = readLockfile({
       packageManager: expectation.packageManager,
@@ -197,7 +202,9 @@ export function validateLockfile(result: { path: string; text: string }, expecta
       importer: importer.importer,
       dependencies: importer.dependencies,
     });
-    if (read.warnings.length > 0) failLockfileValidation("it could not be parsed");
+    if (read.warnings.length > 0) {
+      failLockfileValidation("it could not be parsed");
+    }
     if (read.formatVersion !== expectation.inputFormatVersion) {
       failLockfileValidation(
         `its format changed from ${expectation.inputFormatVersion ?? "unknown"} to ${read.formatVersion ?? "unknown"}`,
@@ -205,9 +212,13 @@ export function validateLockfile(result: { path: string; text: string }, expecta
     }
     for (const planned of importer.expected) {
       const resolved = read.versions.get(planned.name);
-      if (!resolved || compareVersions(importer.ecosystem, resolved, planned.version) !== 0) {
+      if (
+        resolved === undefined ||
+        resolved.length === 0 ||
+        compareVersions(importer.ecosystem, resolved, planned.version) !== 0
+      ) {
         failLockfileValidation(`${planned.name} resolves to ${resolved ?? "nothing"} instead of ${planned.version}`);
       }
     }
   }
-}
+};

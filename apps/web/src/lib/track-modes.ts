@@ -6,39 +6,46 @@
  */
 export type TrackModeValue = "RELEASES" | "TAGS_AND_COMMITS" | "NONE";
 
-export const TRACK_MODE_OPTIONS: ReadonlyArray<{ value: TrackModeValue; label: string; short: string; hint: string }> =
-  [
-    { value: "RELEASES", label: "Releases only", short: "Releases", hint: "GitHub Releases." },
-    {
-      value: "TAGS_AND_COMMITS",
-      label: "Releases + tags",
-      short: "Releases + tags",
-      hint: "Also Git tags without a release.",
-    },
-    { value: "NONE", label: "No releases", short: "No releases", hint: "Only commits to watched files and folders." },
-  ];
+export const TRACK_MODE_OPTIONS: readonly { value: TrackModeValue; label: string; short: string; hint: string }[] = [
+  { value: "RELEASES", label: "Releases only", short: "Releases", hint: "GitHub Releases." },
+  {
+    value: "TAGS_AND_COMMITS",
+    label: "Releases + tags",
+    short: "Releases + tags",
+    hint: "Also Git tags without a release.",
+  },
+  { value: "NONE", label: "No releases", short: "No releases", hint: "Only commits to watched files and folders." },
+];
 
 export const PATHS_OPTION = { label: "Files / folders", hint: "Commits that change specific paths." } as const;
 
 export const NOTHING_TRACKED_MESSAGE = "Track releases, files / folders, or both.";
 
-export function isTrackMode(value: string): value is TrackModeValue {
-  return TRACK_MODE_OPTIONS.some((option) => option.value === value);
-}
+export const isTrackMode = (value: string): value is TrackModeValue =>
+  TRACK_MODE_OPTIONS.some((option) => option.value === value);
 
 /** A subscription must follow something: releases (with or without tags), watched paths, or both. */
-export function tracksSomething(trackMode: TrackModeValue, trackPaths: boolean): boolean {
-  return trackMode !== "NONE" || trackPaths;
-}
+export const tracksSomething = (trackMode: TrackModeValue, trackPaths: boolean): boolean =>
+  trackMode !== "NONE" || trackPaths;
 
 /** Read-only summary of what a subscription tracks: `Releases + tags · Files / folders · Includes pre-releases`. */
-export function trackingSummary(trackMode: TrackModeValue, trackPaths: boolean, includePrereleases: boolean): string {
+export const trackingSummary = (
+  trackMode: TrackModeValue,
+  trackPaths: boolean,
+  includePrereleases: boolean,
+): string => {
   const parts: string[] = [];
   if (trackMode !== "NONE") {
     const option = TRACK_MODE_OPTIONS.find((o) => o.value === trackMode);
-    if (option) parts.push(option.label);
+    if (option) {
+      parts.push(option.label);
+    }
   }
-  if (trackPaths) parts.push(PATHS_OPTION.label);
-  if (includePrereleases && trackMode !== "NONE") parts.push("Includes pre-releases");
+  if (trackPaths) {
+    parts.push(PATHS_OPTION.label);
+  }
+  if (includePrereleases && trackMode !== "NONE") {
+    parts.push("Includes pre-releases");
+  }
   return parts.join(" · ");
-}
+};

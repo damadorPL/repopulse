@@ -6,24 +6,19 @@ import { nextCookies } from "better-auth/next-js";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 
-import { encryptToken, prisma, type Prisma, type User as DbUser } from "@repopulse/db";
+import { encryptToken, prisma } from "@repopulse/db";
+import type { Prisma, User as DbUser } from "@repopulse/db";
 
 import { mapGitHubProfileToUser } from "@/lib/github-profile";
 import { INVITE_COOKIE } from "@/lib/invites";
 import { admitNewGitHubUser } from "@/server/registration";
 
+export { ForbiddenError } from "./forbidden-error";
+
 export class UnauthorizedError extends Error {
   constructor(message = "You must be signed in to do that.") {
     super(message);
     this.name = "UnauthorizedError";
-  }
-}
-
-/** Signed in, but not allowed: instance settings are for the super admin only. */
-export class ForbiddenError extends Error {
-  constructor(message = "Only the super admin can change instance settings.") {
-    super(message);
-    this.name = "ForbiddenError";
   }
 }
 
@@ -34,24 +29,23 @@ const pendingAccountTokenUpdates = new WeakMap<object, string>();
 const prismaWithTxTracking = new Proxy(prisma, {
   get(target, prop) {
     if (prop === "$transaction") {
-      return (
+      return async (
         fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
         options?: Parameters<typeof prisma.$transaction>[1],
-      ) => target.$transaction((tx) => txStorage.run(tx, () => fn(tx)), options);
+      ) => await target.$transaction(async (tx) => await txStorage.run(tx, async () => await fn(tx)), options);
     }
     const value: unknown = Reflect.get(target, prop, target);
     if (typeof value === "function") {
-      return (value as { bind(thisArg: object): unknown }).bind(target);
+      return (value as { bind: (thisArg: object) => unknown }).bind(target);
     }
     return value;
   },
 });
 
-function resolveBaseUrl(): string | undefined {
-  return process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? process.env.BETTER_AUTH_URL ?? undefined;
-}
+const resolveBaseUrl = (): string | undefined =>
+  process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? process.env.BETTER_AUTH_URL ?? undefined;
 
-function resolveTrustedOrigins(): string[] {
+const resolveTrustedOrigins = (): string[] => {
   const candidates = [
     process.env.AUTH_URL,
     process.env.NEXTAUTH_URL,
@@ -60,7 +54,9 @@ function resolveTrustedOrigins(): string[] {
   ];
   const origins = new Set<string>();
   for (const raw of candidates) {
-    if (!raw) continue;
+    if (raw === undefined || raw.length === 0) {
+      continue;
+    }
     try {
       origins.add(new URL(raw).origin);
     } catch {
@@ -68,31 +64,33 @@ function resolveTrustedOrigins(): string[] {
     }
   }
   return [...origins];
-}
+};
 
-async function readInviteCookieSafely(): Promise<{
+const readInviteCookieSafely = async (): Promise<{
   token: string | undefined;
   cookieStore: Awaited<ReturnType<typeof cookies>> | null;
-}> {
+}> => {
   try {
     const cookieStore = await cookies();
     return { token: cookieStore.get(INVITE_COOKIE)?.value, cookieStore };
   } catch {
     return { token: undefined, cookieStore: null };
   }
-}
+};
 
-function resolveSecret(): string | undefined {
+const resolveSecret = (): string | undefined => {
   const configured = process.env.AUTH_SECRET ?? process.env.BETTER_AUTH_SECRET;
-  if (configured) return configured;
+  if (configured !== undefined && configured.length > 0) {
+    return configured;
+  }
   // Next.js sets NEXT_PHASE=phase-production-build during `next build` (e.g. Docker builds before runtime secrets exist).
   if (process.env.NEXT_PHASE === "phase-production-build") {
     return "repopulse-build-placeholder-secret-not-used-at-runtime";
   }
   return undefined;
-}
+};
 
-function createAuth() {
+const createAuth = () => {
   const trustedOrigins = resolveTrustedOrigins();
 
   return betterAuth({
@@ -158,13 +156,13 @@ function createAuth() {
                 // Cookie writes may be unavailable here; the short-lived cookie expires itself.
               }
             }
-            if (decision.claimedInviteTokenHash && context) {
+            if (decision.claimedInviteTokenHash !== null && decision.claimedInviteTokenHash.length > 0 && context) {
               pendingClaimedInvites.set(context, decision.claimedInviteTokenHash);
             }
-            if (decision.isSuperAdmin) {
-              return { data: { isSuperAdmin: true } };
+            if (!decision.isSuperAdmin) {
+              return;
             }
-            return undefined;
+            return { data: { isSuperAdmin: true } };
           },
         },
       },
@@ -174,7 +172,7 @@ function createAuth() {
             const db = txStorage.getStore() ?? prisma;
             if (context) {
               const claimedTokenHash = pendingClaimedInvites.get(context);
-              if (claimedTokenHash) {
+              if (claimedTokenHash !== undefined && claimedTokenHash.length > 0) {
                 pendingClaimedInvites.delete(context);
                 await db.invite.update({
                   where: { tokenHash: claimedTokenHash },
@@ -204,6 +202,7 @@ function createAuth() {
           },
         },
         update: {
+          // oxlint-disable-next-line eslint/require-await -- Better Auth databaseHooks.account.update.before requires a Promise return.
           async before(account, context) {
             if (typeof account.accessToken === "string" && account.accessToken.length > 0 && context) {
               pendingAccountTokenUpdates.set(context, encryptToken(account.accessToken));
@@ -219,7 +218,7 @@ function createAuth() {
           async after(account, context) {
             if (account.providerId === "github" && context) {
               const encrypted = pendingAccountTokenUpdates.get(context);
-              if (encrypted) {
+              if (encrypted !== undefined && encrypted.length > 0) {
                 pendingAccountTokenUpdates.delete(context);
                 const db = txStorage.getStore() ?? prisma;
                 await db.user.update({
@@ -234,7 +233,7 @@ function createAuth() {
     },
     plugins: [nextCookies()],
   });
-}
+};
 
 type BetterAuthInstance = ReturnType<typeof createAuth>;
 
@@ -242,10 +241,10 @@ declare global {
   var betterAuthInstance: BetterAuthInstance | undefined;
 }
 
-function getAuth(): BetterAuthInstance {
+const getAuth = (): BetterAuthInstance => {
   globalThis.betterAuthInstance ??= createAuth();
   return globalThis.betterAuthInstance;
-}
+};
 
 /**
  * Better Auth instance — GitHub OAuth with database-backed sessions.
@@ -260,12 +259,12 @@ function getAuth(): BetterAuthInstance {
 export const auth: BetterAuthInstance = new Proxy({} as BetterAuthInstance, {
   get(_target, prop) {
     if (prop === "then" || prop === "__esModule" || typeof prop === "symbol") {
-      return undefined;
+      return;
     }
     const instance = getAuth();
     const value: unknown = Reflect.get(instance, prop, instance);
     if (typeof value === "function") {
-      return (value as { bind(thisArg: object): unknown }).bind(instance);
+      return (value as { bind: (thisArg: object) => unknown }).bind(instance);
     }
     return value;
   },
@@ -286,7 +285,7 @@ export const getCurrentUserOrThrow = cache(async (): Promise<DbUser> => {
   const requestHeaders = await headers();
   const session = await auth.api.getSession({ headers: requestHeaders });
   const sessionUser = session?.user;
-  if (!sessionUser?.id) {
+  if (sessionUser === undefined || sessionUser.id.length === 0) {
     throw new UnauthorizedError();
   }
   return {

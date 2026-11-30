@@ -18,16 +18,14 @@ export const metadata: Metadata = { title: "GitHub App · Admin · RepoPulse" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-function first(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
+const first = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);
 
-export default async function AdminGitHubAppPage({ searchParams }: { searchParams: SearchParams }) {
+const AdminGitHubAppPage = async ({ searchParams }: { searchParams: SearchParams }) => {
   const admin = await requireSuperAdmin();
   const [app, params] = await Promise.all([getGitHubAppView(admin.githubLogin), searchParams]);
   const created = first(params.created) === "1";
   const error = callbackErrorMessage(first(params.error));
-  const appBaseUrl = resolveAppBaseUrl().replace(/\/+$/, "");
+  const appBaseUrl = resolveAppBaseUrl().replace(/\/+$/u, "");
 
   return (
     <div className="space-y-6">
@@ -48,7 +46,7 @@ export default async function AdminGitHubAppPage({ searchParams }: { searchParam
           <span>The GitHub App was created and saved. Members can now install it from their dependency projects.</span>
         </p>
       ) : null}
-      {error ? (
+      {error !== null && error.length > 0 ? (
         <p
           role="alert"
           className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
@@ -74,4 +72,6 @@ export default async function AdminGitHubAppPage({ searchParams }: { searchParam
       </p>
     </div>
   );
-}
+};
+
+export default AdminGitHubAppPage;

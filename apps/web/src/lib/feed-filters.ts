@@ -38,19 +38,18 @@ export const PARAM = {
 
 type RawParams = URLSearchParams | Record<string, string | string[] | undefined>;
 
-function read(params: RawParams, key: string): string | undefined {
+const read = (params: RawParams, key: string): string | undefined => {
   const value = params instanceof URLSearchParams ? params.get(key) : params[key];
   const first = Array.isArray(value) ? value[0] : value;
   const trimmed = first?.trim();
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : undefined;
-}
+};
 
 /** Ids/slugs are short url-safe tokens; anything else is ignored rather than queried. */
-function token(value: string | undefined): string | undefined {
-  return value && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : undefined;
-}
+const token = (value: string | undefined): string | undefined =>
+  value !== undefined && /^[A-Za-z0-9_-]{1,64}$/u.test(value) ? value : undefined;
 
-export function parseFeedFilters(params: RawParams): FeedFilters {
+export const parseFeedFilters = (params: RawParams): FeedFilters => {
   const semver = read(params, PARAM.semver)?.toUpperCase();
   const sort = read(params, PARAM.sort);
   const q = read(params, PARAM.q);
@@ -59,34 +58,44 @@ export function parseFeedFilters(params: RawParams): FeedFilters {
     repositoryId: token(read(params, PARAM.repo)),
     onlyUnread: read(params, PARAM.unread) === "1",
     semverType: SEMVER_TYPES.find((type) => type === semver),
-    searchQuery: q ? q.slice(0, MAX_SEARCH_LENGTH) : undefined,
+    searchQuery: q?.slice(0, MAX_SEARCH_LENGTH),
     sort: FEED_SORTS.find((s) => s === sort) ?? "newest",
   };
-}
+};
 
-export function parseReleaseParam(params: RawParams): string | undefined {
-  return token(read(params, PARAM.release));
-}
+export const parseReleaseParam = (params: RawParams): string | undefined => token(read(params, PARAM.release));
 
 /** Serializes filters to search params (defaults omitted to keep URLs short). */
-function feedSearchParams(filters: Partial<FeedFilters>, releaseId?: string | null): URLSearchParams {
+const feedSearchParams = (filters: Partial<FeedFilters>, releaseId?: string | null): URLSearchParams => {
   const params = new URLSearchParams();
-  if (filters.tagSlug) params.set(PARAM.tag, filters.tagSlug);
-  if (filters.repositoryId) params.set(PARAM.repo, filters.repositoryId);
-  if (filters.onlyUnread) params.set(PARAM.unread, "1");
-  if (filters.semverType) params.set(PARAM.semver, filters.semverType.toLowerCase());
-  if (filters.searchQuery) params.set(PARAM.q, filters.searchQuery);
-  if (filters.sort && filters.sort !== "newest") params.set(PARAM.sort, filters.sort);
-  if (releaseId) params.set(PARAM.release, releaseId);
+  if (filters.tagSlug !== undefined && filters.tagSlug.length > 0) {
+    params.set(PARAM.tag, filters.tagSlug);
+  }
+  if (filters.repositoryId !== undefined && filters.repositoryId.length > 0) {
+    params.set(PARAM.repo, filters.repositoryId);
+  }
+  if (filters.onlyUnread === true) {
+    params.set(PARAM.unread, "1");
+  }
+  if (filters.semverType) {
+    params.set(PARAM.semver, filters.semverType.toLowerCase());
+  }
+  if (filters.searchQuery !== undefined && filters.searchQuery.length > 0) {
+    params.set(PARAM.q, filters.searchQuery);
+  }
+  if (filters.sort && filters.sort !== "newest") {
+    params.set(PARAM.sort, filters.sort);
+  }
+  if (releaseId !== undefined && releaseId !== null && releaseId.length > 0) {
+    params.set(PARAM.release, releaseId);
+  }
   return params;
-}
+};
 
-export function feedHref(filters: Partial<FeedFilters> = {}, releaseId?: string | null): Route {
+export const feedHref = (filters: Partial<FeedFilters> = {}, releaseId?: string | null): Route => {
   const query = feedSearchParams(filters, releaseId).toString();
   return query ? `/?${query}` : "/";
-}
+};
 
 /** Stable identity of a filter combination (ignores the open release). */
-export function feedFiltersKey(filters: FeedFilters): string {
-  return feedSearchParams(filters).toString();
-}
+export const feedFiltersKey = (filters: FeedFilters): string => feedSearchParams(filters).toString();

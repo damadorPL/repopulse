@@ -5,31 +5,32 @@ import type { ReactNode } from "react";
 
 import { RelativeTime } from "@/components/feed/relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
-import { computeActivityStats, type ActivityItem } from "@/lib/activity-grid";
+import { computeActivityStats } from "@/lib/activity-grid";
+import type { ActivityItem } from "@/lib/activity-grid";
 
 import { useClientNow } from "./use-client-now";
 
-function Stat({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 truncate text-sm font-medium tabular-nums">{children}</dd>
-    </div>
-  );
-}
+const Stat = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="min-w-0">
+    <dt className="text-xs text-muted-foreground">{label}</dt>
+    <dd className="mt-0.5 truncate text-sm font-medium tabular-nums">{children}</dd>
+  </div>
+);
 
-function formatDays(days: number): string {
-  if (days < 1) return "under a day";
+const formatDays = (days: number): string => {
+  if (days < 1) {
+    return "under a day";
+  }
   const rounded = Math.round(days);
   return `${rounded} day${rounded === 1 ? "" : "s"}`;
-}
+};
 
 /**
  * Totals next to the activity grid: updates in the last 12 months, last update, median days between
  * releases (releases and tags only), busiest month and the current streak of weeks with an update.
  * Computed in the browser, in the viewer's time zone, like the grid.
  */
-export function ActivityStats({ items }: { items: ActivityItem[] }) {
+export const ActivityStats = ({ items }: { items: ActivityItem[] }) => {
   const now = useClientNow();
   const stats = now ? computeActivityStats(items, now) : null;
 
@@ -62,4 +63,4 @@ export function ActivityStats({ items }: { items: ActivityItem[] }) {
       </Stat>
     </dl>
   );
-}
+};

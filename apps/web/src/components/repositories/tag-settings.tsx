@@ -17,7 +17,7 @@ import { AssignTagsPopover } from "./assign-tags-popover";
  * The Tags section of the repository settings page: the assigned tags with remove
  * buttons, the existing tag picker, and the tag manager.
  */
-export function TagSettings({
+export const TagSettings = ({
   subscriptionId,
   fullName,
   assigned,
@@ -30,25 +30,27 @@ export function TagSettings({
   allTags: TagPillData[];
   /** Tags with counts, for the manage dialog. */
   sidebarTags: SidebarTag[];
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [tags, setTags] = useOptimistic(assigned);
 
-  function remove(tagId: string) {
+  const remove = (tagId: string) => {
     const removed = tags.find((tag) => tag.id === tagId);
     startTransition(async () => {
       const next = tags.filter((tag) => tag.id !== tagId);
       setTags(next);
       const result = await assignTagsAction({ subscriptionId, tagIds: next.map((tag) => tag.id) });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
       toast.success(removed ? `Removed tag “${removed.name}” from ${fullName}` : `Updated tags for ${fullName}`);
     });
-  }
+  };
 
   return (
     <div className="grid gap-3">
@@ -58,7 +60,9 @@ export function TagSettings({
           <TagPill key={tag.id} name={tag.name} colorHex={tag.colorHex} className="gap-1 py-0.5 pr-0.5">
             <button
               type="button"
-              onClick={() => remove(tag.id)}
+              onClick={() => {
+                remove(tag.id);
+              }}
               disabled={pending}
               className="ml-0.5 rounded-full p-0.5 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
               aria-label={`Remove the tag ${tag.name} from ${fullName}`}
@@ -86,4 +90,4 @@ export function TagSettings({
       </p>
     </div>
   );
-}
+};

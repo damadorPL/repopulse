@@ -15,7 +15,7 @@ import { triggerDependencyScanAction } from "@/server/actions/dependencies";
  * "Check now": queues a priority dependency scan (5-minute cooldown). The outcome arrives over SSE
  * (`DEPS_SCAN_COMPLETED` / `DEPS_SCAN_FAILED`), which replaces the loading toast by id.
  */
-export function CheckNowButton({
+export const CheckNowButton = ({
   projectId,
   fullName,
   iconOnly = false,
@@ -26,16 +26,18 @@ export function CheckNowButton({
   iconOnly?: boolean;
   /** A scan is already queued or running. */
   busy?: boolean;
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const label = `Check ${fullName} now`;
 
-  function check() {
+  const check = () => {
     startTransition(async () => {
       const result = await triggerDependencyScanAction({ projectId });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
@@ -51,9 +53,10 @@ export function CheckNowButton({
         duration: 120_000,
       });
     });
-  }
+  };
 
   const spinning = pending || busy;
+  const buttonText = busy ? "Checking…" : "Check now";
   return (
     <Button
       variant="outline"
@@ -64,7 +67,7 @@ export function CheckNowButton({
       title={iconOnly ? label : undefined}
     >
       <RefreshCwIcon className={cn(spinning && "motion-safe:animate-spin")} />
-      {iconOnly ? null : busy ? "Checking…" : "Check now"}
+      {iconOnly ? null : buttonText}
     </Button>
   );
-}
+};

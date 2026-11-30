@@ -11,19 +11,16 @@ import {
   WebhookIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type SubmitEvent } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  GITHUB_APP_KEY_MAX_LENGTH,
-  GITHUB_APP_NAME_MAX,
-  githubAppWebhookSettingsUrls,
-  type GitHubAppWebhookTarget,
-} from "@/lib/github-app";
+import { GITHUB_APP_KEY_MAX_LENGTH, GITHUB_APP_NAME_MAX, githubAppWebhookSettingsUrls } from "@/lib/github-app";
+import type { GitHubAppWebhookTarget } from "@/lib/github-app";
 import {
   enableGitHubAppWebhooksAction,
   removeGitHubAppSettingsAction,
@@ -35,21 +32,25 @@ import type { GitHubAppView } from "@/server/queries/github-app";
 const textareaClass =
   "min-h-32 w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-[12px] shadow-xs outline-hidden transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive";
 
-function ErrorText({ children }: { children: string | null }) {
-  if (!children) return null;
+const ErrorText = ({ children }: { children: string | null }) => {
+  if (children === null || children === "") {
+    return null;
+  }
   return (
     <p role="alert" className="text-sm text-destructive">
       {children}
     </p>
   );
-}
+};
 
-function appStatusMeta(app: GitHubAppView): {
+const appStatusMeta = (
+  app: GitHubAppView,
+): {
   title: string;
   description: string;
   badgeLabel: string;
   badgeClass: string;
-} {
+} => {
   if (!app.configured) {
     return {
       title: "No GitHub App yet",
@@ -67,66 +68,64 @@ function appStatusMeta(app: GitHubAppView): {
       ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
       : "bg-amber-500/10 text-amber-700 dark:text-amber-400",
   };
-}
+};
 
-function ConfiguredAppDetails({ app }: { app: GitHubAppView }) {
-  return (
-    <>
-      <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-        <div>
-          <dt className="text-xs text-muted-foreground">App ID</dt>
-          <dd className="font-mono tabular-nums">{app.appId}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Slug</dt>
-          <dd className="font-mono">{app.slug}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Owner</dt>
-          <dd>{app.owner ?? "Unknown"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Credentials</dt>
-          <dd className="flex flex-wrap gap-1.5">
-            <Badge variant="outline" className="rounded-full text-[11px]">
-              <KeyRoundIcon className="size-3" aria-hidden />
-              {app.keyReadable ? "Key saved" : "Key saved, can't be decrypted"}
-            </Badge>
-            <Badge variant="outline" className="rounded-full text-[11px] text-muted-foreground">
-              {app.webhookSecretSaved ? "Webhook secret saved" : "No webhook secret"}
-            </Badge>
-          </dd>
-        </div>
-      </dl>
-      {!app.keyReadable ? (
-        <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
-          The saved private key can&apos;t be decrypted (was <code className="text-[12px]">TOKEN_ENCRYPTION_KEY</code>{" "}
-          changed?). Generate a new key in the App&apos;s settings on GitHub and save it below.
-        </p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        {app.settingsUrl ? (
-          <Button asChild variant="outline" size="sm">
-            <a href={app.settingsUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLinkIcon />
-              App settings on GitHub
-            </a>
-          </Button>
-        ) : null}
-        {app.publicUrl ? (
-          <Button asChild variant="outline" size="sm">
-            <a href={app.publicUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLinkIcon />
-              Public page (install)
-            </a>
-          </Button>
-        ) : null}
+const ConfiguredAppDetails = ({ app }: { app: GitHubAppView }) => (
+  <>
+    <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+      <div>
+        <dt className="text-xs text-muted-foreground">App ID</dt>
+        <dd className="font-mono tabular-nums">{app.appId}</dd>
       </div>
-    </>
-  );
-}
+      <div>
+        <dt className="text-xs text-muted-foreground">Slug</dt>
+        <dd className="font-mono">{app.slug}</dd>
+      </div>
+      <div>
+        <dt className="text-xs text-muted-foreground">Owner</dt>
+        <dd>{app.owner ?? "Unknown"}</dd>
+      </div>
+      <div>
+        <dt className="text-xs text-muted-foreground">Credentials</dt>
+        <dd className="flex flex-wrap gap-1.5">
+          <Badge variant="outline" className="rounded-full text-[11px]">
+            <KeyRoundIcon className="size-3" aria-hidden />
+            {app.keyReadable ? "Key saved" : "Key saved, can't be decrypted"}
+          </Badge>
+          <Badge variant="outline" className="rounded-full text-[11px] text-muted-foreground">
+            {app.webhookSecretSaved ? "Webhook secret saved" : "No webhook secret"}
+          </Badge>
+        </dd>
+      </div>
+    </dl>
+    {app.keyReadable ? null : (
+      <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
+        The saved private key can&apos;t be decrypted (was <code className="text-[12px]">TOKEN_ENCRYPTION_KEY</code>{" "}
+        changed?). Generate a new key in the App&apos;s settings on GitHub and save it below.
+      </p>
+    )}
+    <div className="flex flex-wrap gap-2">
+      {app.settingsUrl !== null && app.settingsUrl !== "" ? (
+        <Button asChild variant="outline" size="sm">
+          <a href={app.settingsUrl} target="_blank" rel="noopener noreferrer">
+            <ExternalLinkIcon />
+            App settings on GitHub
+          </a>
+        </Button>
+      ) : null}
+      {app.publicUrl !== null && app.publicUrl !== "" ? (
+        <Button asChild variant="outline" size="sm">
+          <a href={app.publicUrl} target="_blank" rel="noopener noreferrer">
+            <ExternalLinkIcon />
+            Public page (install)
+          </a>
+        </Button>
+      ) : null}
+    </div>
+  </>
+);
 
-export function GitHubAppStatusCard({ app }: { app: GitHubAppView }) {
+export const GitHubAppStatusCard = ({ app }: { app: GitHubAppView }) => {
   const meta = appStatusMeta(app);
 
   return (
@@ -146,14 +145,14 @@ export function GitHubAppStatusCard({ app }: { app: GitHubAppView }) {
       {app.configured ? <ConfiguredAppDetails app={app} /> : null}
     </section>
   );
-}
+};
 
 /**
  * "Create GitHub App" (manifest flow): the Server Action sets the `state` cookie and returns the
  * GitHub URL and the manifest; this component then posts a plain form there (a top-level navigation,
  * so GitHub shows its "Create GitHub App" page).
  */
-export function CreateGitHubAppForm({ appBaseUrl, replaces }: { appBaseUrl: string; replaces: boolean }) {
+export const CreateGitHubAppForm = ({ appBaseUrl, replaces }: { appBaseUrl: string; replaces: boolean }) => {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [organization, setOrganization] = useState("");
@@ -163,23 +162,27 @@ export function CreateGitHubAppForm({ appBaseUrl, replaces }: { appBaseUrl: stri
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
-    if (target) formRef.current?.submit();
+    if (target) {
+      formRef.current?.submit();
+    }
   }, [target]);
 
-  function start(event: SubmitEvent<HTMLFormElement>) {
+  const start = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     startTransition(async () => {
       const result = await startGitHubAppManifestAction({ organization, name });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         setError(result.error.message);
         toast.error(result.error.message);
         return;
       }
       setTarget(result.data);
     });
-  }
+  };
 
   const redirecting = target !== null;
 
@@ -201,7 +204,9 @@ export function CreateGitHubAppForm({ appBaseUrl, replaces }: { appBaseUrl: stri
             <Input
               id="github-app-org"
               value={organization}
-              onChange={(e) => setOrganization(e.target.value)}
+              onChange={(e) => {
+                setOrganization(e.target.value);
+              }}
               placeholder="my-org"
               autoComplete="off"
               spellCheck={false}
@@ -217,7 +222,9 @@ export function CreateGitHubAppForm({ appBaseUrl, replaces }: { appBaseUrl: stri
             <Input
               id="github-app-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
               placeholder="RepoPulse (your host)"
               autoComplete="off"
               maxLength={GITHUB_APP_NAME_MAX}
@@ -247,19 +254,19 @@ export function CreateGitHubAppForm({ appBaseUrl, replaces }: { appBaseUrl: stri
       </form>
     </section>
   );
-}
+};
 
 /** Manual setup: an existing App (id, slug, private key), validated against GitHub before saving. */
-export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
+export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
   const router = useRouter();
-  const [appId, setAppId] = useState(app.appId ? String(app.appId) : "");
+  const [appId, setAppId] = useState(app.appId !== null && app.appId !== 0 ? String(app.appId) : "");
   const [slug, setSlug] = useState(app.slug ?? "");
   const [privateKey, setPrivateKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     startTransition(async () => {
@@ -271,7 +278,9 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
         webhookSecret,
       });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         setError(result.error.message);
         toast.error(result.error.message);
         return;
@@ -282,7 +291,7 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
         description: `${result.data.slug} (owner: ${result.data.owner ?? "unknown"}) answered with this key.`,
       });
     });
-  }
+  };
 
   return (
     <form
@@ -306,7 +315,9 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
             id="github-app-id"
             inputMode="numeric"
             value={appId}
-            onChange={(e) => setAppId(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => {
+              setAppId(e.target.value.replaceAll(/\D/gu, ""));
+            }}
             placeholder="123456"
             autoComplete="off"
             required
@@ -318,7 +329,9 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
           <Input
             id="github-app-slug"
             value={slug}
-            onChange={(e) => setSlug(e.target.value)}
+            onChange={(e) => {
+              setSlug(e.target.value);
+            }}
             placeholder="repopulse-example"
             autoComplete="off"
             spellCheck={false}
@@ -334,7 +347,9 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
           id="github-app-key"
           className={textareaClass}
           value={privateKey}
-          onChange={(e) => setPrivateKey(e.target.value)}
+          onChange={(e) => {
+            setPrivateKey(e.target.value);
+          }}
           placeholder="Paste the .pem private key downloaded from GitHub"
           autoComplete="off"
           spellCheck={false}
@@ -354,7 +369,9 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
           id="github-app-webhook-secret"
           type="password"
           value={webhookSecret}
-          onChange={(e) => setWebhookSecret(e.target.value)}
+          onChange={(e) => {
+            setWebhookSecret(e.target.value);
+          }}
           autoComplete="new-password"
           disabled={pending}
         />
@@ -373,25 +390,27 @@ export function ManualGitHubAppForm({ app }: { app: GitHubAppView }) {
       </div>
     </form>
   );
-}
+};
 
-export function RemoveGitHubAppButton() {
+export const RemoveGitHubAppButton = () => {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  function remove() {
+  const remove = () => {
     startTransition(async () => {
       const result = await removeGitHubAppSettingsAction();
       setConfirming(false);
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
       toast.success("GitHub App removed", { description: "Delete it on GitHub too if you no longer need it." });
     });
-  }
+  };
 
   return (
     <section
@@ -414,12 +433,25 @@ export function RemoveGitHubAppButton() {
               {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <TrashIcon />}
               Remove GitHub App
             </Button>
-            <Button type="button" variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => {
+                setConfirming(false);
+              }}
+            >
               Cancel
             </Button>
           </>
         ) : (
-          <Button type="button" variant="outline" onClick={() => setConfirming(true)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setConfirming(true);
+            }}
+          >
             <TrashIcon />
             Remove…
           </Button>
@@ -427,10 +459,12 @@ export function RemoveGitHubAppButton() {
       </div>
     </section>
   );
-}
+};
 
-function MaybeExternalLink({ href, children }: { href: string | undefined; children: string }) {
-  if (!href) return children;
+const MaybeExternalLink = ({ href, children }: { href: string | undefined; children: string }) => {
+  if (href === undefined || href === "") {
+    return children;
+  }
   return (
     <a
       href={href}
@@ -442,56 +476,57 @@ function MaybeExternalLink({ href, children }: { href: string | undefined; child
       <ExternalLinkIcon className="size-3" aria-hidden />
     </a>
   );
-}
+};
 
-function WebhookSetupInstructions({
+const WebhookSetupInstructions = ({
   links,
   webhookSecretSaved,
 }: {
   links: ReturnType<typeof githubAppWebhookSettingsUrls> | null;
   webhookSecretSaved: boolean;
-}) {
-  return (
-    <ol className="grid list-decimal gap-2 pl-5 text-sm">
-      <li>
-        <span className="font-medium">Enable webhooks</span> below. RepoPulse sets this URL and a webhook secret on the
-        App (content type JSON, SSL verification on)
-        {webhookSecretSaved ? ", reusing the saved secret" : ""}.
-      </li>
-      <li>
-        In the App&apos;s <MaybeExternalLink href={links?.general}>General settings</MaybeExternalLink>, under Webhook,
-        tick <span className="font-medium">Active</span> and save. GitHub&apos;s API can&apos;t switch this on.
-      </li>
-      <li>
-        In <MaybeExternalLink href={links?.events}>Permissions &amp; events</MaybeExternalLink>, under Subscribe to
-        events, tick <span className="font-medium">Push</span> and <span className="font-medium">Pull request</span> and
-        save.
-      </li>
-      <li>
-        Optional: <MaybeExternalLink href={links?.advanced}>Advanced</MaybeExternalLink> lists recent deliveries. The
-        ping GitHub sends after activation should show 204.
-      </li>
-    </ol>
-  );
-}
+}) => (
+  <ol className="grid list-decimal gap-2 pl-5 text-sm">
+    <li>
+      <span className="font-medium">Enable webhooks</span> below. RepoPulse sets this URL and a webhook secret on the
+      App (content type JSON, SSL verification on)
+      {webhookSecretSaved ? ", reusing the saved secret" : ""}.
+    </li>
+    <li>
+      In the App&apos;s <MaybeExternalLink href={links?.general}>General settings</MaybeExternalLink>, under Webhook,
+      tick <span className="font-medium">Active</span> and save. GitHub&apos;s API can&apos;t switch this on.
+    </li>
+    <li>
+      In <MaybeExternalLink href={links?.events}>Permissions &amp; events</MaybeExternalLink>, under Subscribe to
+      events, tick <span className="font-medium">Push</span> and <span className="font-medium">Pull request</span> and
+      save.
+    </li>
+    <li>
+      Optional: <MaybeExternalLink href={links?.advanced}>Advanced</MaybeExternalLink> lists recent deliveries. The ping
+      GitHub sends after activation should show 204.
+    </li>
+  </ol>
+);
 
 /**
  * "Enable webhooks". The action sets the App's webhook URL and secret on GitHub; activating
  * the hook and subscribing to events can't be done through GitHub's API, so the steps are listed.
  */
-export function GitHubAppWebhooksCard({ app, target }: { app: GitHubAppView; target: GitHubAppWebhookTarget }) {
+export const GitHubAppWebhooksCard = ({ app, target }: { app: GitHubAppView; target: GitHubAppWebhookTarget }) => {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [pending, startTransition] = useTransition();
-  const links = app.settingsUrl ? githubAppWebhookSettingsUrls(app.settingsUrl) : null;
+  const links =
+    app.settingsUrl !== null && app.settingsUrl !== "" ? githubAppWebhookSettingsUrls(app.settingsUrl) : null;
 
-  function enable(rotateSecret: boolean) {
+  const enable = (rotateSecret: boolean) => {
     setError(null);
     startTransition(async () => {
       const result = await enableGitHubAppWebhooksAction({ rotateSecret });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         setError(result.error.message);
         toast.error(result.error.message);
         return;
@@ -501,7 +536,7 @@ export function GitHubAppWebhooksCard({ app, target }: { app: GitHubAppView; tar
         description: "Finish on GitHub: tick Active, then subscribe to Push and Pull request.",
       });
     });
-  }
+  };
 
   return (
     <section aria-labelledby="github-app-webhooks" className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5">
@@ -517,7 +552,7 @@ export function GitHubAppWebhooksCard({ app, target }: { app: GitHubAppView; tar
         </p>
       </div>
 
-      {target.url ? (
+      {target.url !== null && target.url !== "" ? (
         <>
           <p className="text-xs text-muted-foreground">
             Delivery URL: <code className="text-[11px] break-all">{target.url}</code>
@@ -530,7 +565,13 @@ export function GitHubAppWebhooksCard({ app, target }: { app: GitHubAppView; tar
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" disabled={pending || !app.keyReadable} onClick={() => enable(false)}>
+            <Button
+              type="button"
+              disabled={pending || !app.keyReadable}
+              onClick={() => {
+                enable(false);
+              }}
+            >
               {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <WebhookIcon />}
               Enable webhooks
             </Button>
@@ -539,7 +580,9 @@ export function GitHubAppWebhooksCard({ app, target }: { app: GitHubAppView; tar
                 type="button"
                 variant="outline"
                 disabled={pending || !app.keyReadable}
-                onClick={() => enable(true)}
+                onClick={() => {
+                  enable(true);
+                }}
               >
                 <RefreshCwIcon />
                 Replace the secret
@@ -555,4 +598,4 @@ export function GitHubAppWebhooksCard({ app, target }: { app: GitHubAppView; tar
       )}
     </section>
   );
-}
+};

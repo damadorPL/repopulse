@@ -20,14 +20,13 @@ export class InvalidRepositoryInputError extends Error {
   }
 }
 
-const REPO_SLUG_RE = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/;
-const SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
-const GITHUB_HOST_RE = /^(?:www\.)?github\.com$/i;
-const SSH_RE = /^git@github\.com:(.+)$/i;
+const REPO_SLUG_RE = /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/u;
+const SCHEME_RE = /^[a-z][a-z0-9+.-]*:\/\//iu;
+const GITHUB_HOST_RE = /^(?:www\.)?github\.com$/iu;
+const SSH_RE = /^git@github\.com:(?<path>.+)$/iu;
 
-function stripSuffixes(path: string): string {
-  return trimTrailingChar(trimTrailingChar(path, "/").replace(/\.git$/i, ""), "/");
-}
+const stripSuffixes = (path: string): string =>
+  trimTrailingChar(trimTrailingChar(path, "/").replace(/\.git$/iu, ""), "/");
 
 /**
  * Normalizes user input into `{ owner, name }`.
@@ -35,18 +34,18 @@ function stripSuffixes(path: string): string {
  * Accepts `owner/repo`, `github.com/owner/repo(.git)`, `https://github.com/owner/repo/...`
  * (extra path segments such as `/releases` are ignored) and `git@github.com:owner/repo.git`.
  */
-export function parseRepoInput(input: string): RepoRef {
+export const parseRepoInput = (input: string): RepoRef => {
   const raw = input.trim();
   if (!raw) {
     throw new InvalidRepositoryInputError(input, "input is empty");
   }
 
   let slug: string;
-  const ssh = SSH_RE.exec(raw);
+  const sshPath = SSH_RE.exec(raw)?.groups?.path;
 
-  if (ssh) {
-    slug = stripSuffixes(ssh[1]!);
-  } else if (SCHEME_RE.test(raw) || /^(?:www\.)?github\.com(?:\/|$)/i.test(raw)) {
+  if (sshPath !== undefined) {
+    slug = stripSuffixes(sshPath);
+  } else if (SCHEME_RE.test(raw) || /^(?:www\.)?github\.com(?:\/|$)/iu.test(raw)) {
     let url: URL;
     try {
       url = new URL(SCHEME_RE.test(raw) ? raw : `https://${raw}`);
@@ -57,7 +56,7 @@ export function parseRepoInput(input: string): RepoRef {
       throw new InvalidRepositoryInputError(input, "only github.com repositories are supported");
     }
     const [owner, name] = url.pathname.split("/").filter(Boolean);
-    if (!owner || !name) {
+    if (owner === undefined || name === undefined) {
       throw new InvalidRepositoryInputError(input, "URL must include both owner and repository");
     }
     slug = `${owner}/${stripSuffixes(name)}`;
@@ -73,22 +72,22 @@ export function parseRepoInput(input: string): RepoRef {
     throw new InvalidRepositoryInputError(input, "owner and repository cannot be '.' or '..'");
   }
   return { owner, name };
-}
+};
 
 /**
  * Parses a release tag into a SemVer. Strict-ish parse first (`v1.2.3-rc.1`), then
  * coercion for prefixed tags (`release-1.2.3`, `coolify@4.0.0-beta.380`).
  */
-function parseTagVersion(tagName: string): semver.SemVer | null {
+const parseTagVersion = (tagName: string): semver.SemVer | null => {
   const cleaned = semver.clean(tagName, { loose: true });
-  if (cleaned) {
+  if (cleaned !== null && cleaned !== "") {
     return semver.parse(cleaned, { loose: true });
   }
   return semver.coerce(tagName, { includePrerelease: true });
-}
+};
 
 /** Classifies a release tag as a MAJOR / MINOR / PATCH / PRERELEASE / OTHER bump. */
-export function classifySemver(tagName: string, isPrereleaseFlag: boolean): SemverType {
+export const classifySemver = (tagName: string, isPrereleaseFlag: boolean): SemverType => {
   if (isPrereleaseFlag) {
     return "PRERELEASE";
   }
@@ -113,4 +112,4 @@ export function classifySemver(tagName: string, isPrereleaseFlag: boolean): Semv
     return "PATCH";
   }
   return "OTHER";
-}
+};

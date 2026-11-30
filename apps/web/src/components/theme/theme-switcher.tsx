@@ -1,8 +1,10 @@
 "use client";
 
-import { MonitorIcon, MoonIcon, SunIcon, type LucideIcon } from "lucide-react";
+import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
-import { THEME_OPTIONS, type ThemePreference } from "@/lib/theme";
+import { THEME_OPTIONS } from "@/lib/theme";
+import type { ThemePreference } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 import { useTheme } from "./theme-provider";
@@ -10,7 +12,7 @@ import { useTheme } from "./theme-provider";
 const ICONS: Record<ThemePreference, LucideIcon> = { system: MonitorIcon, light: SunIcon, dark: MoonIcon };
 
 /** System / Light / Dark segmented control, shown in the account menu. */
-export function ThemeSwitcher({ className }: { className?: string }) {
+export const ThemeSwitcher = ({ className }: { className?: string }) => {
   const { theme, setTheme } = useTheme();
 
   return (
@@ -30,7 +32,9 @@ export function ThemeSwitcher({ className }: { className?: string }) {
               aria-checked={selected}
               aria-label={label}
               title={label}
-              onClick={() => setTheme(value)}
+              onClick={() => {
+                setTheme(value);
+              }}
               className={cn(
                 "flex size-7 items-center justify-center rounded-[calc(var(--radius)-4px)] text-muted-foreground outline-hidden transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-3.5",
                 selected && "bg-background text-foreground shadow-sm",
@@ -43,4 +47,4 @@ export function ThemeSwitcher({ className }: { className?: string }) {
       </div>
     </div>
   );
-}
+};

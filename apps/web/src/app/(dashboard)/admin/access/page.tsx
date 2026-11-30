@@ -10,7 +10,7 @@ import { requireSuperAdmin } from "@/server/session";
 
 export const metadata: Metadata = { title: "Access · Admin · RepoPulse" };
 
-export default async function AdminAccessPage() {
+const AdminAccessPage = async () => {
   await requireSuperAdmin();
 
   const [publicRegistration, invites, memberCount] = await Promise.all([
@@ -67,4 +67,6 @@ export default async function AdminAccessPage() {
       </section>
     </div>
   );
-}
+};
+
+export default AdminAccessPage;

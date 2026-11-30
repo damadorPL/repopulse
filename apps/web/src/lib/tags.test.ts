@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { isHexColor, slugify, tagSlug } from "./tags";
 
-describe("slugify", () => {
+describe(slugify, () => {
   it.each([
     ["Self-Hosted", "self-hosted"],
     ["Critical", "critical"],
@@ -24,33 +24,33 @@ describe("slugify", () => {
   it("caps slugs at 64 characters without a trailing dash", () => {
     const slug = slugify(`${"a".repeat(63)} b`);
     expect(slug.length).toBeLessThanOrEqual(64);
-    expect(slug.endsWith("-")).toBe(false);
+    expect(slug.endsWith("-")).toBeFalsy();
   });
 });
 
-describe("isHexColor", () => {
+describe(isHexColor, () => {
   it.each(["#EF4444", "#ef4444", "#000000", "#FFFFFF"])("accepts %s", (value) => {
-    expect(isHexColor(value)).toBe(true);
+    expect(isHexColor(value)).toBeTruthy();
   });
 
   it.each(["EF4444", "#EF444", "#EF44444", "#GGGGGG", "red", "#EF4444;", " #EF4444", "url(x)"])(
     "rejects %s",
     (value) => {
-      expect(isHexColor(value)).toBe(false);
+      expect(isHexColor(value)).toBeFalsy();
     },
   );
 });
 
-describe("tagSlug", () => {
+describe(tagSlug, () => {
   it("uses the readable slug when there is one", () => {
     expect(tagSlug("Self-Hosted")).toBe("self-hosted");
   });
 
   it("falls back to a stable, URL-safe hash for non-Latin names", () => {
     const cyrillic = tagSlug("Фронтенд");
-    expect(cyrillic).toMatch(/^tag-[0-9a-z]+$/);
+    expect(cyrillic).toMatch(/^tag-[0-9a-z]+$/u);
     expect(tagSlug("  Фронтенд ")).toBe(cyrillic);
     expect(tagSlug("前端")).not.toBe(cyrillic);
-    expect(tagSlug("🚀")).toMatch(/^tag-[0-9a-z]+$/);
+    expect(tagSlug("🚀")).toMatch(/^tag-[0-9a-z]+$/u);
   });
 });

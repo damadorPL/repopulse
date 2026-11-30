@@ -3,7 +3,7 @@ import { CircleCheckIcon, CircleDashedIcon, ExternalLinkIcon, InfoIcon, UsersIco
 import { cn } from "@/lib/utils";
 import type { AppRepoStatus, PrOwnerView } from "@/server/queries/dependencies";
 
-function Banner({
+const Banner = ({
   tone,
   icon,
   children,
@@ -11,29 +11,27 @@ function Banner({
   tone: "ok" | "warn" | "muted";
   icon: React.ReactNode;
   children: React.ReactNode;
-}) {
-  return (
-    <div
-      role="status"
-      className={cn(
-        "flex items-start gap-2 rounded-lg border px-4 py-3 text-sm",
-        tone === "ok" && "border-emerald-300/60 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200",
-        tone === "warn" && "border-amber-300/60 bg-amber-500/10 text-amber-900 dark:text-amber-200",
-        tone === "muted" && "bg-muted/40 text-muted-foreground",
-      )}
-    >
-      <span className="mt-0.5 shrink-0 [&_svg]:size-4">{icon}</span>
-      <div className="min-w-0">{children}</div>
-    </div>
-  );
-}
+}) => (
+  <div
+    role="status"
+    className={cn(
+      "flex items-start gap-2 rounded-lg border px-4 py-3 text-sm",
+      tone === "ok" && "border-emerald-300/60 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200",
+      tone === "warn" && "border-amber-300/60 bg-amber-500/10 text-amber-900 dark:text-amber-200",
+      tone === "muted" && "bg-muted/40 text-muted-foreground",
+    )}
+  >
+    <span className="mt-0.5 shrink-0 [&_svg]:size-4">{icon}</span>
+    <div className="min-w-0">{children}</div>
+  </div>
+);
 
 /**
  * GitHub App status of a project's repository: not set up, not installed (with an
  * install link that pre-selects the repository when possible), installed, or PRs managed by another
  * RepoPulse user.
  */
-export function AppStatusBanner({
+export const AppStatusBanner = ({
   status,
   prOwner,
   fullName,
@@ -41,7 +39,7 @@ export function AppStatusBanner({
   status: AppRepoStatus;
   prOwner: PrOwnerView;
   fullName: string;
-}) {
+}) => {
   if (prOwner.kind === "other") {
     return (
       <Banner tone="warn" icon={<UsersIcon aria-hidden />}>
@@ -51,14 +49,15 @@ export function AppStatusBanner({
     );
   }
   switch (status.state) {
-    case "not_configured":
+    case "not_configured": {
       return (
         <Banner tone="muted" icon={<InfoIcon aria-hidden />}>
           Update pull requests need the RepoPulse GitHub App, which the administrator has not set up. Checks and
           notifications work without it.
         </Banner>
       );
-    case "not_installed":
+    }
+    case "not_installed": {
       return (
         <Banner tone="warn" icon={<CircleDashedIcon aria-hidden />}>
           <span className="font-medium">Not installed:</span>{" "}
@@ -74,18 +73,25 @@ export function AppStatusBanner({
           to get update pull requests (and to check it if it is private). Then use “Check now”.
         </Banner>
       );
-    case "installed":
+    }
+    case "installed": {
       return (
         <Banner tone="ok" icon={<CircleCheckIcon aria-hidden />}>
           <span className="font-medium">GitHub App installed</span> on {fullName}
           {prOwner.kind === "self" ? ". This project manages its update pull requests." : "."}
         </Banner>
       );
-    case "unknown":
+    }
+    case "unknown": {
       return (
         <Banner tone="muted" icon={<InfoIcon aria-hidden />}>
           GitHub App status unknown: {status.message}
         </Banner>
       );
+    }
+    default: {
+      status satisfies never;
+      return null;
+    }
   }
-}
+};

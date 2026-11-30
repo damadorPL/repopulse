@@ -1,10 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import type { NextConfig } from "next";
 
-const monorepoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const monorepoRoot = path.join(import.meta.dirname, "../..");
 
 // Local dev: share the monorepo-root .env (Next only reads apps/web/.env* itself).
 // Variables already set in the environment win. Never loaded in production.
@@ -14,7 +13,7 @@ if (process.env.NODE_ENV !== "production" && existsSync(rootEnvFile)) {
 }
 
 // The app version shown in the sidebar: `version` in apps/web/package.json, bumped with each release.
-const pkgJson: unknown = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+const pkgJson: unknown = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf-8"));
 const appVersion =
   typeof pkgJson === "object" && pkgJson !== null && "version" in pkgJson && typeof pkgJson.version === "string"
     ? pkgJson.version
@@ -42,12 +41,14 @@ const nextConfig: NextConfig = {
   // backends (`pg`, `@valkey/valkey-glide`) that a bundler would try, and fail, to resolve.
   serverExternalPackages: ["bullmq", "ioredis"],
   // Instance settings moved from Settings to the admin panel in 0.7.1.
+  // oxlint-disable-next-line eslint/require-await -- NextConfig.redirects requires a Promise return.
   async redirects() {
     return [
       { source: "/settings/access", destination: "/admin/access", permanent: false },
       { source: "/settings/email", destination: "/admin/email", permanent: false },
     ];
   },
+  // oxlint-disable-next-line eslint/require-await -- NextConfig.headers requires a Promise return.
   async headers() {
     return [
       {

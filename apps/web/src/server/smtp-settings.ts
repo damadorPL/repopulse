@@ -1,5 +1,6 @@
 import { INSTANCE_SETTINGS_ID, loadSmtpSettings, prisma, SMTP_SETTINGS_SELECT } from "@repopulse/db";
-import { defaultSmtpFrom, toSmtpConfig, type SmtpConfig } from "@repopulse/notifications";
+import { defaultSmtpFrom, toSmtpConfig } from "@repopulse/notifications";
+import type { SmtpConfig } from "@repopulse/notifications";
 
 import type { SmtpSecurity } from "@/lib/smtp";
 
@@ -9,28 +10,30 @@ import type { SmtpSecurity } from "@/lib/smtp";
  */
 
 /** Transport settings for sending, or `null` while email is off. */
-export async function getSmtpConfig(): Promise<SmtpConfig | null> {
-  return toSmtpConfig(await loadSmtpSettings(prisma));
-}
+export const getSmtpConfig = async (): Promise<SmtpConfig | null> => toSmtpConfig(await loadSmtpSettings(prisma));
 
 /** Whether a host is saved; cheap (no decryption), for showing or hiding the email channel. */
-export async function isSmtpConfigured(): Promise<boolean> {
+export const isSmtpConfigured = async (): Promise<boolean> => {
   const row = await prisma.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: { smtpHost: true },
   });
   return Boolean(row?.smtpHost?.trim());
-}
+};
 
-export function toSmtpSecurity(secure: boolean | null): SmtpSecurity {
-  if (secure === null) return "auto";
+export const toSmtpSecurity = (secure: boolean | null): SmtpSecurity => {
+  if (secure === null) {
+    return "auto";
+  }
   return secure ? "tls" : "starttls";
-}
+};
 
-export function fromSmtpSecurity(security: SmtpSecurity): boolean | null {
-  if (security === "auto") return null;
+export const fromSmtpSecurity = (security: SmtpSecurity): boolean | null => {
+  if (security === "auto") {
+    return null;
+  }
   return security === "tls";
-}
+};
 
 /** What the Email settings page shows. Never contains the password, only whether one is saved. */
 export interface SmtpSettingsView {
@@ -45,7 +48,7 @@ export interface SmtpSettingsView {
   enabled: boolean;
 }
 
-export async function getSmtpSettingsView(): Promise<SmtpSettingsView> {
+export const getSmtpSettingsView = async (): Promise<SmtpSettingsView> => {
   const row = await prisma.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: SMTP_SETTINGS_SELECT,
@@ -61,4 +64,4 @@ export async function getSmtpSettingsView(): Promise<SmtpSettingsView> {
     defaultFrom: host ? defaultSmtpFrom(host, row?.smtpUser) : null,
     enabled: Boolean(host),
   };
-}
+};

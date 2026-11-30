@@ -10,22 +10,24 @@ import {
   mapTag,
   subjectOf,
   TAG_CHANGELOG_MAX_COMMITS,
-  type GitTag,
 } from "./tags.js";
+import type { GitTag } from "./tags.js";
 
-function json(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
-  return new Response(JSON.stringify(body), {
+const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
+  Response.json(body, {
     status: init.status ?? 200,
     headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
   });
-}
 
-function mockFetch(handler: (url: URL, init: RequestInit) => Response) {
-  return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    return handler(url, init ?? {});
-  });
-}
+const urlOf = (input: string | URL | Request): URL => {
+  if (typeof input === "string") {
+    return new URL(input);
+  }
+  return input instanceof URL ? input : new URL(input.url);
+};
+
+const mockFetch = (handler: (url: URL, init: RequestInit) => Response) =>
+  vi.fn(async (input: string | URL | Request, init?: RequestInit) => handler(urlOf(input), init ?? {}));
 
 const commit = (oid: string, date: string, message = `commit ${oid}`) => ({
   __typename: "Commit",
@@ -35,7 +37,7 @@ const commit = (oid: string, date: string, message = `commit ${oid}`) => ({
   committedDate: date,
 });
 
-describe("fetchRecentTags", () => {
+describe(fetchRecentTags, () => {
   it("queries refs/tags by commit date and maps lightweight and annotated tags", async () => {
     const fetch = mockFetch((url, init) => {
       expect(url.pathname).toBe("/graphql");
@@ -45,7 +47,7 @@ describe("fetchRecentTags", () => {
       };
       expect(body.query).toContain('refPrefix: "refs/tags/"');
       expect(body.query).toContain("TAG_COMMIT_DATE");
-      expect(body.variables).toEqual({ owner: "acme", name: "widget", first: 20 });
+      expect(body.variables).toStrictEqual({ owner: "acme", name: "widget", first: 20 });
       return json({
         data: {
           repository: {
@@ -76,7 +78,7 @@ describe("fetchRecentTags", () => {
       octokit: createOctokit({ fetch }),
     });
 
-    expect(tags).toEqual([
+    expect(tags).toStrictEqual([
       {
         name: "v2.0.0",
         sha: "bbbbbbbbbb",
@@ -122,9 +124,9 @@ describe("fetchRecentTags", () => {
       name: "widget",
       accessToken: "t",
       octokit: createOctokit({ fetch }),
-    }).catch((e: unknown) => e);
+    }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(GitHubRateLimitError);
-    expect((error as GitHubRateLimitError).resetAt).toEqual(new Date(1798761600 * 1000));
+    expect((error as GitHubRateLimitError).resetAt).toStrictEqual(new Date(1_798_761_600 * 1000));
   });
 
   it("maps HTTP 404, 429 and 403 rate limits and rethrows unknown GraphQL errors", async () => {
@@ -160,7 +162,7 @@ describe("fetchRecentTags", () => {
         accessToken: "t",
         octokit: createOctokit({ fetch: unknownGql }),
       }),
-    ).rejects.toThrow(/Resource not accessible/);
+    ).rejects.toThrow(/Resource not accessible/u);
   });
 });
 
@@ -191,11 +193,11 @@ describe("mapGraphqlTag & subjectOf", () => {
     const long = "a".repeat(250);
     const truncated = subjectOf(long);
     expect(truncated).toHaveLength(200);
-    expect(truncated.endsWith("…")).toBe(true);
+    expect(truncated.endsWith("…")).toBeTruthy();
   });
 });
 
-describe("compareCommits", () => {
+describe(compareCommits, () => {
   it("requests base...head and returns commits newest first", async () => {
     const fetch = mockFetch((url) => {
       expect(decodeURIComponent(url.pathname)).toBe("/repos/acme/widget/compare/v1.0.0...v1.1.0");
@@ -227,7 +229,7 @@ describe("compareCommits", () => {
       octokit: createOctokit({ fetch }),
     });
 
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       base: "v1.0.0",
       htmlUrl: "https://github.com/acme/widget/compare/v1.0.0...v1.1.0",
       totalCommits: 2,
@@ -266,7 +268,7 @@ const TAG: GitTag = {
   taggerDate: null,
 };
 
-describe("buildTagChangelog", () => {
+describe(buildTagChangelog, () => {
   it("lists commits since the previous tag with the comparison link", () => {
     const body = buildTagChangelog(
       { ...TAG, message: "Release 1.1" },
@@ -295,7 +297,7 @@ describe("buildTagChangelog", () => {
       authorLogin: null,
     }));
     const body = buildTagChangelog(TAG, { base: "v1.0.0", htmlUrl: "u", totalCommits: 340, commits });
-    expect(body.match(/^- \[/gm)).toHaveLength(TAG_CHANGELOG_MAX_COMMITS);
+    expect(body.match(/^- \[/gmu)).toHaveLength(TAG_CHANGELOG_MAX_COMMITS);
     expect(body).toContain(`- …and ${340 - TAG_CHANGELOG_MAX_COMMITS} more commits`);
   });
 
@@ -320,9 +322,9 @@ describe("buildTagChangelog", () => {
   });
 });
 
-describe("mapTag", () => {
+describe(mapTag, () => {
   it("maps to the Release row shape", () => {
-    expect(mapTag({ ...TAG, name: "v2.0.0-rc.1" }, "https://github.com/acme/widget/", "body")).toEqual({
+    expect(mapTag({ ...TAG, name: "v2.0.0-rc.1" }, "https://github.com/acme/widget/", "body")).toStrictEqual({
       source: "TAG",
       githubReleaseId: null,
       tagSha: "abcdef1234567",

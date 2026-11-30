@@ -6,7 +6,8 @@ import { prisma } from "@repopulse/db";
 import { enqueueDeduplicated, JOB_NAMES, REPO_POLL_PRIORITY, repoPollJobId } from "@repopulse/queue";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
-import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import { getRepoPollQueue, publishToUser, RealtimeUnavailableError, withRedisTimeout } from "@/server/realtime";
 
 /** Minimum time between two polls of the same repository (shared by all subscribers). */
@@ -27,20 +28,24 @@ const syncInput = z.object({ repositoryId: z.string().min(1).max(64) });
  * once per repository every 5 minutes. The worker records every attempt in `lastPolledAt`, so
  * the cooldown also protects a failing repository from repeated clicks.
  */
-export async function triggerManualRepoSyncAction(input: {
+export const triggerManualRepoSyncAction = async (input: {
   repositoryId: string;
-}): Promise<ActionResult<ManualSyncResult>> {
+}): Promise<ActionResult<ManualSyncResult>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = syncInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { repositoryId } = parsed.data;
 
     const subscription = await prisma.userSubscription.findUnique({
       where: { userId_repositoryId: { userId: user.id, repositoryId } },
       select: { repository: { select: { fullName: true, lastPolledAt: true } } },
     });
-    if (!subscription) return fail("NOT_FOUND", "You are not tracking this repository.");
+    if (!subscription) {
+      return fail("NOT_FOUND", "You are not tracking this repository.");
+    }
     const { fullName, lastPolledAt } = subscription.repository;
 
     const elapsed = lastPolledAt ? Date.now() - lastPolledAt.getTime() : Infinity;
@@ -69,7 +74,9 @@ export async function triggerManualRepoSyncAction(input: {
     await publishToUser(user.id, { type: "SYNC_STARTED", repositoryId, repositoryName: fullName });
     return ok({ status: "QUEUED", fullName });
   } catch (error) {
-    if (error instanceof RealtimeUnavailableError) return fail("UNAVAILABLE", error.message);
+    if (error instanceof RealtimeUnavailableError) {
+      return fail("UNAVAILABLE", error.message);
+    }
     return toActionError(error, "triggerManualRepoSyncAction");
   }
-}
+};

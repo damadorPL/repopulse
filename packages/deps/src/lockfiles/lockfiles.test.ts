@@ -20,39 +20,38 @@ import { readPoetryLock } from "./poetry-lock.js";
 import { readUvLock } from "./uv-lock.js";
 import { readYarnLock } from "./yarn-lock.js";
 
-const entries = (map: Map<string, string>): Array<[string, string]> =>
-  [...map].toSorted((a, b) => (a[0] < b[0] ? -1 : 1));
+const entries = (map: Map<string, string>): [string, string][] => [...map].toSorted((a, b) => (a[0] < b[0] ? -1 : 1));
 
 describe("lockfile common helpers", () => {
   it("oversizeWarning measures UTF-8 byte length for multi-byte strings > 20 MiB", () => {
     const unitCount = Math.floor(MAX_LOCKFILE_BYTES / 3) + 10;
     const multiByte = "€".repeat(unitCount);
-    expect(oversizeWarning(multiByte, "package-lock.json")).toMatch(/package-lock\.json is larger than 20 MiB/);
+    expect(oversizeWarning(multiByte, "package-lock.json")).toMatch(/package-lock\.json is larger than 20 MiB/u);
     const asciiSameLength = "a".repeat(unitCount);
     expect(oversizeWarning(asciiSameLength, "package-lock.json")).toBeNull();
   });
 
   it("splitNameAtVersion splits scoped and unscoped package descriptors", () => {
-    expect(splitNameAtVersion("@scope/pkg@1.2.3")).toEqual({ name: "@scope/pkg", version: "1.2.3" });
-    expect(splitNameAtVersion("lodash@4.17.21")).toEqual({ name: "lodash", version: "4.17.21" });
+    expect(splitNameAtVersion("@scope/pkg@1.2.3")).toStrictEqual({ name: "@scope/pkg", version: "1.2.3" });
+    expect(splitNameAtVersion("lodash@4.17.21")).toStrictEqual({ name: "lodash", version: "4.17.21" });
     expect(splitNameAtVersion("@scope/pkg")).toBeNull();
     expect(splitNameAtVersion("lodash")).toBeNull();
     expect(splitNameAtVersion("")).toBeNull();
   });
 });
 
-describe("readPackageLock", () => {
+describe(readPackageLock, () => {
   it("reads the root importer and strips a UTF-8 BOM", () => {
     const result = readPackageLock(`\uFEFF${PACKAGE_LOCK_V3}`);
     expect(result.formatVersion).toBe("3");
-    expect(entries(result.versions)).toEqual([
+    expect(entries(result.versions)).toStrictEqual([
       ["react", "18.2.0"],
       ["typescript", "5.4.5"],
     ]);
   });
 
   it("reads a workspace member (nested first, then hoisted; links skipped)", () => {
-    expect(entries(readPackageLock(PACKAGE_LOCK_V3, "apps/web").versions)).toEqual([
+    expect(entries(readPackageLock(PACKAGE_LOCK_V3, "apps/web").versions)).toStrictEqual([
       ["lodash", "4.17.21"],
       ["react", "17.0.2"],
     ]);
@@ -65,29 +64,29 @@ describe("readPackageLock", () => {
     });
     const result = readPackageLock(v1);
     expect(result.formatVersion).toBe("1");
-    expect(entries(result.versions)).toEqual([["a", "1.0.0"]]);
+    expect(entries(result.versions)).toStrictEqual([["a", "1.0.0"]]);
   });
 
   it("returns an empty map and a warning on parse failure", () => {
     const result = readPackageLock("{ broken");
     expect(result.versions.size).toBe(0);
-    expect(result.warnings[0]).toMatch(/could not be parsed/);
+    expect(result.warnings[0]).toMatch(/could not be parsed/u);
   });
 
   it("returns an empty map and a warning when oversize", () => {
     const huge = " ".repeat(MAX_LOCKFILE_BYTES + 1);
     const result = readPackageLock(huge);
     expect(result.versions.size).toBe(0);
-    expect(result.warnings[0]).toMatch(/larger than 20 MiB/);
+    expect(result.warnings[0]).toMatch(/larger than 20 MiB/u);
   });
 });
 
-describe("readPnpmLock", () => {
+describe(readPnpmLock, () => {
   it("reads importers and strips peer suffixes", () => {
     const root = readPnpmLock(PNPM_LOCK_V9, ".");
     expect(root.formatVersion).toBe("9.0");
-    expect(entries(root.versions)).toEqual([["typescript", "5.4.5"]]);
-    expect(entries(readPnpmLock(PNPM_LOCK_V9, "apps/web").versions)).toEqual([
+    expect(entries(root.versions)).toStrictEqual([["typescript", "5.4.5"]]);
+    expect(entries(readPnpmLock(PNPM_LOCK_V9, "apps/web").versions)).toStrictEqual([
       ["react", "18.2.0"],
       ["react-dom", "18.2.0"],
     ]);
@@ -95,7 +94,7 @@ describe("readPnpmLock", () => {
 
   it("reads the single-project layout", () => {
     const old = "lockfileVersion: 5.4\nspecifiers:\n  a: ^1.0.0\ndependencies:\n  a: 1.2.0_b@2.0.0\n";
-    expect(entries(readPnpmLock(old).versions)).toEqual([["a", "1.2.0"]]);
+    expect(entries(readPnpmLock(old).versions)).toStrictEqual([["a", "1.2.0"]]);
   });
 
   it("strips suffixes and skips non-registry protocols", () => {
@@ -109,14 +108,14 @@ describe("readPnpmLock", () => {
       "http://x/a.tgz",
       "https://x/a.tgz",
     ]) {
-      expect([protocol, stripPnpmVersionSuffix(protocol)]).toEqual([protocol, null]);
+      expect([protocol, stripPnpmVersionSuffix(protocol)]).toStrictEqual([protocol, null]);
     }
   });
 
   it("warns when root YAML is not a mapping", () => {
     const res = readPnpmLock("- item1\n- item2\n");
     expect(res.versions.size).toBe(0);
-    expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/);
+    expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/u);
   });
 
   it("rejects excessive YAML alias expansion in pnpm-lock.yaml", () => {
@@ -124,19 +123,21 @@ describe("readPnpmLock", () => {
     const bomb = `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      a: &a 1.0.0\n${aliases}\n`;
     const res = readPnpmLock(bomb);
     expect(res.versions.size).toBe(0);
-    expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed/);
+    expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed/u);
   });
 
   it("reads multi-document pnpm-lock.yaml (boot/env doc + project doc) without shadowing root importer", () => {
     const root = readPnpmLock(PNPM_LOCK_V9_MULTI_DOC, ".");
-    expect(root.warnings).toEqual([]);
+    expect(root.warnings).toStrictEqual([]);
     expect(root.formatVersion).toBe("9.0");
-    expect(entries(root.versions)).toEqual([["typescript", "5.4.5"]]);
+    expect(entries(root.versions)).toStrictEqual([["typescript", "5.4.5"]]);
 
     const web = readPnpmLock(PNPM_LOCK_V9_MULTI_DOC, "apps/web");
-    expect(web.warnings).toEqual([]);
-    expect(web.formatVersion).toBe("9.0");
-    expect(entries(web.versions)).toEqual([
+    expect({ warnings: web.warnings, formatVersion: web.formatVersion }).toStrictEqual({
+      warnings: [],
+      formatVersion: "9.0",
+    });
+    expect(entries(web.versions)).toStrictEqual([
       ["react", "18.2.0"],
       ["react-dom", "18.2.0"],
     ]);
@@ -150,44 +151,44 @@ describe("readPnpmLock", () => {
       const res = readPnpmLock(bad);
       expect(res.versions.size).toBe(0);
       expect(res.formatVersion).toBeNull();
-      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed/);
+      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed/u);
     }
 
     // Non-mapping YAML in doc 0 or doc 1
     for (const nonMap of [`---\n- item\n---\n${validDoc}`, `---\n${validDoc}---\n- item\n`]) {
       const res = readPnpmLock(nonMap);
       expect(res.versions.size).toBe(0);
-      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/);
+      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/u);
     }
 
     // Empty stream
     for (const empty of ["", "# comment only\n"]) {
       const res = readPnpmLock(empty);
       expect(res.versions.size).toBe(0);
-      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/);
+      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/u);
     }
 
     // Too many documents (> 10)
     const manyDocs = Array.from({ length: 11 }, () => `---\n${validDoc}`).join("\n");
     const manyRes = readPnpmLock(manyDocs);
     expect(manyRes.versions.size).toBe(0);
-    expect(manyRes.warnings[0]).toMatch(/too many YAML documents/);
+    expect(manyRes.warnings[0]).toMatch(/too many YAML documents/u);
 
     // Alias bomb in doc 0 followed by valid doc 1
     const aliases = Array.from({ length: 120 }, (_, i) => `  pkg-${i}: *a`).join("\n");
     const doc0Bomb = `---\nlockfileVersion: '9.0'\na: &a 1.0.0\n${aliases}\n---\n${validDoc}`;
     const doc0BombRes = readPnpmLock(doc0Bomb);
     expect(doc0BombRes.versions.size).toBe(0);
-    expect(doc0BombRes.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed/);
+    expect(doc0BombRes.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed/u);
   });
 });
 
-describe("readBunLock", () => {
+describe(readBunLock, () => {
   it("reads JSONC with trailing commas and member-specific resolutions", () => {
     const root = readBunLock(BUN_LOCK, "");
     expect(root.formatVersion).toBe("1");
-    expect(entries(root.versions)).toEqual([["typescript", "5.4.5"]]);
-    expect(entries(readBunLock(BUN_LOCK, "apps/web").versions)).toEqual([["react", "18.2.0"]]);
+    expect(entries(root.versions)).toStrictEqual([["typescript", "5.4.5"]]);
+    expect(entries(readBunLock(BUN_LOCK, "apps/web").versions)).toStrictEqual([["react", "18.2.0"]]);
   });
 
   it("skips non-registry protocols, aliases, and returns empty for unknown importer", () => {
@@ -212,7 +213,7 @@ describe("readBunLock", () => {
         aliased: ["real-pkg@2.1.0"],
       },
     });
-    expect(entries(readBunLock(lock, "").versions)).toEqual([["ok", "1.2.3"]]);
+    expect(entries(readBunLock(lock, "").versions)).toStrictEqual([["ok", "1.2.3"]]);
     expect(readBunLock(lock, "apps/missing").versions.size).toBe(0);
   });
 
@@ -221,7 +222,7 @@ describe("readBunLock", () => {
   });
 });
 
-describe("readYarnLock", () => {
+describe(readYarnLock, () => {
   const declared = [
     { name: "@babel/core", range: "^7.1.0" },
     { name: "lodash", range: "^4.17.21" },
@@ -231,7 +232,7 @@ describe("readYarnLock", () => {
   it("reads classic lockfiles", () => {
     const result = readYarnLock(YARN_CLASSIC, declared);
     expect(result.formatVersion).toBe("classic");
-    expect(entries(result.versions)).toEqual([
+    expect(entries(result.versions)).toStrictEqual([
       ["@babel/core", "7.24.0"],
       ["lodash", "4.17.21"],
     ]);
@@ -240,7 +241,7 @@ describe("readYarnLock", () => {
   it("reads Berry lockfiles", () => {
     const result = readYarnLock(YARN_BERRY, declared);
     expect(result.formatVersion).toBe("berry/8");
-    expect(entries(result.versions)).toEqual([
+    expect(entries(result.versions)).toStrictEqual([
       ["@babel/core", "7.24.0"],
       ["lodash", "4.17.21"],
     ]);
@@ -252,7 +253,7 @@ describe("readYarnLock", () => {
 
     const multiClassic = `${YARN_CLASSIC}\nlodash@^3.0.0:\n  version "3.10.1"\n`;
     const multiResult = readYarnLock(multiClassic, [{ name: "lodash", range: "^4.17.0" }]);
-    expect(multiResult.versions.has("lodash")).toBe(false);
+    expect(multiResult.versions.has("lodash")).toBeFalsy();
     expect(readYarnLock(multiClassic, [{ name: "lodash", range: "^4.17.21" }]).versions.get("lodash")).toBe("4.17.21");
   });
 });
@@ -261,11 +262,11 @@ describe("readUvLock / readPoetryLock", () => {
   it("reads uv.lock registry packages", () => {
     const result = readUvLock(UV_LOCK);
     expect(result.formatVersion).toBe("1/2");
-    expect(entries(result.versions)).toEqual([
+    expect(entries(result.versions)).toStrictEqual([
       ["httpx", "0.27.0"],
       ["rich", "13.7.1"],
     ]);
-    expect(entries(readUvLock(UV_LOCK, ["HTTPX"]).versions)).toEqual([["httpx", "0.27.0"]]);
+    expect(entries(readUvLock(UV_LOCK, ["HTTPX"]).versions)).toStrictEqual([["httpx", "0.27.0"]]);
   });
 
   it("picks the highest PEP 440 version for forked resolutions and skips non-registry sources in uv.lock", () => {
@@ -291,13 +292,13 @@ version = "0.2.0"
 source = { git = "https://github.com/a/b.git" }
 `;
     const result = readUvLock(forkedUv);
-    expect(entries(result.versions)).toEqual([["urllib3", "2.2.1"]]);
+    expect(entries(result.versions)).toStrictEqual([["urllib3", "2.2.1"]]);
   });
 
   it("reads poetry.lock, skipping non-registry sources and picking the highest version on forks", () => {
     const result = readPoetryLock(POETRY_LOCK);
     expect(result.formatVersion).toBe("2.0");
-    expect(entries(result.versions)).toEqual([
+    expect(entries(result.versions)).toStrictEqual([
       ["django", "5.0.3"],
       ["requests", "2.31.0"],
     ]);
@@ -328,11 +329,11 @@ version = "3.0.0"
 type = "legacy"
 url = "https://private.example.com/simple"
 `;
-    expect(entries(readPoetryLock(forkedPoetry).versions)).toEqual([["urllib3", "2.2.2"]]);
+    expect(entries(readPoetryLock(forkedPoetry).versions)).toStrictEqual([["urllib3", "2.2.2"]]);
   });
 });
 
-describe("readLockfile", () => {
+describe(readLockfile, () => {
   it("dispatches by file name and warns on unknown lockfile format", () => {
     const pnpm = readLockfile({
       packageManager: "PNPM",
@@ -349,7 +350,7 @@ describe("readLockfile", () => {
       importer: "",
       dependencies: [],
     });
-    expect(lockb.warnings[0]).toMatch(/bun.lockb is binary/);
+    expect(lockb.warnings[0]).toMatch(/bun.lockb is binary/u);
     const pins = readLockfile({
       packageManager: "PIP_TOOLS",
       lockfilePath: "requirements.txt",
@@ -373,8 +374,10 @@ describe("readLockfile", () => {
       importer: "",
       dependencies: [],
     });
-    expect(unknown.versions.size).toBe(0);
-    expect(unknown.warnings).toEqual(["custom.lock: unknown lockfile format"]);
+    expect({ size: unknown.versions.size, warnings: unknown.warnings }).toStrictEqual({
+      size: 0,
+      warnings: ["custom.lock: unknown lockfile format"],
+    });
   });
 
   it("prepareLockfile parses once and matches readLockfile across workspace importers", () => {
@@ -383,7 +386,7 @@ describe("readLockfile", () => {
       lockfilePath: "pnpm-lock.yaml",
       text: PNPM_LOCK_V9,
     });
-    expect(pnpmPrepared.readFor("", []).versions).toEqual(
+    expect(pnpmPrepared.readFor("", []).versions).toStrictEqual(
       readLockfile({
         packageManager: "PNPM",
         lockfilePath: "pnpm-lock.yaml",
@@ -392,7 +395,7 @@ describe("readLockfile", () => {
         dependencies: [],
       }).versions,
     );
-    expect(pnpmPrepared.readFor("apps/web", []).versions).toEqual(
+    expect(pnpmPrepared.readFor("apps/web", []).versions).toStrictEqual(
       readLockfile({
         packageManager: "PNPM",
         lockfilePath: "pnpm-lock.yaml",

@@ -3,6 +3,7 @@ import { createHash, createPrivateKey } from "node:crypto";
 import { createAppAuth } from "@octokit/auth-app";
 import type { Octokit } from "@octokit/rest";
 
+import { GitHubAppInstallationError } from "./app-installation-error.js";
 import {
   DEFAULT_GITHUB_RETRIES,
   DO_NOT_RETRY_STATUSES,
@@ -13,6 +14,8 @@ import {
 } from "./client.js";
 import { rethrowRateLimit, toRateLimitError } from "./git-write.js";
 import { trimTrailingChar } from "./text.js";
+
+export { GitHubAppInstallationError } from "./app-installation-error.js";
 
 /**
  * GitHub App helpers. The App gives RepoPulse scoped write access (contents + pull
@@ -54,42 +57,29 @@ export class GitHubAppAuthError extends Error {
   }
 }
 
-/** The installation is gone, suspended, or doesn't cover the repository / permissions requested. */
-export class GitHubAppInstallationError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = "GitHubAppInstallationError";
-    this.status = status;
-  }
-}
-
-const noop = () => {};
+const noop = (): void => undefined;
 const MAX_APP_OCTOKIT_CACHE_SIZE = 16;
 const appOctokitCache = new Map<string, Octokit>();
 
 /**
- * Clears the cached App Octokit instances.
+ * Clears the cached App Octokit instances. Exported for unit tests.
  *
- * @internal Exported for unit tests.
+ * @internal
  */
-export function clearAppOctokitCache(): void {
+export const clearAppOctokitCache = (): void => {
   appOctokitCache.clear();
-}
+};
 
-function requestOptions(signal: AbortSignal | undefined) {
-  return signal ? { request: { signal } } : {};
-}
+const requestOptions = (signal: AbortSignal | undefined) => (signal ? { request: { signal } } : {});
 
-function octokitOptions(options: GitHubAppRequestOptions) {
+const octokitOptions = (options: GitHubAppRequestOptions) => {
   const retries = options.retries ?? (options.fetch ? 0 : DEFAULT_GITHUB_RETRIES);
   const needsWrappedFetch =
     options.fetch !== undefined || options.timeoutMs !== undefined || options.signal !== undefined;
   const fetchFn = needsWrappedFetch
     ? wrapFetchWithSignal(options.fetch ?? globalThis.fetch, {
-        ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
+        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
       })
     : undefined;
   return {
@@ -99,19 +89,17 @@ function octokitOptions(options: GitHubAppRequestOptions) {
       enabled: retries > 0,
       retries,
       doNotRetry: DO_NOT_RETRY_STATUSES,
-      ...(options.retryAfterBaseValue !== undefined ? { retryAfterBaseValue: options.retryAfterBaseValue } : {}),
+      ...(options.retryAfterBaseValue === undefined ? {} : { retryAfterBaseValue: options.retryAfterBaseValue }),
     },
-    ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+    ...(options.baseUrl !== undefined && options.baseUrl !== "" ? { baseUrl: options.baseUrl } : {}),
     ...(fetchFn ? { request: { fetch: fetchFn } } : {}),
   };
-}
+};
 
-function cleanPem(privateKey: string): string {
-  return `${privateKey.replace(/\\n/g, "\n").trim()}\n`;
-}
+const cleanPem = (privateKey: string): string => `${privateKey.replaceAll("\\n", "\n").trim()}\n`;
 
 /** Restores escaped line breaks and checks the PEM parses, without ever echoing it. */
-function normalizePrivateKey(privateKey: string): string {
+const normalizePrivateKey = (privateKey: string): string => {
   const pem = cleanPem(privateKey);
   try {
     createPrivateKey(pem);
@@ -119,14 +107,15 @@ function normalizePrivateKey(privateKey: string): string {
     throw new GitHubAppAuthError("The GitHub App private key is not a valid PEM private key.");
   }
   return pem;
-}
+};
 
-function assertAppId(appId: number): void {
-  if (!Number.isSafeInteger(appId) || appId <= 0)
+const assertAppId = (appId: number): void => {
+  if (!Number.isSafeInteger(appId) || appId <= 0) {
     throw new GitHubAppAuthError("The GitHub App id must be a positive integer.");
-}
+  }
+};
 
-function appOctokitCacheKey(appId: number, pem: string, options: GitHubAppRequestOptions): string {
+const appOctokitCacheKey = (appId: number, pem: string, options: GitHubAppRequestOptions): string => {
   const retries = options.retries ?? DEFAULT_GITHUB_RETRIES;
   return createHash("sha256")
     .update(
@@ -140,7 +129,7 @@ function appOctokitCacheKey(appId: number, pem: string, options: GitHubAppReques
       ]),
     )
     .digest("hex");
-}
+};
 
 /**
  * An Octokit that authenticates as the App itself (a JWT signed with the private key, renewed by
@@ -152,7 +141,7 @@ function appOctokitCacheKey(appId: number, pem: string, options: GitHubAppReques
  * App id, PEM and request options, reusing `@octokit/auth-app`'s internal token cache without
  * re-parsing the PEM on every call.
  */
-export function createAppOctokit(auth: GitHubAppAuth, options: GitHubAppRequestOptions = {}): Octokit {
+export const createAppOctokit = (auth: GitHubAppAuth, options: GitHubAppRequestOptions = {}): Octokit => {
   assertAppId(auth.appId);
   const canCache = options.fetch === undefined && options.signal === undefined;
   if (canCache) {
@@ -172,7 +161,9 @@ export function createAppOctokit(auth: GitHubAppAuth, options: GitHubAppRequestO
     });
     if (appOctokitCache.size >= MAX_APP_OCTOKIT_CACHE_SIZE) {
       const oldest = appOctokitCache.keys().next().value;
-      if (oldest !== undefined) appOctokitCache.delete(oldest);
+      if (oldest !== undefined) {
+        appOctokitCache.delete(oldest);
+      }
     }
     appOctokitCache.set(key, octokit);
     return octokit;
@@ -183,13 +174,15 @@ export function createAppOctokit(auth: GitHubAppAuth, options: GitHubAppRequestO
     authStrategy: createAppAuth,
     auth: { appId: auth.appId, privateKey },
   });
-}
+};
 
-const SIGNING_ERROR_PATTERN = /universal-github-app-jwt|private\s*key|\bpem\b|pkcs|openssl|\bsign(?:er|ing)\b/i;
+const SIGNING_ERROR_PATTERN = /universal-github-app-jwt|private\s*key|\bpem\b|pkcs|openssl|\bsign(?:er|ing)\b/iu;
 const SIGNING_ERROR_NAMES = new Set(["DataError", "InvalidCharacterError", "NotSupportedError"]);
 
-function isKeyOrSigningError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
+const isKeyOrSigningError = (error: unknown): boolean => {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
   const record = error as { code?: unknown; name?: unknown; message?: unknown };
   if (
     typeof record.code === "string" &&
@@ -201,7 +194,7 @@ function isKeyOrSigningError(error: unknown): boolean {
     return true;
   }
   return typeof record.message === "string" && SIGNING_ERROR_PATTERN.test(record.message);
-}
+};
 
 /**
  * Maps errors of App-authenticated calls: rate limits → `GitHubRateLimitError`, 401/403 →
@@ -209,10 +202,14 @@ function isKeyOrSigningError(error: unknown): boolean {
  * the original error (it may describe the key). Other HTTP and transient network/timeout errors
  * are re-thrown as they are (Octokit redacts the `authorization` header).
  */
-export function rethrowAppError(error: unknown, notFound?: () => never): never {
-  if (error instanceof GitHubAppAuthError || error instanceof GitHubAppInstallationError) throw error;
+export const rethrowAppError: (error: unknown, notFound?: () => never) => never = (error, notFound) => {
+  if (error instanceof GitHubAppAuthError || error instanceof GitHubAppInstallationError) {
+    throw error;
+  }
   const rateLimited = toRateLimitError(error);
-  if (rateLimited) throw rateLimited;
+  if (rateLimited) {
+    throw rateLimited;
+  }
   if (isGitHubHttpError(error)) {
     if (error.status === 401 || error.status === 403) {
       throw new GitHubAppAuthError(
@@ -220,15 +217,19 @@ export function rethrowAppError(error: unknown, notFound?: () => never): never {
         error.status,
       );
     }
-    if (error.status === 404 && notFound) notFound();
-    if (error instanceof Error) throw error;
+    if (error.status === 404 && notFound) {
+      notFound();
+    }
+    if (error instanceof Error) {
+      throw error;
+    }
     throw Object.assign(new Error(`GitHub HTTP error ${error.status}`), error);
   }
   if (isKeyOrSigningError(error)) {
     throw new GitHubAppAuthError("Could not sign a GitHub App token with this private key.");
   }
   throw error;
-}
+};
 
 export interface GitHubAppInfo {
   id: number;
@@ -248,11 +249,9 @@ interface AppData {
   html_url: string;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-function parseAppData(raw: unknown): AppData | null {
+const parseAppData = (raw: unknown): AppData | null => {
   if (
     !isRecord(raw) ||
     typeof raw.id !== "number" ||
@@ -270,40 +269,40 @@ function parseAppData(raw: unknown): AppData | null {
     owner,
     html_url: raw.html_url,
   };
-}
+};
 
-function mapApp(data: AppData): GitHubAppInfo {
-  return {
-    id: data.id,
-    slug: data.slug ?? "",
-    name: data.name,
-    clientId: data.client_id ?? null,
-    owner: data.owner?.login ?? null,
-    htmlUrl: data.html_url,
-  };
-}
+const mapApp = (data: AppData): GitHubAppInfo => ({
+  id: data.id,
+  slug: data.slug ?? "",
+  name: data.name,
+  clientId: data.client_id ?? null,
+  owner: data.owner?.login ?? null,
+  htmlUrl: data.html_url,
+});
 
 /**
  * `GET /app` with the App JWT: validates the id + key pair (manual setup form) and returns the
  * App's public data. Throws {@link GitHubAppAuthError} on a bad key or id (GitHub answers 401 for a
  * JWT whose `iss` doesn't match the key, and 404 when the App doesn't exist).
  */
-export async function getAuthenticatedApp(
+export const getAuthenticatedApp = async (
   auth: GitHubAppAuth,
   options: GitHubAppRequestOptions = {},
-): Promise<GitHubAppInfo> {
+): Promise<GitHubAppInfo> => {
   const octokit = createAppOctokit(auth, options);
   try {
     const response = await octokit.request("GET /app", requestOptions(options.signal));
     const appData = parseAppData(response.data);
-    if (!appData) throw new GitHubAppAuthError("GitHub returned no App for these credentials.");
+    if (!appData) {
+      throw new GitHubAppAuthError("GitHub returned no App for these credentials.");
+    }
     return mapApp(appData);
   } catch (error) {
     rethrowAppError(error, () => {
       throw new GitHubAppAuthError("No GitHub App matches this App id and private key.", 404);
     });
   }
-}
+};
 
 export interface ConvertedAppManifest {
   id: number;
@@ -321,11 +320,13 @@ export interface ConvertedAppManifest {
  * Completes the manifest flow: `POST /app-manifests/{code}/conversions` (unauthenticated; the code is
  * single-use and expires after one hour). The result contains the App's secrets: encrypt before storing.
  */
-export async function convertAppManifest(
+export const convertAppManifest = async (
   code: string,
   options: GitHubAppRequestOptions = {},
-): Promise<ConvertedAppManifest> {
-  if (!/^[A-Za-z0-9_-]{1,200}$/.test(code)) throw new GitHubAppAuthError("The GitHub App manifest code is malformed.");
+): Promise<ConvertedAppManifest> => {
+  if (!/^[A-Za-z0-9_-]{1,200}$/u.test(code)) {
+    throw new GitHubAppAuthError("The GitHub App manifest code is malformed.");
+  }
   const octokit = instantiateOctokit(octokitOptions(options));
   try {
     const response = await octokit.request("POST /app-manifests/{code}/conversions", {
@@ -358,18 +359,18 @@ export async function convertAppManifest(
     }
     rethrowRateLimit(error);
   }
-}
+};
 
 /**
  * `GET /repos/{owner}/{repo}/installation` (App JWT). `null` when the App is not installed on the
  * repository (404).
  */
-export async function getRepoInstallation(
+export const getRepoInstallation = async (
   auth: GitHubAppAuth,
   owner: string,
   repo: string,
   options: GitHubAppRequestOptions & { octokit?: Octokit } = {},
-): Promise<{ installationId: number; accountLogin: string } | null> {
+): Promise<{ installationId: number; accountLogin: string } | null> => {
   const octokit = options.octokit ?? createAppOctokit(auth, options);
   try {
     const response = await octokit.request("GET /repos/{owner}/{repo}/installation", {
@@ -380,10 +381,12 @@ export async function getRepoInstallation(
     const account = response.data.account as { login?: string; slug?: string } | null;
     return { installationId: response.data.id, accountLogin: account?.login ?? account?.slug ?? owner };
   } catch (error) {
-    if (isGitHubHttpError(error) && error.status === 404) return null;
+    if (isGitHubHttpError(error) && error.status === 404) {
+      return null;
+    }
     rethrowAppError(error);
   }
-}
+};
 
 export type InstallationPermissions = Partial<Record<"contents" | "pull_requests" | "metadata", "read" | "write">>;
 
@@ -392,12 +395,12 @@ export type InstallationPermissions = Partial<Record<"contents" | "pull_requests
  * (GitHub rejects permissions the installation wasn't granted with 422). Tokens live one hour;
  * never store or log them.
  */
-export async function createInstallationToken(
+export const createInstallationToken = async (
   auth: GitHubAppAuth,
   installationId: number,
   opts: { repositoryIds: number[]; permissions: InstallationPermissions },
   options: GitHubAppRequestOptions & { octokit?: Octokit } = {},
-): Promise<{ token: string; expiresAt: Date }> {
+): Promise<{ token: string; expiresAt: Date }> => {
   const octokit = options.octokit ?? createAppOctokit(auth, options);
   try {
     const response = await octokit.request("POST /app/installations/{installation_id}/access_tokens", {
@@ -427,36 +430,38 @@ export async function createInstallationToken(
     }
     rethrowAppError(error);
   }
-}
+};
 
 export type CollaboratorPermission = "admin" | "maintain" | "write" | "triage" | "read" | "none";
 
-function asPermission(value: unknown): CollaboratorPermission | null {
+const asPermission = (value: unknown): CollaboratorPermission | null => {
   switch (value) {
     case "admin":
     case "maintain":
     case "write":
     case "triage":
     case "read":
-    case "none":
+    case "none": {
       return value;
-    default:
+    }
+    default: {
       return null;
+    }
   }
-}
+};
 
 /**
  * `GET /repos/{owner}/{repo}/collaborators/{username}/permission`. Uses `role_name` (which tells
  * `maintain` and `triage` apart from `write` / `read`); a custom organization role falls back to the
  * base `permission`. `null` when GitHub answers 404 (unknown user or no access to the repository).
  */
-export async function getCollaboratorPermission(
+export const getCollaboratorPermission = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   username: string,
   options: { signal?: AbortSignal } = {},
-): Promise<CollaboratorPermission | null> {
+): Promise<CollaboratorPermission | null> => {
   try {
     const response = await octokit.request("GET /repos/{owner}/{repo}/collaborators/{username}/permission", {
       owner,
@@ -467,19 +472,23 @@ export async function getCollaboratorPermission(
     const data = response.data as { permission?: string; role_name?: string };
     return asPermission(data.role_name) ?? asPermission(data.permission) ?? "none";
   } catch (error) {
-    if (isGitHubHttpError(error) && error.status === 404) return null;
+    if (isGitHubHttpError(error) && error.status === 404) {
+      return null;
+    }
     rethrowRateLimit(error);
   }
-}
+};
 
 const WRITE_PERMISSIONS: ReadonlySet<CollaboratorPermission> = new Set(["write", "maintain", "admin"]);
 const READ_PERMISSIONS: ReadonlySet<CollaboratorPermission> = new Set(["read", "triage", "write", "maintain", "admin"]);
 
 /** `write` = write | maintain | admin; `read` = read | triage | write | maintain | admin. */
-export function permissionAtLeast(permission: CollaboratorPermission | null, min: "read" | "write"): boolean {
-  if (!permission) return false;
+export const permissionAtLeast = (permission: CollaboratorPermission | null, min: "read" | "write"): boolean => {
+  if (!permission) {
+    return false;
+  }
   return (min === "write" ? WRITE_PERMISSIONS : READ_PERMISSIONS).has(permission);
-}
+};
 
 /**
  * Where users install the App.
@@ -489,40 +498,46 @@ export function permissionAtLeast(permission: CollaboratorPermission | null, min
  * (the account is the repository owner's numeric user / organization id). Without `targetId`,
  * `repository_ids` would be ignored, so the plain `/installations/new` (account picker) is returned.
  */
-export function installUrl(slug: string, githubRepoId?: number, targetId?: number): string {
+export const installUrl = (slug: string, githubRepoId?: number, targetId?: number): string => {
   const base = `https://github.com/apps/${encodeURIComponent(slug)}/installations/new`;
-  if (targetId === undefined || !Number.isSafeInteger(targetId) || targetId <= 0) return base;
+  if (targetId === undefined || !Number.isSafeInteger(targetId) || targetId <= 0) {
+    return base;
+  }
   const params = new URLSearchParams({ suggested_target_id: String(targetId) });
   if (githubRepoId !== undefined && Number.isSafeInteger(githubRepoId) && githubRepoId > 0) {
     params.append("repository_ids[]", String(githubRepoId));
   }
   return `${base}/permissions?${params.toString()}`;
-}
+};
 
 /** GitHub's App name limit. */
 const GITHUB_APP_NAME_MAX_LENGTH = 34;
 
-function truncateName(name: string): string {
-  const chars = Array.from(name.trim());
+const GRAPHEME_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+const truncateName = (name: string): string => {
+  const chars = [...GRAPHEME_SEGMENTER.segment(name.trim())].map((item) => item.segment);
   return chars.length <= GITHUB_APP_NAME_MAX_LENGTH
     ? chars.join("")
     : chars.slice(0, GITHUB_APP_NAME_MAX_LENGTH).join("").trimEnd();
-}
+};
 
 /** "RepoPulse (<host>)", with the host cut so the whole name fits in 34 characters. */
-export function defaultAppName(appBaseUrl: string): string {
-  const host = new URL(appBaseUrl).host;
+export const defaultAppName = (appBaseUrl: string): string => {
+  const { host } = new URL(appBaseUrl);
   const room = GITHUB_APP_NAME_MAX_LENGTH - "RepoPulse ()".length;
   return `RepoPulse (${host.length <= room ? host : host.slice(0, room)})`;
-}
+};
 
 /** Builds the GitHub App creation manifest (`POST https://github.com/settings/apps/new`, form field `manifest`). */
-export function buildAppManifest(opts: { appBaseUrl: string; name?: string }): Record<string, unknown> {
+export const buildAppManifest = (opts: { appBaseUrl: string; name?: string }): Record<string, unknown> => {
   const base = trimTrailingChar(opts.appBaseUrl.trim(), "/");
   const parsed = new URL(base);
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:")
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error("APP_BASE_URL must be an http(s) URL.");
-  const name = opts.name?.trim() ? truncateName(opts.name) : defaultAppName(base);
+  }
+  const trimmedName = opts.name?.trim();
+  const name = trimmedName !== undefined && trimmedName !== "" ? truncateName(trimmedName) : defaultAppName(base);
   return {
     name,
     url: base,
@@ -534,35 +549,39 @@ export function buildAppManifest(opts: { appBaseUrl: string; name?: string }): R
     default_permissions: { metadata: "read", contents: "write", pull_requests: "write" },
     default_events: [],
   };
-}
+};
 
 /** GitHub logins: alphanumerics and single hyphens, no leading / trailing hyphen, at most 39 characters. */
-const GITHUB_LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const GITHUB_LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/u;
 
-function isValidGitHubLogin(login: string): boolean {
-  return GITHUB_LOGIN_PATTERN.test(login);
-}
+const isValidGitHubLogin = (login: string): boolean => GITHUB_LOGIN_PATTERN.test(login);
 
 /**
  * Target of the manifest form: the personal account (`/settings/apps/new`) or an organization
  * (`/organizations/<org>/settings/apps/new`). Throws on an invalid organization login.
  */
-export function appManifestFormUrl(state: string, organization?: string): string {
+export const appManifestFormUrl = (state: string, organization?: string): string => {
   const query = `state=${encodeURIComponent(state)}`;
   const org = organization?.trim();
-  if (!org) return `https://github.com/settings/apps/new?${query}`;
-  if (!isValidGitHubLogin(org)) throw new Error("The organization name is not a valid GitHub login.");
+  if (org === undefined || org === "") {
+    return `https://github.com/settings/apps/new?${query}`;
+  }
+  if (!isValidGitHubLogin(org)) {
+    throw new Error("The organization name is not a valid GitHub login.");
+  }
   return `https://github.com/organizations/${org}/settings/apps/new?${query}`;
-}
+};
 
 /** `GET /user/{account_id}`: the current login of a GitHub user id (logins can change). `null` on 404. */
-export async function getUserLoginById(
+export const getUserLoginById = async (
   octokit: Octokit,
   githubId: string | number,
   options: { signal?: AbortSignal } = {},
-): Promise<string | null> {
+): Promise<string | null> => {
   const id = String(githubId);
-  if (!/^\d{1,20}$/.test(id)) return null;
+  if (!/^\d{1,20}$/u.test(id)) {
+    return null;
+  }
   try {
     const response = await octokit.request("GET /user/{account_id}", {
       account_id: Number(id),
@@ -570,7 +589,9 @@ export async function getUserLoginById(
     });
     return (response.data as { login?: string }).login ?? null;
   } catch (error) {
-    if (isGitHubHttpError(error) && error.status === 404) return null;
+    if (isGitHubHttpError(error) && error.status === 404) {
+      return null;
+    }
     rethrowRateLimit(error);
   }
-}
+};

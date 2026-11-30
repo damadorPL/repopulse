@@ -1,15 +1,14 @@
 import { createHash } from "node:crypto";
 
-import { decryptToken, GitHubAppKeyUnreadableError, type DecryptedGitHubAppSettings } from "@repopulse/db";
-import {
-  GitHubAppAuthError,
-  GitHubAppInstallationError,
-  type GitHubAppAuth,
-  type InstallationPermissions,
-} from "@repopulse/github";
+import { decryptToken, GitHubAppKeyUnreadableError } from "@repopulse/db";
+import type { DecryptedGitHubAppSettings } from "@repopulse/db";
+import { GitHubAppAuthError, GitHubAppInstallationError } from "@repopulse/github";
+import type { GitHubAppAuth, InstallationPermissions } from "@repopulse/github";
 
-import { defaultGitHubApi, type GitHubApi, type Octokit } from "./github-api.js";
-import { createLogger, type ServiceLogger } from "./logger.js";
+import { defaultGitHubApi } from "./github-api.js";
+import type { GitHubApi, Octokit } from "./github-api.js";
+import { createLogger } from "./logger.js";
+import type { ServiceLogger } from "./logger.js";
 
 const log = createLogger("github-access");
 
@@ -34,7 +33,10 @@ export interface AppContext {
   slug: string;
 }
 
-export type ReadCandidate = { source: "app" | "oauth" | "anonymous"; token: string | undefined };
+export interface ReadCandidate {
+  source: "app" | "oauth" | "anonymous";
+  token: string | undefined;
+}
 
 export type ReadAccess =
   | { kind: "ok"; candidates: ReadCandidate[]; installationId: number | null; app: AppContext | null }
@@ -81,7 +83,9 @@ export class GitHubAccess {
   async app(): Promise<AppContext | null> {
     try {
       const settings = await this.options.loadApp();
-      if (!settings) return null;
+      if (!settings) {
+        return null;
+      }
       return { auth: { appId: settings.appId, privateKey: settings.privateKey }, slug: settings.slug };
     } catch (error) {
       if (error instanceof GitHubAppKeyUnreadableError) {
@@ -119,7 +123,7 @@ export class GitHubAccess {
       const found = await this.github.getRepoInstallation(app.auth, owner, name, { octokit: this.appOctokit(app) });
       return found?.installationId ?? null;
     } catch (error) {
-      if (error instanceof GitHubAppAuthError && !options.strict) {
+      if (error instanceof GitHubAppAuthError && options.strict !== true) {
         this.log.warn(`GitHub App credentials rejected: ${error.message}`);
         return null;
       }
@@ -136,7 +140,9 @@ export class GitHubAccess {
   ): Promise<string> {
     const key = `${app.auth.appId}:${installationId}:${String(githubRepoId)}:${scope}`;
     const cached = this.tokens.get(key);
-    if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > this.now()) return cached.token;
+    if (cached && cached.expiresAt - TOKEN_REFRESH_MARGIN_MS > this.now()) {
+      return cached.token;
+    }
     const { token, expiresAt } = await this.github.createInstallationToken(
       app.auth,
       installationId,
@@ -149,8 +155,11 @@ export class GitHubAccess {
 
   /** Forgets cached tokens of an installation (after GitHub rejected one). */
   invalidate(installationId: number): void {
-    for (const key of Array.from(this.tokens.keys()))
-      if (key.split(":")[1] === String(installationId)) this.tokens.delete(key);
+    for (const key of this.tokens.keys()) {
+      if (key.split(":")[1] === String(installationId)) {
+        this.tokens.delete(key);
+      }
+    }
   }
 
   /** Number of cached tokens (tests). */
@@ -172,15 +181,19 @@ export class GitHubAccess {
           const token = await this.installationToken(app, installationId, project.githubRepoId, "read");
           return { kind: "ok", candidates: [{ source: "app", token }], installationId, app };
         } catch (error) {
-          if (!(error instanceof GitHubAppInstallationError)) throw error;
+          if (!(error instanceof GitHubAppInstallationError)) {
+            throw error;
+          }
           this.log.warn(`${project.owner}/${project.name}: ${error.message}`);
         }
       }
     }
-    if (project.isPrivate) return { kind: "private-without-app", message: PRIVATE_WITHOUT_APP_MESSAGE };
+    if (project.isPrivate) {
+      return { kind: "private-without-app", message: PRIVATE_WITHOUT_APP_MESSAGE };
+    }
 
     const candidates: ReadCandidate[] = [];
-    if (user.githubAccessTokenEncrypted) {
+    if (user.githubAccessTokenEncrypted !== null && user.githubAccessTokenEncrypted.length > 0) {
       try {
         candidates.push({ source: "oauth", token: this.decrypt(user.githubAccessTokenEncrypted) });
       } catch {

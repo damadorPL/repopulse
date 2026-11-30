@@ -16,7 +16,7 @@ import { updateSubscriptionSettingsAction } from "@/server/actions/repositories"
  * runs, so newer releases get a "Newer than yours" marker and the repository shows how far behind it is.
  * When active, opens a popover explaining the feature with direct links to edit or remove it.
  */
-export function SetMyVersionButton({
+export const SetMyVersionButton = ({
   subscriptionId,
   fullName,
   tagName,
@@ -28,18 +28,20 @@ export function SetMyVersionButton({
   tagName: string;
   isMyVersion: boolean;
   onVersionChange?: (currentVersion: string | null) => void;
-}) {
+}) => {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [mine, setMine] = useOptimistic(isMyVersion);
 
-  function set() {
+  const set = () => {
     startTransition(async () => {
       setMine(true);
       const result = await updateSubscriptionSettingsAction({ subscriptionId, currentVersion: tagName });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
@@ -49,14 +51,16 @@ export function SetMyVersionButton({
           "Newer releases are marked in the feed. Click “Your version” or open repository settings to edit or remove it.",
       });
     });
-  }
+  };
 
-  function clear() {
+  const clear = () => {
     startTransition(async () => {
       setMine(false);
       const result = await updateSubscriptionSettingsAction({ subscriptionId, currentVersion: null });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
@@ -64,7 +68,7 @@ export function SetMyVersionButton({
       onVersionChange?.(null);
       toast.success(`Removed your version of ${fullName}`);
     });
-  }
+  };
 
   if (mine) {
     return (
@@ -118,4 +122,4 @@ export function SetMyVersionButton({
       Set as my version
     </Button>
   );
-}
+};

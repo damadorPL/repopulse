@@ -2,13 +2,8 @@
  * In-memory GitHub repository implementing the `GitHubApi` subset the processors use (tests only). Commits are
  * full file maps; blob SHAs are real Git blob ids, so `readBlobs` / `treeHasContent` behave like GitHub.
  */
-import {
-  gitBlobSha,
-  GitHubRepositoryNotFoundError,
-  RefUpdateConflictError,
-  type CollaboratorPermission,
-  type GitTreeSnapshot,
-} from "@repopulse/github";
+import { gitBlobSha, GitHubRepositoryNotFoundError, RefUpdateConflictError } from "@repopulse/github";
+import type { CollaboratorPermission, GitTreeSnapshot } from "@repopulse/github";
 
 interface Commit {
   sha: string;
@@ -28,14 +23,14 @@ interface FakePr {
   comments: string[];
 }
 
-export function createFakeGitHub(init: {
+export const createFakeGitHub = (init: {
   files: Record<string, string>;
   isPrivate?: boolean;
   repoId?: number;
   owner?: string;
   name?: string;
   defaultBranch?: string;
-}) {
+}) => {
   const owner = init.owner ?? "acme";
   const name = init.name ?? "widget";
   const defaultBranch = init.defaultBranch ?? "main";
@@ -54,29 +49,47 @@ export function createFakeGitHub(init: {
   };
 
   const makeCommit = (files: Map<string, string>, parent: string | null, message: string): string => {
-    const sha = `c${++commitCounter}`.padEnd(40, "0");
-    for (const content of files.values()) blobs.set(gitBlobSha(content), content);
+    commitCounter += 1;
+    const sha = `c${commitCounter}`.padEnd(40, "0");
+    for (const content of files.values()) {
+      blobs.set(gitBlobSha(content), content);
+    }
     commits.set(sha, { sha, files, parent, message });
     return sha;
   };
   branches.set(defaultBranch, makeCommit(new Map(Object.entries(init.files)), null, "initial"));
 
-  const headFiles = (branch: string) => commits.get(branches.get(branch)!)!.files;
+  const getCommit = (sha: string): Commit => {
+    const commit = commits.get(sha);
+    if (commit === undefined) {
+      throw new Error(`Unknown commit ${sha}`);
+    }
+    return commit;
+  };
+  const getBranchSha = (branch: string): string => {
+    const sha = branches.get(branch);
+    if (sha === undefined) {
+      throw new Error(`Unknown branch ${branch}`);
+    }
+    return sha;
+  };
+  const headFiles = (branch: string) => getCommit(getBranchSha(branch)).files;
 
   const api = {
     createOctokit: ({ accessToken }: { accessToken?: string | null } = {}) =>
       ({ token: accessToken ?? undefined }) as never,
     createAppOctokit: () => ({}) as never,
     getRepoInstallation: async () => null,
-    createInstallationToken: async () => ({ token: "inst-token", expiresAt: new Date(Date.now() + 3600_000) }),
+    createInstallationToken: async () => ({ token: "inst-token", expiresAt: new Date(Date.now() + 3_600_000) }),
 
     fetchGitTree: async (params: { octokit?: unknown; owner: string; name: string }): Promise<GitTreeSnapshot> => {
       const token = (params.octokit as { token?: string } | undefined)?.token;
       state.tokensSeen.add(token);
       state.calls.push("fetchGitTree");
-      if (state.notFound || (state.isPrivate && !token?.startsWith("inst-")))
+      if (state.notFound || (state.isPrivate && token?.startsWith("inst-") !== true)) {
         throw new GitHubRepositoryNotFoundError(owner, name);
-      const head = branches.get(defaultBranch)!;
+      }
+      const head = getBranchSha(defaultBranch);
       const entries = [...headFiles(defaultBranch)].map(([path, content]) => ({
         path,
         type: "blob" as const,
@@ -102,7 +115,7 @@ export function createFakeGitHub(init: {
       _o: unknown,
       _owner: string,
       _repo: string,
-      refs: ReadonlyArray<{ path: string; sha: string }>,
+      refs: readonly { path: string; sha: string }[],
       options: { maxBytes: number },
     ) => {
       state.calls.push(`readBlobs:${refs.map((r) => r.path).join(",")}`);
@@ -115,7 +128,9 @@ export function createFakeGitHub(init: {
     },
     getPullRequestState: async (_o: unknown, _owner: string, _repo: string, number: number) => {
       const pr = prs.find((p) => p.number === number);
-      if (!pr) return null;
+      if (!pr) {
+        return null;
+      }
       return { state: pr.state, merged: pr.merged, headSha: branches.get(pr.head) ?? "", headRef: pr.head };
     },
     inspectBranch: async (
@@ -126,8 +141,10 @@ export function createFakeGitHub(init: {
       expected: string | null | undefined,
     ) => {
       const head = branches.get(branch);
-      if (!head) return { status: "missing" as const };
-      return expected && head === expected
+      if (head === undefined || head.length === 0) {
+        return { status: "missing" as const };
+      }
+      return expected !== null && expected !== undefined && expected.length > 0 && head === expected
         ? { status: "owned" as const, headSha: head }
         : { status: "edited" as const, headSha: head };
     },
@@ -136,7 +153,7 @@ export function createFakeGitHub(init: {
       _owner: string,
       _repo: string,
       commitSha: string,
-      files: ReadonlyArray<{ path: string; content: string | Uint8Array }>,
+      files: readonly { path: string; content: string | Uint8Array }[],
     ) => {
       const commit = commits.get(commitSha);
       return !!commit && files.every((f) => commit.files.get(f.path) === f.content);
@@ -146,17 +163,20 @@ export function createFakeGitHub(init: {
       params: {
         baseSha: string;
         branch: string;
-        files: ReadonlyArray<{ path: string; content: string | Uint8Array }>;
+        files: readonly { path: string; content: string | Uint8Array }[];
         message: string;
         force: boolean;
         onPrepared?: (commitSha: string) => Promise<void>;
       },
     ) => {
       state.calls.push(`commitFiles:${params.branch}:${params.files.map((f) => f.path).join(",")}`);
-      if (!params.force && branches.has(params.branch))
+      if (!params.force && branches.has(params.branch)) {
         throw new RefUpdateConflictError(`refs/heads/${params.branch}`, 422, "exists");
-      const files = new Map(commits.get(params.baseSha)!.files);
-      for (const file of params.files) files.set(file.path, String(file.content));
+      }
+      const files = new Map(getCommit(params.baseSha).files);
+      for (const file of params.files) {
+        files.set(file.path, String(file.content));
+      }
       const sha = makeCommit(files, params.baseSha, params.message);
       await params.onPrepared?.(sha);
       branches.set(params.branch, sha);
@@ -196,8 +216,13 @@ export function createFakeGitHub(init: {
       };
     },
     closePullRequest: async (_o: unknown, params: { number: number; comment?: string | null }) => {
-      const pr = prs.find((p) => p.number === params.number)!;
-      if (params.comment) pr.comments.push(params.comment);
+      const pr = prs.find((p) => p.number === params.number);
+      if (pr === undefined) {
+        throw new Error(`Unknown PR #${params.number}`);
+      }
+      if (params.comment !== null && params.comment !== undefined && params.comment.length > 0) {
+        pr.comments.push(params.comment);
+      }
       pr.state = "closed";
     },
     getCollaboratorPermission: async (_o: unknown, _owner: string, _repo: string, login: string) =>
@@ -213,23 +238,32 @@ export function createFakeGitHub(init: {
     branches,
     /** Files on a branch (default branch when omitted). */
     files: (branch = defaultBranch) => Object.fromEntries(headFiles(branch)),
-    commitMessage: (branch: string) => commits.get(branches.get(branch)!)!.message,
+    commitMessage: (branch: string) => getCommit(getBranchSha(branch)).message,
     /** A commit by someone else (human push). */
     push: (branch: string, files: Record<string, string>) => {
-      const base = branches.get(branch) ?? branches.get(defaultBranch)!;
-      const next = new Map(commits.get(base)!.files);
-      for (const [path, content] of Object.entries(files)) next.set(path, content);
+      const base = branches.get(branch) ?? getBranchSha(defaultBranch);
+      const next = new Map(getCommit(base).files);
+      for (const [path, content] of Object.entries(files)) {
+        next.set(path, content);
+      }
       branches.set(branch, makeCommit(next, base, "human"));
     },
     mergePr: (number: number) => {
-      const pr = prs.find((p) => p.number === number)!;
+      const pr = prs.find((p) => p.number === number);
+      if (pr === undefined) {
+        throw new Error(`Unknown PR #${number}`);
+      }
       pr.state = "closed";
       pr.merged = true;
     },
     closePr: (number: number) => {
-      prs.find((p) => p.number === number)!.state = "closed";
+      const pr = prs.find((p) => p.number === number);
+      if (pr === undefined) {
+        throw new Error(`Unknown PR #${number}`);
+      }
+      pr.state = "closed";
     },
   };
-}
+};
 
 export type FakeGitHub = ReturnType<typeof createFakeGitHub>;

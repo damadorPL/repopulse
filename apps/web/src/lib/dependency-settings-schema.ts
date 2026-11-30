@@ -22,7 +22,7 @@ const idSchema = z.string().min(1).max(64);
 
 /** One line, no control characters (it starts every commit message and PR title). */
 // oxlint-disable-next-line no-control-regex -- exclude control characters from commit messages and PR titles.
-const COMMIT_PREFIX_RE = /^[^\u0000-\u001f\u007f]*$/;
+const COMMIT_PREFIX_RE = /^[^\u0000-\u001F\u007F]*$/u;
 
 const updateModeSchema = z.enum(DEPS_UPDATE_MODES, "Choose an update mode");
 

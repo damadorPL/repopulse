@@ -1,14 +1,17 @@
 import type { Job } from "bullmq";
 import { describe, expect, it, vi } from "vitest";
 
-import { GitHubRateLimitError, GitHubRepositoryNotFoundError, type pollRepoReleases } from "@repopulse/github";
+import { GitHubRateLimitError, GitHubRepositoryNotFoundError } from "@repopulse/github";
+import type { pollRepoReleases } from "@repopulse/github";
 import type { RepoPollJobData } from "@repopulse/queue";
 
 import { MAX_ERROR_COUNT, processRepoPoll } from "./repo-poll.processor.js";
 
 vi.mock("@repopulse/db", () => ({
   decryptToken: (value: string) => {
-    if (value === "corrupt") throw new Error("bad key");
+    if (value === "corrupt") {
+      throw new Error("bad key");
+    }
     return `plain:${value}`;
   },
 }));
@@ -23,11 +26,11 @@ const REPO = {
 };
 
 /** Minimal stand-in for the Prisma calls made by the processor (no transaction path). */
-function fakePrisma(
-  options: { errorCount?: number; subscribers?: number; tokens?: Array<[string, string]>; polledPaths?: string[] } = {},
-) {
+const fakePrisma = (
+  options: { errorCount?: number; subscribers?: number; tokens?: [string, string][]; polledPaths?: string[] } = {},
+) => {
   const repo = { ...REPO, errorCount: options.errorCount ?? 0, pollStatus: "IDLE" as string };
-  const updates: Array<Record<string, unknown>> = [];
+  const updates: Record<string, unknown>[] = [];
   const prisma = {
     repository: {
       findUnique: vi.fn(async () => ({
@@ -39,9 +42,14 @@ function fakePrisma(
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         updates.push(data);
         const inc = data.errorCount as { increment?: number } | number | undefined;
-        if (typeof inc === "number") repo.errorCount = inc;
-        else if (inc?.increment) repo.errorCount += inc.increment;
-        if (typeof data.pollStatus === "string") repo.pollStatus = data.pollStatus;
+        if (typeof inc === "number") {
+          repo.errorCount = inc;
+        } else if (inc?.increment !== undefined && inc.increment !== 0) {
+          repo.errorCount += inc.increment;
+        }
+        if (typeof data.pollStatus === "string") {
+          repo.pollStatus = data.pollStatus;
+        }
         return { errorCount: repo.errorCount };
       }),
     },
@@ -52,26 +60,23 @@ function fakePrisma(
     },
   };
   return { prisma, repo, updates };
-}
+};
 
-function job(data: Partial<RepoPollJobData> = {}, attemptsMade = 0): Job<RepoPollJobData> {
-  return {
+const job = (data: Partial<RepoPollJobData> = {}, attemptsMade = 0): Job<RepoPollJobData> =>
+  ({
     data: { repositoryId: REPO.id, trigger: "schedule", ...data },
     attemptsMade,
     opts: { attempts: 3 },
-  } as Job<RepoPollJobData>;
-}
+  }) as Job<RepoPollJobData>;
 
-function deps(prisma: unknown, poll: typeof pollRepoReleases) {
-  return {
-    prisma: prisma as never,
-    redis: { publish: vi.fn(async () => 1) },
-    repoPollQueue: { rateLimit: vi.fn(async () => undefined) },
-    notificationQueue: { addBulk: vi.fn(async () => []) },
-    poll,
-    now: () => new Date("2026-10-31T12:00:00Z"),
-  };
-}
+const deps = (prisma: unknown, poll: typeof pollRepoReleases) => ({
+  prisma: prisma as never,
+  redis: { publish: vi.fn(async () => 1) },
+  repoPollQueue: { rateLimit: vi.fn(async () => {}) },
+  notificationQueue: { addBulk: vi.fn(async () => []) },
+  poll,
+  now: () => new Date("2026-10-31T12:00:00Z"),
+});
 
 const notModified = vi.fn(async () => ({
   status: "NOT_MODIFIED" as const,
@@ -80,12 +85,12 @@ const notModified = vi.fn(async () => ({
   rateLimitRemaining: 4999,
 }));
 
-describe("processRepoPoll", () => {
+describe(processRepoPoll, () => {
   it("skips repositories deleted before the job runs", async () => {
     const { prisma } = fakePrisma();
     prisma.repository.findUnique.mockResolvedValueOnce(null as never);
     const d = deps(prisma, notModified);
-    await expect(processRepoPoll(job(), d)).resolves.toEqual({ status: "SKIPPED", reason: "REPOSITORY_GONE" });
+    await expect(processRepoPoll(job(), d)).resolves.toStrictEqual({ status: "SKIPPED", reason: "REPOSITORY_GONE" });
     expect(prisma.repository.update).not.toHaveBeenCalled();
     expect(notModified).not.toHaveBeenCalled();
   });
@@ -93,7 +98,7 @@ describe("processRepoPoll", () => {
   it("skips repositories nobody subscribes to any more", async () => {
     const { prisma } = fakePrisma({ subscribers: 0 });
     const d = deps(prisma, notModified);
-    await expect(processRepoPoll(job(), d)).resolves.toEqual({ status: "SKIPPED", reason: "NO_SUBSCRIBERS" });
+    await expect(processRepoPoll(job(), d)).resolves.toStrictEqual({ status: "SKIPPED", reason: "NO_SUBSCRIBERS" });
     expect(prisma.repository.update).not.toHaveBeenCalled();
   });
 
@@ -101,11 +106,11 @@ describe("processRepoPoll", () => {
     const { prisma, repo, updates } = fakePrisma({ errorCount: 3 });
     const d = deps(prisma, notModified);
 
-    await expect(processRepoPoll(job({ trigger: "manual", requestedByUserId: "u1" }), d)).resolves.toEqual({
+    await expect(processRepoPoll(job({ trigger: "manual", requestedByUserId: "u1" }), d)).resolves.toStrictEqual({
       status: "NOT_MODIFIED",
     });
 
-    expect(updates[0]).toEqual({ pollStatus: "POLLING" });
+    expect(updates[0]).toStrictEqual({ pollStatus: "POLLING" });
     expect(repo).toMatchObject({ pollStatus: "IDLE", errorCount: 0 });
     expect(notModified).toHaveBeenLastCalledWith(
       expect.objectContaining({ lastEtag: '"old"', owner: "acme", name: "widget" }),
@@ -131,13 +136,15 @@ describe("processRepoPoll", () => {
       ],
     });
     const poll = vi.fn(async ({ accessToken }: { accessToken?: string | null }) => {
-      if (accessToken === "plain:t1") throw Object.assign(new Error("Bad credentials"), { status: 401 });
+      if (accessToken === "plain:t1") {
+        throw Object.assign(new Error("Bad credentials"), { status: 401 });
+      }
       return { status: "NOT_MODIFIED" as const, etag: null, releases: [] as [], rateLimitRemaining: null };
     });
 
     await processRepoPoll(job({ requestedByUserId: "u1" }), deps(prisma, poll));
 
-    expect(poll.mock.calls.map(([p]) => p.accessToken)).toEqual(["plain:t1", "plain:t2"]);
+    expect(poll.mock.calls.map(([p]) => p.accessToken)).toStrictEqual(["plain:t1", "plain:t2"]);
   });
 
   it("stops fallback immediately on a non-401 error and rethrows the final 401 if all candidates fail", async () => {
@@ -153,7 +160,7 @@ describe("processRepoPoll", () => {
     });
 
     await expect(processRepoPoll(job(), deps(prisma, poll500 as never))).rejects.toBe(serverErr);
-    expect(poll500).toHaveBeenCalledTimes(1);
+    expect(poll500).toHaveBeenCalledOnce();
 
     const authErr = Object.assign(new Error("Bad credentials"), { status: 401 });
     const pollAll401 = vi.fn(async (_params: { accessToken?: string }) => {
@@ -161,7 +168,7 @@ describe("processRepoPoll", () => {
     });
     const { prisma: prisma401 } = fakePrisma({ tokens: [["u1", "t1"]] });
     await expect(processRepoPoll(job(), deps(prisma401, pollAll401 as never))).rejects.toBe(authErr);
-    expect(pollAll401.mock.calls.map(([p]) => p.accessToken)).toEqual(["plain:t1", undefined]);
+    expect(pollAll401.mock.calls.map(([p]) => p.accessToken)).toStrictEqual(["plain:t1", undefined]);
   });
 
   it("on a rate limit pauses the queue until the reset and re-queues the job", async () => {
@@ -175,20 +182,22 @@ describe("processRepoPoll", () => {
       name: "RateLimitError",
     });
 
-    expect(d.repoPollQueue.rateLimit).toHaveBeenCalledWith(10 * 60_000 + 1_000);
+    expect(d.repoPollQueue.rateLimit).toHaveBeenCalledWith(10 * 60_000 + 1000);
     expect(repo.pollStatus).toBe("IDLE");
     expect(repo.errorCount).toBe(0);
     expect(d.redis.publish).toHaveBeenCalledWith("user:u1:events", expect.stringContaining('"reason":"RATE_LIMITED"'));
   });
 
-  it("on 404 increments errorCount, flags ERROR at the threshold, and notifies manual sync requester", async () => {
+  it("on 404 increments errorCount and notifies manual sync requester below threshold", async () => {
     const poll = vi.fn(async () => {
       throw new GitHubRepositoryNotFoundError("acme", "widget");
     });
 
     const below = fakePrisma({ errorCount: MAX_ERROR_COUNT - 2 });
     const belowDeps = deps(below.prisma, poll);
-    await expect(processRepoPoll(job({ trigger: "manual", requestedByUserId: "u1" }), belowDeps)).resolves.toEqual({
+    await expect(
+      processRepoPoll(job({ trigger: "manual", requestedByUserId: "u1" }), belowDeps),
+    ).resolves.toStrictEqual({
       status: "NOT_FOUND",
       errorCount: MAX_ERROR_COUNT - 1,
     });
@@ -201,9 +210,14 @@ describe("processRepoPoll", () => {
       "user:u1:events",
       expect.stringContaining('"reason":"NOT_FOUND"'),
     );
+  });
 
+  it("flags ERROR when errorCount reaches MAX_ERROR_COUNT on 404", async () => {
+    const poll = vi.fn(async () => {
+      throw new GitHubRepositoryNotFoundError("acme", "widget");
+    });
     const at = fakePrisma({ errorCount: MAX_ERROR_COUNT - 1 });
-    await expect(processRepoPoll(job(), deps(at.prisma, poll))).resolves.toEqual({
+    await expect(processRepoPoll(job(), deps(at.prisma, poll))).resolves.toStrictEqual({
       status: "NOT_FOUND",
       errorCount: MAX_ERROR_COUNT,
     });
@@ -213,8 +227,8 @@ describe("processRepoPoll", () => {
   it("forgets the polled paths once nobody watches paths", async () => {
     const { prisma, updates } = fakePrisma({ polledPaths: ["docs"] });
     await processRepoPoll(job(), deps(prisma, notModified));
-    expect(updates[0]).toEqual({ pollStatus: "POLLING" });
-    expect(updates[1]).toEqual({
+    expect(updates[0]).toStrictEqual({ pollStatus: "POLLING" });
+    expect(updates[1]).toStrictEqual({
       pollStatus: "IDLE",
       errorCount: 0,
       lastPolledAt: new Date("2026-10-31T12:00:00Z"),
@@ -230,22 +244,28 @@ describe("processRepoPoll", () => {
     const queryRaw = vi.fn(async () => [{ errorCount: MAX_ERROR_COUNT }]);
     (prisma as Record<string, unknown>).$queryRaw = queryRaw;
 
-    await expect(processRepoPoll(job(), deps(prisma, poll))).resolves.toEqual({
+    await expect(processRepoPoll(job(), deps(prisma, poll))).resolves.toStrictEqual({
       status: "NOT_FOUND",
       errorCount: MAX_ERROR_COUNT,
     });
-    expect(queryRaw).toHaveBeenCalledTimes(1);
-    expect(updates).toEqual([{ pollStatus: "POLLING" }]);
-    const [strings, polledAt, inc1, inc2, threshold, repoId] = queryRaw.mock.calls[0]! as unknown[];
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(updates).toStrictEqual([{ pollStatus: "POLLING" }]);
+    const firstCall = queryRaw.mock.calls.at(0) as unknown[] | undefined;
+    if (!firstCall) {
+      throw new Error("expected $queryRaw call");
+    }
+    const [strings, polledAt, inc1, inc2, threshold, repoId] = firstCall;
     expect((strings as TemplateStringsArray).join("?")).toContain('UPDATE "Repository"');
-    expect(polledAt).toEqual(new Date("2026-10-31T12:00:00Z"));
-    expect(inc1).toBe(1);
-    expect(inc2).toBe(1);
-    expect(threshold).toBe(MAX_ERROR_COUNT);
-    expect(repoId).toBe(REPO.id);
+    expect([polledAt, inc1, inc2, threshold, repoId]).toStrictEqual([
+      new Date("2026-10-31T12:00:00Z"),
+      1,
+      1,
+      MAX_ERROR_COUNT,
+      REPO.id,
+    ]);
   });
 
-  it("rethrows other errors for BullMQ retries, counting only the final attempt and tolerating recordFailure errors", async () => {
+  it("rethrows other errors for BullMQ retries, counting only the final attempt", async () => {
     const poll = vi.fn(async () => {
       throw new Error("socket hang up");
     });
@@ -259,12 +279,19 @@ describe("processRepoPoll", () => {
     await expect(processRepoPoll(job({ requestedByUserId: "u1" }, 2), d)).rejects.toThrow("socket hang up");
     expect(last.repo.errorCount).toBe(1);
     expect(d.redis.publish).toHaveBeenCalledWith("user:u1:events", expect.stringContaining('"reason":"ERROR"'));
+  });
 
+  it("tolerates recordFailure errors on final attempt", async () => {
+    const poll = vi.fn(async () => {
+      throw new Error("socket hang up");
+    });
     const failingUpdate = fakePrisma();
     let updateCalls = 0;
     failingUpdate.prisma.repository.update.mockImplementation(async () => {
       updateCalls += 1;
-      if (updateCalls > 1) throw new Error("db connection lost");
+      if (updateCalls > 1) {
+        throw new Error("db connection lost");
+      }
       return { errorCount: 0 };
     });
     await expect(processRepoPoll(job({}, 2), deps(failingUpdate.prisma, poll as never))).rejects.toThrow(
@@ -275,9 +302,9 @@ describe("processRepoPoll", () => {
 
 describe("processRepoPoll release → tag promotion", () => {
   /** Transaction-capable fake: a stored tag row `v2.0.0` and two subscribers, one per tracking mode. */
-  function promotionDb() {
-    const updatedRows: Array<{ id: string; data: Record<string, unknown> }> = [];
-    const states: Array<{ userId: string; releaseId: string }> = [];
+  const promotionDb = () => {
+    const updatedRows: { id: string; data: Record<string, unknown> }[] = [];
+    const states: { userId: string; releaseId: string }[] = [];
     const stored = (id: string, tagName: string, publishedAt: string) => ({
       id,
       tagName,
@@ -293,9 +320,9 @@ describe("processRepoPoll release → tag promotion", () => {
       release: {
         findFirst: vi.fn(async () => ({ publishedAt: new Date("2026-10-01T00:00:00Z") })),
         findMany: vi.fn(async ({ where }: { where: { githubReleaseId?: unknown; tagName?: { in: string[] } } }) =>
-          where.githubReleaseId ? [] : [{ id: "tagrow", tagName: "v2.0.0", source: "TAG" }],
+          where.githubReleaseId === undefined ? [{ id: "tagrow", tagName: "v2.0.0", source: "TAG" }] : [],
         ),
-        createManyAndReturn: vi.fn(async ({ data }: { data: Array<{ tagName: string; publishedAt: Date }> }) =>
+        createManyAndReturn: vi.fn(async ({ data }: { data: { tagName: string; publishedAt: Date }[] }) =>
           data.map((r) => stored(`new-${r.tagName}`, r.tagName, r.publishedAt.toISOString())),
         ),
         update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
@@ -354,7 +381,7 @@ describe("processRepoPoll release → tag promotion", () => {
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
     return { prisma, updatedRows, states };
-  }
+  };
 
   const mapped = (id: number, tagName: string, publishedAt: string) => ({
     githubReleaseId: BigInt(id),
@@ -380,11 +407,11 @@ describe("processRepoPoll release → tag promotion", () => {
     const outcome = await processRepoPoll(job(), deps(db.prisma, poll));
 
     expect(outcome).toMatchObject({ status: "UPDATED", stored: 1, promoted: 1, fresh: 2 });
-    expect(db.updatedRows).toEqual([
+    expect(db.updatedRows).toStrictEqual([
       { id: "tagrow", data: expect.objectContaining({ source: "RELEASE", githubReleaseId: 200n, tagSha: null }) },
     ]);
     // v2.1.0 is new for everyone; the promoted v2.0.0 only for the release-mode subscriber.
-    expect(db.states).toEqual(
+    expect(db.states).toStrictEqual(
       expect.arrayContaining([
         { userId: "tagger", releaseId: "new-v2.1.0", isRead: false },
         { userId: "releaser", releaseId: "new-v2.1.0", isRead: false },
@@ -400,12 +427,12 @@ describe("processRepoPoll release → tag promotion", () => {
     const db = promotionDb();
     db.prisma.release.findMany.mockImplementation(
       async ({ where }: { where: { githubReleaseId?: unknown; tagName?: { in: string[] } } }) =>
-        where.githubReleaseId
-          ? [{ githubReleaseId: 100n } as never]
-          : [
+        where.githubReleaseId === undefined
+          ? [
               { id: "relrow", tagName: "v1.9.0", source: "RELEASE" },
               { id: "tagrow", tagName: "v2.0.0", source: "TAG" },
-            ],
+            ]
+          : [{ githubReleaseId: 100n } as never],
     );
     const poll = vi.fn(async () => ({
       status: "UPDATED" as const,
@@ -427,8 +454,7 @@ describe("processRepoPoll release → tag promotion", () => {
         data: [expect.objectContaining({ tagName: "v2.1.0", githubReleaseId: 201n })],
       }),
     );
-    expect(db.updatedRows).toHaveLength(1);
-    expect(db.updatedRows[0]!.id).toBe("tagrow");
+    expect(db.updatedRows.map((r) => r.id)).toStrictEqual(["tagrow"]);
   });
 
   it("inserts older historical releases from the poll page as read history without fanning out", async () => {
@@ -451,7 +477,7 @@ describe("processRepoPoll release → tag promotion", () => {
       fresh: 0,
       notifications: 0,
     });
-    expect(db.states).toEqual([]);
+    expect(db.states).toStrictEqual([]);
     expect(db.prisma.userReleaseState.createMany).not.toHaveBeenCalled();
   });
 
@@ -523,8 +549,8 @@ describe("processRepoPoll release → tag promotion", () => {
   });
 
   it("runs tag and path steps when main release poll returns 304 and reports UPDATED on SYNC_COMPLETED", async () => {
-    const repoUpdates: Array<Record<string, unknown>> = [];
-    const states: Array<{ userId: string; releaseId: string; isRead: boolean }> = [];
+    const repoUpdates: Record<string, unknown>[] = [];
+    const states: { userId: string; releaseId: string; isRead: boolean }[] = [];
     const prisma = {
       repository: {
         findUnique: vi.fn(async (args: { select: Record<string, unknown> }) =>
@@ -552,7 +578,7 @@ describe("processRepoPoll release → tag promotion", () => {
           async ({
             data,
           }: {
-            data: Array<{ tagName: string; publishedAt: Date; tagSha?: string; changedPaths?: string[] }>;
+            data: { tagName: string; publishedAt: Date; tagSha?: string; changedPaths?: string[] }[];
           }) =>
             data.map((r) => ({
               id: `id-${r.tagName}`,
@@ -629,7 +655,7 @@ describe("processRepoPoll release → tag promotion", () => {
 
     const outcome = await processRepoPoll(job({ trigger: "manual", requestedByUserId: "u1" }), d);
 
-    expect(outcome).toEqual({
+    expect(outcome).toStrictEqual({
       status: "NOT_MODIFIED",
       tags: { received: 1, stored: 1, fresh: 1 },
       paths: { paths: 1, received: 1, stored: 1, fresh: 1, imported: 0 },
@@ -639,7 +665,7 @@ describe("processRepoPoll release → tag promotion", () => {
     expect(subscriberLoads).toHaveLength(1);
     // Only two repository updates: POLLING at start, then ONE consolidated IDLE update at the end.
     // Preserves polledPaths (omits it from the update) when unchanged.
-    expect(repoUpdates).toEqual([
+    expect(repoUpdates).toStrictEqual([
       { pollStatus: "POLLING" },
       {
         pollStatus: "IDLE",
@@ -663,7 +689,7 @@ describe("processRepoPoll release → tag promotion", () => {
 
   it("consolidates lastEtag and changed polledPaths into a single IDLE update after HTTP 200", async () => {
     const db = promotionDb();
-    const repoUpdates: Array<Record<string, unknown>> = [];
+    const repoUpdates: Record<string, unknown>[] = [];
     db.prisma.repository.findUnique.mockResolvedValue({
       ...REPO,
       polledPaths: [],
@@ -704,7 +730,7 @@ describe("processRepoPoll release → tag promotion", () => {
 
     await processRepoPoll(job(), d);
 
-    expect(repoUpdates).toEqual([
+    expect(repoUpdates).toStrictEqual([
       { pollStatus: "POLLING" },
       {
         pollStatus: "IDLE",

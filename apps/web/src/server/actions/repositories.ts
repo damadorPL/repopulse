@@ -4,22 +4,20 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 
-import { prisma, type BackfillStatus, type NotificationLevel, type TrackMode } from "@repopulse/db";
-import {
-  fetchRepoTree,
-  INITIAL_RELEASES_LIMIT,
-  parseRepoInput,
-  validateAndFetchRepo,
-  type RepoTree,
-} from "@repopulse/github";
+import { prisma } from "@repopulse/db";
+import type { BackfillStatus, NotificationLevel, TrackMode } from "@repopulse/db";
+import { fetchRepoTree, INITIAL_RELEASES_LIMIT, parseRepoInput, validateAndFetchRepo } from "@repopulse/github";
+import type { RepoTree } from "@repopulse/github";
 import { RELEASE_BACKFILL_PRIORITY } from "@repopulse/queue";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
 import { validateSnooze } from "@/lib/subscription-settings";
-import { subscriptionSettingsInput, type SubscriptionSettingsInput } from "@/lib/subscription-settings-schema";
+import { subscriptionSettingsInput } from "@/lib/subscription-settings-schema";
+import type { SubscriptionSettingsInput } from "@/lib/subscription-settings-schema";
 import { NOTHING_TRACKED_MESSAGE, tracksSomething } from "@/lib/track-modes";
 import { validateWatchedPaths } from "@/lib/watched-paths";
-import { fail, invalidInput, loadGitHubToken, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, loadGitHubToken, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import { enqueueReleaseBackfill } from "@/server/backfill-queue";
 import { needsPathImport, syncCommitStates } from "@/server/commit-states";
 import { isRealtimeConfigured } from "@/server/realtime";
@@ -85,11 +83,8 @@ const trackModeInput = z.object({
 });
 
 /** Release rows a subscription in "Releases only" or "Releases + tags" can see. */
-function sourceFilter(trackMode: Exclude<TrackMode, "NONE">) {
-  return trackMode === "RELEASES"
-    ? { source: "RELEASE" as const }
-    : { source: { in: ["RELEASE" as const, "TAG" as const] } };
-}
+const sourceFilter = (trackMode: Exclude<TrackMode, "NONE">) =>
+  trackMode === "RELEASES" ? { source: "RELEASE" as const } : { source: { in: ["RELEASE" as const, "TAG" as const] } };
 
 /**
  * Queues the background import of older releases. Best effort: the repository is already added,
@@ -97,8 +92,10 @@ function sourceFilter(trackMode: Exclude<TrackMode, "NONE">) {
  * here too, because an add is a natural moment to try again. History is shared, so a second user
  * adding a repository whose history is `DONE` queues nothing.
  */
-async function queueHistoryBackfill(repositoryId: string, status: BackfillStatus): Promise<void> {
-  if ((status !== "NONE" && status !== "ERROR") || !isRealtimeConfigured()) return;
+const queueHistoryBackfill = async (repositoryId: string, status: BackfillStatus): Promise<void> => {
+  if ((status !== "NONE" && status !== "ERROR") || !isRealtimeConfigured()) {
+    return;
+  }
   try {
     await enqueueReleaseBackfill({ repositoryId, trigger: "add" }, RELEASE_BACKFILL_PRIORITY.automatic);
     // Only from the state we saw: a job that already started has moved the row on.
@@ -111,7 +108,7 @@ async function queueHistoryBackfill(repositoryId: string, status: BackfillStatus
       console.warn(`[addRepositoryAction] could not queue the history backfill of ${repositoryId}`, error);
     });
   }
-}
+};
 
 const REPOSITORY_IMPORT_SELECT = {
   id: true,
@@ -132,23 +129,21 @@ interface RepositoryImportState {
 }
 
 /** What a priority poll should import now: tags never read, and/or commits of never-polled watched paths. */
-function pendingImports(
+const pendingImports = (
   trackMode: TrackMode,
   trackPaths: boolean,
   watchedPaths: readonly string[],
   repository: RepositoryImportState,
-): { importingTags: boolean; importingPaths: boolean } {
-  return {
-    importingTags: trackMode === "TAGS_AND_COMMITS" && repository.lastTagsPolledAt === null,
-    importingPaths: trackPaths && needsPathImport(watchedPaths, repository),
-  };
-}
+): { importingTags: boolean; importingPaths: boolean } => ({
+  importingTags: trackMode === "TAGS_AND_COMMITS" && repository.lastTagsPolledAt === null,
+  importingPaths: trackPaths && needsPathImport(watchedPaths, repository),
+});
 
 const removeSubscriptionInput = z.object({
   subscriptionId: z.string().min(1).max(64),
 });
 
-export async function addRepositoryAction(input: {
+export const addRepositoryAction = async (input: {
   repoUrlOrSlug: string;
   includePrereleases: boolean;
   trackMode?: TrackMode;
@@ -157,7 +152,7 @@ export async function addRepositoryAction(input: {
   /** Repo-relative file or folder paths, with `trackPaths`. */
   watchedPaths?: string[];
   tagIds: string[];
-}): Promise<ActionResult<AddRepositoryResult>> {
+}): Promise<ActionResult<AddRepositoryResult>> => {
   try {
     const user = await getCurrentUserOrThrow();
 
@@ -166,11 +161,15 @@ export async function addRepositoryAction(input: {
       return invalidInput(parsed.error);
     }
     const { repoUrlOrSlug, includePrereleases, trackMode, trackPaths, tagIds } = parsed.data;
-    if (!tracksSomething(trackMode, trackPaths)) return fail("INVALID_INPUT", NOTHING_TRACKED_MESSAGE);
+    if (!tracksSomething(trackMode, trackPaths)) {
+      return fail("INVALID_INPUT", NOTHING_TRACKED_MESSAGE);
+    }
     let watchedPaths: string[] = [];
     if (trackPaths) {
       const resolved = validateWatchedPaths(parsed.data.watchedPaths);
-      if (!resolved.ok) return fail("INVALID_INPUT", resolved.message);
+      if (!resolved.ok) {
+        return fail("INVALID_INPUT", resolved.message);
+      }
       watchedPaths = resolved.paths;
     }
     const { owner, name } = parseRepoInput(repoUrlOrSlug);
@@ -217,7 +216,7 @@ export async function addRepositoryAction(input: {
           select: REPOSITORY_IMPORT_SELECT,
         });
         if (releases.length > 0) {
-          const releaseRows: Array<(typeof releases)[number] & { repositoryId: string }> = [];
+          const releaseRows: ((typeof releases)[number] & { repositoryId: string })[] = [];
           for (const release of releases) {
             releaseRows.push({ ...release, repositoryId: repository.id });
           }
@@ -226,9 +225,11 @@ export async function addRepositoryAction(input: {
             skipDuplicates: true,
           });
         }
-      } else {
-        const { releases: _releases, ...state } = existing!;
+      } else if (existing) {
+        const { releases: _releases, ...state } = existing;
         repository = state;
+      } else {
+        throw new Error("Expected either fetched or existing repository.");
       }
 
       const subscription = await tx.userSubscription.upsert({
@@ -261,7 +262,11 @@ export async function addRepositoryAction(input: {
       }
 
       // "Files / folders": commits other subscribers' polls already stored for these paths.
-      const commitsCount = trackPaths ? (await syncCommitStates(tx, user.id, repository.id, watchedPaths)).matching : 0;
+      let commitsCount = 0;
+      if (trackPaths) {
+        const synced = await syncCommitStates(tx, user.id, repository.id, watchedPaths);
+        commitsCount = synced.matching;
+      }
 
       let releasesCount = 0;
       if (trackMode !== "NONE") {
@@ -305,15 +310,16 @@ export async function addRepositoryAction(input: {
     await queueHistoryBackfill(result.repositoryId, imported.backfillStatus);
     // Tags never read, or watched paths never polled: import them now instead of at the next scheduled poll.
     const imports = pendingImports(trackMode, trackPaths, watchedPaths, imported);
-    if (imports.importingTags || imports.importingPaths)
+    if (imports.importingTags || imports.importingPaths) {
       await queueRepoImport(result.repositoryId, "addRepositoryAction");
+    }
 
     revalidatePath("/", "layout");
     return { ok: true, data: { ...result, ...imports } };
   } catch (error) {
     return toActionError(error, "addRepositoryAction");
   }
-}
+};
 
 /**
  * Changes what a subscription tracks: its release mode ("Releases only", "Releases + tags" or none)
@@ -322,29 +328,37 @@ export async function addRepositoryAction(input: {
  * paths while "Files / folders" is on (states of commits that no longer match are dropped, matching
  * stored commits get one). Tags never read, or watched paths never polled, queue an import.
  */
-export async function updateTrackModeAction(input: {
+export const updateTrackModeAction = async (input: {
   subscriptionId: string;
   trackMode: TrackMode;
   trackPaths: boolean;
   watchedPaths?: string[];
-}): Promise<ActionResult<UpdateTrackingResult>> {
+}): Promise<ActionResult<UpdateTrackingResult>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = trackModeInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { subscriptionId, trackMode, trackPaths } = parsed.data;
-    if (!tracksSomething(trackMode, trackPaths)) return fail("INVALID_INPUT", NOTHING_TRACKED_MESSAGE);
+    if (!tracksSomething(trackMode, trackPaths)) {
+      return fail("INVALID_INPUT", NOTHING_TRACKED_MESSAGE);
+    }
 
     const subscription = await prisma.userSubscription.findFirst({
       where: { id: subscriptionId, userId: user.id },
       select: { id: true, repositoryId: true, watchedPaths: true, repository: { select: REPOSITORY_IMPORT_SELECT } },
     });
-    if (!subscription) return fail("NOT_FOUND", "Subscription not found.");
+    if (!subscription) {
+      return fail("NOT_FOUND", "Subscription not found.");
+    }
 
-    let watchedPaths = subscription.watchedPaths;
+    let { watchedPaths } = subscription;
     if (trackPaths) {
       const resolved = validateWatchedPaths(parsed.data.watchedPaths ?? subscription.watchedPaths);
-      if (!resolved.ok) return fail("INVALID_INPUT", resolved.message);
+      if (!resolved.ok) {
+        return fail("INVALID_INPUT", resolved.message);
+      }
       watchedPaths = resolved.paths;
     }
 
@@ -353,23 +367,26 @@ export async function updateTrackModeAction(input: {
         where: { id: subscription.id },
         data: { trackMode, trackPaths, ...(trackPaths ? { watchedPaths } : {}) },
       });
-      if (trackPaths) await syncCommitStates(tx, user.id, subscription.repositoryId, watchedPaths);
+      if (trackPaths) {
+        await syncCommitStates(tx, user.id, subscription.repositoryId, watchedPaths);
+      }
     });
 
     const imports = pendingImports(trackMode, trackPaths, watchedPaths, subscription.repository);
-    if (imports.importingTags || imports.importingPaths)
+    if (imports.importingTags || imports.importingPaths) {
       await queueRepoImport(subscription.repositoryId, "updateTrackModeAction");
+    }
 
     revalidatePath("/", "layout");
     return { ok: true, data: { subscriptionId: subscription.id, trackMode, trackPaths, watchedPaths, ...imports } };
   } catch (error) {
     return toActionError(error, "updateTrackModeAction");
   }
-}
+};
 
-export async function removeSubscriptionAction(input: {
+export const removeSubscriptionAction = async (input: {
   subscriptionId: string;
-}): Promise<ActionResult<{ subscriptionId: string }>> {
+}): Promise<ActionResult<{ subscriptionId: string }>> => {
   try {
     const user = await getCurrentUserOrThrow();
 
@@ -401,7 +418,7 @@ export async function removeSubscriptionAction(input: {
   } catch (error) {
     return toActionError(error, "removeSubscriptionAction");
   }
-}
+};
 
 const listRepositoryPathsInput = z.object({
   repoUrlOrSlug: z.string().trim().min(1, "Enter a repository").max(500),
@@ -413,24 +430,26 @@ const listRepositoryPathsInput = z.object({
  * Read only, nothing is stored. Very large trees are capped (`REPO_TREE_MAX_ENTRIES`,
  * folders first) and flagged `truncated`; any path can still be typed by hand.
  */
-export async function listRepositoryPathsAction(input: { repoUrlOrSlug: string }): Promise<ActionResult<RepoTree>> {
+export const listRepositoryPathsAction = async (input: { repoUrlOrSlug: string }): Promise<ActionResult<RepoTree>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = listRepositoryPathsInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { owner, name } = parseRepoInput(parsed.data.repoUrlOrSlug);
     const accessToken = await loadGitHubToken(user, "listRepositoryPathsAction");
     const tree = await fetchRepoTree({
       owner,
       name,
-      ...(accessToken !== undefined ? { accessToken } : {}),
+      ...(accessToken === undefined ? {} : { accessToken }),
       signal: AbortSignal.timeout(15_000),
     });
     return ok(tree);
   } catch (error) {
     return toActionError(error, "listRepositoryPathsAction");
   }
-}
+};
 
 /**
  * Updates the per-subscription settings of the repository settings page: include
@@ -442,36 +461,42 @@ export async function listRepositoryPathsAction(input: { repoUrlOrSlug: string }
  * user's unread states of pre-release rows, so the unread counter drops at once. Read states are
  * kept (harmless: hidden rows are filtered by `visibleReleasesWhere`).
  */
-export async function updateSubscriptionSettingsAction(
+export const updateSubscriptionSettingsAction = async (
   input: SubscriptionSettingsInput,
-): Promise<ActionResult<SubscriptionSettings>> {
+): Promise<ActionResult<SubscriptionSettings>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = subscriptionSettingsInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const { subscriptionId, includePrereleases, isPinned, note, notificationLevel, snoozedUntil, currentVersion } =
       parsed.data;
     if (snoozedUntil) {
       const message = validateSnooze(snoozedUntil);
-      if (message) return fail("INVALID_INPUT", message);
+      if (message !== null && message !== "") {
+        return fail("INVALID_INPUT", message);
+      }
     }
 
     const subscription = await prisma.userSubscription.findFirst({
       where: { id: subscriptionId, userId: user.id },
       select: { id: true, repositoryId: true, trackMode: true, includePrereleases: true },
     });
-    if (!subscription) return fail("NOT_FOUND", "Subscription not found.");
+    if (!subscription) {
+      return fail("NOT_FOUND", "Subscription not found.");
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       const row = await tx.userSubscription.update({
         where: { id: subscription.id },
         data: {
-          ...(includePrereleases !== undefined ? { includePrereleases } : {}),
-          ...(isPinned !== undefined ? { isPinned } : {}),
-          ...(note !== undefined ? { note } : {}),
-          ...(notificationLevel !== undefined ? { notificationLevel } : {}),
-          ...(snoozedUntil !== undefined ? { snoozedUntil } : {}),
-          ...(currentVersion !== undefined ? { currentVersion } : {}),
+          ...(includePrereleases === undefined ? {} : { includePrereleases }),
+          ...(isPinned === undefined ? {} : { isPinned }),
+          ...(note === undefined ? {} : { note }),
+          ...(notificationLevel === undefined ? {} : { notificationLevel }),
+          ...(snoozedUntil === undefined ? {} : { snoozedUntil }),
+          ...(currentVersion === undefined ? {} : { currentVersion }),
         },
         select: {
           id: true,
@@ -527,4 +552,4 @@ export async function updateSubscriptionSettingsAction(
   } catch (error) {
     return toActionError(error, "updateSubscriptionSettingsAction");
   }
-}
+};

@@ -4,8 +4,13 @@ import { DEFAULT_POLL_INTERVAL_CRON, JOB_NAMES, SCHEDULER_ID } from "@repopulse/
 
 import type * as PollSettingsModule from "@/server/poll-settings";
 
-class UnauthorizedError extends Error {}
-class ForbiddenError extends Error {}
+const makeErrorClass = (name: string) =>
+  class extends Error {
+    override name = name;
+  };
+
+const UnauthorizedError = makeErrorClass("UnauthorizedError");
+const ForbiddenError = makeErrorClass("ForbiddenError");
 
 const currentUser = { id: "admin1", isSuperAdmin: true };
 
@@ -24,7 +29,11 @@ vi.mock("@/lib/auth", () => ({
   getCurrentUserOrThrow: vi.fn(async () => currentUser),
 }));
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("next/server", () => ({ after: vi.fn((fn: () => void) => fn()) }));
+vi.mock("next/server", () => ({
+  after: vi.fn((fn: () => void) => {
+    fn();
+  }),
+}));
 vi.mock("@repopulse/db", () => ({ prisma, INSTANCE_SETTINGS_ID: 1 }));
 vi.mock("@/server/poll-settings", async (importOriginal) => ({
   ...(await importOriginal<typeof PollSettingsModule>()),
@@ -33,32 +42,32 @@ vi.mock("@/server/poll-settings", async (importOriginal) => ({
 vi.mock("@/server/realtime", () => ({
   isRealtimeConfigured,
   getSchedulerQueue: () => ({ upsertJobScheduler }),
-  withRedisTimeout: <T>(p: Promise<T>) => p,
+  withRedisTimeout: async <T>(p: Promise<T>) => await p,
 }));
 
 const { getCurrentUserOrThrow } = await import("@/lib/auth");
 const { savePollSettingsAction } = await import("./poll-settings");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  currentUser.isSuperAdmin = true;
-  vi.mocked(getCurrentUserOrThrow).mockResolvedValue(currentUser as never);
-  isRealtimeConfigured.mockReturnValue(true);
-  upsertJobScheduler.mockResolvedValue(undefined);
-  getPollSettingsView.mockResolvedValue({
-    intervalMinutes: 15,
-    overrideMinutes: 15,
-    source: "admin",
-    fallbackCron: DEFAULT_POLL_INTERVAL_CRON,
-    fallbackMinutes: 30,
-    fallbackSource: "default",
-    fallbackCronInferred: true,
-    min: 5,
-    max: 1440,
-  });
-});
-
 describe("savePollSettingsAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentUser.isSuperAdmin = true;
+    vi.mocked(getCurrentUserOrThrow).mockResolvedValue(currentUser as never);
+    isRealtimeConfigured.mockReturnValue(true);
+    upsertJobScheduler.mockResolvedValue(undefined);
+    getPollSettingsView.mockResolvedValue({
+      intervalMinutes: 15,
+      overrideMinutes: 15,
+      source: "admin",
+      fallbackCron: DEFAULT_POLL_INTERVAL_CRON,
+      fallbackMinutes: 30,
+      fallbackSource: "default",
+      fallbackCronInferred: true,
+      min: 5,
+      max: 1440,
+    });
+  });
+
   it("returns FORBIDDEN for non-admins and UNAUTHORIZED when signed out", async () => {
     currentUser.isSuperAdmin = false;
     await expect(savePollSettingsAction({ pollIntervalMinutes: 15 })).resolves.toMatchObject({
@@ -91,7 +100,7 @@ describe("savePollSettingsAction", () => {
 
   it("persists override and updates BullMQ scheduler with everyMs", async () => {
     const result = await savePollSettingsAction({ pollIntervalMinutes: 15 });
-    expect(result.ok).toBe(true);
+    expect(result.ok).toBeTruthy();
     expect(prisma.instanceSettings.upsert).toHaveBeenCalledWith({
       where: { id: 1 },
       create: { id: 1, pollIntervalMinutes: 15 },
@@ -109,7 +118,7 @@ describe("savePollSettingsAction", () => {
   it("resets to env/default cron when null is saved", async () => {
     vi.stubEnv("POLL_INTERVAL_CRON", "*/20 * * * *");
     const result = await savePollSettingsAction({ pollIntervalMinutes: null });
-    expect(result.ok).toBe(true);
+    expect(result.ok).toBeTruthy();
     expect(prisma.instanceSettings.upsert).toHaveBeenCalledWith({
       where: { id: 1 },
       create: { id: 1, pollIntervalMinutes: null },
@@ -129,6 +138,6 @@ describe("savePollSettingsAction", () => {
 
     isRealtimeConfigured.mockReturnValue(false);
     await expect(savePollSettingsAction({ pollIntervalMinutes: 60 })).resolves.toMatchObject({ ok: true });
-    expect(upsertJobScheduler).toHaveBeenCalledTimes(1);
+    expect(upsertJobScheduler).toHaveBeenCalledOnce();
   });
 });

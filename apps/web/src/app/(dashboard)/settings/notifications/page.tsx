@@ -10,7 +10,7 @@ import { isSmtpConfigured } from "@/server/smtp-settings";
 
 export const metadata: Metadata = { title: "Notifications · RepoPulse" };
 
-export default async function NotificationSettingsPage() {
+const NotificationSettingsPage = async () => {
   const user = await requireUser();
   const [rules, dashboard, smtpConfigured] = await Promise.all([
     getNotificationRules(user.id),
@@ -83,4 +83,6 @@ export default async function NotificationSettingsPage() {
       </p>
     </div>
   );
-}
+};
+
+export default NotificationSettingsPage;

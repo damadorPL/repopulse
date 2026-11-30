@@ -5,7 +5,7 @@ import { appReleaseUrl } from "@/lib/app-version";
 
 import { AppVersionLink } from "./app-version-link";
 
-describe("appReleaseUrl", () => {
+describe(appReleaseUrl, () => {
   it("links to the version tag when APP_VERSION is provided", () => {
     expect(appReleaseUrl("0.9.7.1")).toBe("https://github.com/damadorPL/repopulse/releases/tag/v0.9.7.1");
   });
@@ -16,7 +16,7 @@ describe("appReleaseUrl", () => {
   });
 });
 
-describe("AppVersionLink", () => {
+describe(AppVersionLink, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

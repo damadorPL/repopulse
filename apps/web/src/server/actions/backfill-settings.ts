@@ -10,26 +10,23 @@ import {
   BACKFILL_LIMITS,
   readBackfillConfig,
   RELEASE_BACKFILL_PRIORITY,
-  type BackfillSettingKey,
 } from "@repopulse/queue";
+import type { BackfillSettingKey } from "@repopulse/queue";
 
-import { fail, invalidInput, ok, toActionError, type ActionResult } from "@/server/action-result";
+import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import type { ActionResult } from "@/server/action-result";
 import { enqueueReleaseBackfill } from "@/server/backfill-queue";
-import {
-  getBackfillConfig,
-  getBackfillSettingsView,
-  reapplyCandidatesWhere,
-  type BackfillSettingView,
-} from "@/server/backfill-settings";
+import { getBackfillConfig, getBackfillSettingsView, reapplyCandidatesWhere } from "@/server/backfill-settings";
+import type { BackfillSettingView } from "@/server/backfill-settings";
 import { isRealtimeConfigured } from "@/server/realtime";
 import { getSuperAdminOrThrow } from "@/server/session";
 
 const ADMIN_HISTORY_PATH = "/admin/history";
 
-function setting(key: BackfillSettingKey) {
+const setting = (key: BackfillSettingKey) => {
   const { min, max } = BACKFILL_LIMITS[key];
   return z.number().int(`Enter a whole number`).min(min, `At least ${min}`).max(max, `At most ${max}`).nullable();
-}
+};
 
 /** Each value overrides the environment / default; `null` resets it. */
 const backfillSettingsInput = z.object({
@@ -43,24 +40,26 @@ const backfillSettingsInput = z.object({
 
 export type BackfillSettingsInput = z.input<typeof backfillSettingsInput>;
 
-function revalidateBackfillSettings(): void {
+const revalidateBackfillSettings = (): void => {
   revalidatePath(ADMIN_HISTORY_PATH);
   revalidatePath("/admin");
   // "Load older releases" depends on the hard cap.
   revalidatePath("/repositories");
-}
+};
 
 /**
  * Saves the release history settings. They apply to the worker's next backfill job and to
  * "Load older releases" right away, without a restart.
  */
-export async function saveBackfillSettingsAction(
+export const saveBackfillSettingsAction = async (
   input: BackfillSettingsInput,
-): Promise<ActionResult<BackfillSettingView[]>> {
+): Promise<ActionResult<BackfillSettingView[]>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = backfillSettingsInput.safeParse(input);
-    if (!parsed.success) return invalidInput(parsed.error);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
     const values = parsed.data;
 
     // The worker would silently clamp it; say so instead.
@@ -91,7 +90,7 @@ export async function saveBackfillSettingsAction(
   } catch (error) {
     return toActionError(error, "saveBackfillSettingsAction");
   }
-}
+};
 
 /**
  * Re-runs the automatic import for tracked repositories, so a raised target or age limit also
@@ -99,14 +98,16 @@ export async function saveBackfillSettingsAction(
  * older releases left on GitHub and whose target was not raised by "Load older releases" beyond
  * the automatic one. Imported history stays read and sends no notifications, as always.
  */
-export async function reapplyBackfillSettingsAction(): Promise<ActionResult<{ queued: number }>> {
+export const reapplyBackfillSettingsAction = async (): Promise<ActionResult<{ queued: number }>> => {
   try {
     await getSuperAdminOrThrow();
     const { defaultTarget } = await getBackfillConfig();
 
     const where = reapplyCandidatesWhere(defaultTarget);
     const repositories = await prisma.repository.findMany({ where, select: { id: true } });
-    if (repositories.length === 0) return ok({ queued: 0 });
+    if (repositories.length === 0) {
+      return ok({ queued: 0 });
+    }
 
     const ids = repositories.map((r) => r.id);
     await prisma.repository.updateMany({
@@ -118,7 +119,9 @@ export async function reapplyBackfillSettingsAction(): Promise<ActionResult<{ qu
     if (isRealtimeConfigured()) {
       const enqueueSequentially = async (index: number): Promise<void> => {
         const repositoryId = ids[index];
-        if (!repositoryId) return;
+        if (repositoryId === undefined) {
+          return;
+        }
         try {
           await enqueueReleaseBackfill({ repositoryId, trigger: "sweep" }, RELEASE_BACKFILL_PRIORITY.automatic);
         } catch (error) {
@@ -140,4 +143,4 @@ export async function reapplyBackfillSettingsAction(): Promise<ActionResult<{ qu
   } catch (error) {
     return toActionError(error, "reapplyBackfillSettingsAction");
   }
-}
+};

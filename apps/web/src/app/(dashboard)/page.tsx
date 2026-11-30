@@ -1,7 +1,8 @@
 import { InboxIcon, PlusIcon, SearchXIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
+import type { ReactNode } from "react";
 
 import { FeedFilterBar } from "@/components/feed/feed-filter-bar";
 import { ReleaseFeedList } from "@/components/feed/release-feed-list";
@@ -11,62 +12,72 @@ import { ChangelogDrawer } from "@/components/reader/changelog-drawer";
 import { ChangelogMarkdown } from "@/components/reader/changelog-markdown";
 import { ReaderProvider } from "@/components/reader/reader-context";
 import { Button } from "@/components/ui/button";
-import { feedFiltersKey, feedHref, parseFeedFilters, parseReleaseParam, type FeedFilters } from "@/lib/feed-filters";
+import { feedFiltersKey, feedHref, parseFeedFilters, parseReleaseParam } from "@/lib/feed-filters";
+import type { FeedFilters } from "@/lib/feed-filters";
 import {
   countUnread,
   getDashboardData,
   getReleaseDetail,
   getReleaseFeed,
   getUserFeedContext,
-  type FeedItem,
-  type ReleaseDetail,
-  type TagPill,
-  type UserFeedContext,
 } from "@/server/queries/feed";
+import type { FeedItem, ReleaseDetail, TagPill, UserFeedContext } from "@/server/queries/feed";
 import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Releases · RepoPulse" };
 
-async function resolveViewUnreadCount(
+const hasText = (value: string | undefined): value is string => value !== undefined && value.length > 0;
+
+const resolveViewUnreadCount = async (
   userId: string,
   filters: FeedFilters,
   context: UserFeedContext,
   tag: UserFeedContext["tags"][number] | null,
   repository: UserFeedContext["subscriptions"][number] | null,
-): Promise<number> {
-  const filtered =
-    filters.semverType !== undefined || (filters.searchQuery !== undefined && filters.searchQuery.length > 0);
-  if (filtered || Boolean(filters.tagSlug && filters.repositoryId)) {
-    return countUnread(userId, filters, context.subscriptionVisibility);
+): Promise<number> => {
+  const hasTagFilter = hasText(filters.tagSlug);
+  const hasRepoFilter = hasText(filters.repositoryId);
+  const filtered = filters.semverType !== undefined || hasText(filters.searchQuery);
+  if (filtered || (hasTagFilter && hasRepoFilter)) {
+    return await countUnread(userId, filters, context.subscriptionVisibility);
   }
-  if (!tag && !repository && (filters.tagSlug || filters.repositoryId)) {
-    return 0; // unknown tag / untracked repo
+  if (!tag && !repository && (hasTagFilter || hasRepoFilter)) {
+    // Unknown tag or untracked repo.
+    return 0;
   }
   const dashboard = await getDashboardData(userId);
-  if (tag) return dashboard.tags.find((t) => t.id === tag.id)?.unreadCount ?? 0;
+  if (tag) {
+    return dashboard.tags.find((t) => t.id === tag.id)?.unreadCount ?? 0;
+  }
   if (repository) {
     return dashboard.unreadByRepository.find((r) => r.repositoryId === repository.repositoryId)?.unreadCount ?? 0;
   }
   return dashboard.totalUnread;
-}
+};
 
-function feedHeading(
+const feedHeading = (
   tag: { name: string } | null,
   repository: { fullName: string } | null,
   onlyUnread: boolean,
-): string {
-  if (tag) return tag.name;
-  if (repository) return repository.fullName;
+): string => {
+  if (tag) {
+    return tag.name;
+  }
+  if (repository) {
+    return repository.fullName;
+  }
   return onlyUnread ? "Unread releases" : "All releases";
-}
+};
 
-function feedSubtitle(viewUnread: number, repoCount: number): string {
+const feedSubtitle = (viewUnread: number, repoCount: number): string => {
   const unreadText = viewUnread > 0 ? `${viewUnread} unread` : "All caught up";
-  if (repoCount === 0) return unreadText;
+  if (repoCount === 0) {
+    return unreadText;
+  }
   return `${unreadText} · ${repoCount} tracked repositor${repoCount === 1 ? "y" : "ies"}`;
-}
+};
 
-function FeedEmptyState({
+const FeedEmptyState = ({
   hasSubscriptions,
   onlyUnread,
   filtered,
@@ -78,7 +89,7 @@ function FeedEmptyState({
   filtered: boolean;
   hasScope: boolean;
   tags: TagPill[];
-}) {
+}) => {
   if (!hasSubscriptions) {
     return (
       <EmptyState
@@ -117,9 +128,9 @@ function FeedEmptyState({
       }
     />
   );
-}
+};
 
-export default async function ReleaseFeedPage({ searchParams }: PageProps<"/">) {
+const ReleaseFeedPage = async ({ searchParams }: PageProps<"/">) => {
   const params = await searchParams;
   const filters = parseFeedFilters(params);
   const releaseId = parseReleaseParam(params);
@@ -127,11 +138,11 @@ export default async function ReleaseFeedPage({ searchParams }: PageProps<"/">) 
 
   const [context, detail] = await Promise.all([
     getUserFeedContext(user.id),
-    releaseId ? getReleaseDetail(user.id, releaseId) : Promise.resolve(null),
+    hasText(releaseId) ? getReleaseDetail(user.id, releaseId) : Promise.resolve(null),
   ]);
 
-  const tag = filters.tagSlug ? (context.tags.find((t) => t.slug === filters.tagSlug) ?? null) : null;
-  const repository = filters.repositoryId
+  const tag = hasText(filters.tagSlug) ? (context.tags.find((t) => t.slug === filters.tagSlug) ?? null) : null;
+  const repository = hasText(filters.repositoryId)
     ? (context.subscriptions.find((s) => s.repositoryId === filters.repositoryId) ?? null)
     : null;
 
@@ -194,13 +205,14 @@ export default async function ReleaseFeedPage({ searchParams }: PageProps<"/">) 
       </ReaderProvider>
     </Suspense>
   );
-}
+};
 
-function toDrawerItem({ bodyMarkdown: _body, repositoryLastPolledAt: _polled, ...item }: ReleaseDetail): FeedItem {
-  return item;
-}
+export default ReleaseFeedPage;
 
-function EmptyState({
+const toDrawerItem = ({ bodyMarkdown: _body, repositoryLastPolledAt: _polled, ...item }: ReleaseDetail): FeedItem =>
+  item;
+
+const EmptyState = ({
   icon,
   title,
   description,
@@ -210,15 +222,13 @@ function EmptyState({
   title: string;
   description: string;
   action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-14 text-center">
-      <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-5">
-        {icon}
-      </span>
-      <h2 className="mt-4 font-medium">{title}</h2>
-      <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
-      {action ? <div className="mt-5">{action}</div> : null}
-    </div>
-  );
-}
+}) => (
+  <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-14 text-center">
+    <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-5">
+      {icon}
+    </span>
+    <h2 className="mt-4 font-medium">{title}</h2>
+    <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>
+    {action !== undefined && action !== null ? <div className="mt-5">{action}</div> : null}
+  </div>
+);

@@ -1,12 +1,8 @@
 import { escapeHtml, safeHttpUrl, truncateBytes, truncateText } from "../markdown.js";
 import type { NotificationChannel, SemverType } from "../types.js";
 import { DISCORD_COLORS } from "./discord.js";
-import {
-  encodeHeaderValue,
-  resolveGotifyEndpoint,
-  sanitizeNtfyHeaderUrl,
-  type PreparedRequest,
-} from "./ntfy-gotify.js";
+import { encodeHeaderValue, resolveGotifyEndpoint, sanitizeNtfyHeaderUrl } from "./ntfy-gotify.js";
+import type { PreparedRequest } from "./ntfy-gotify.js";
 
 /**
  * Dependency notifications: a digest of outdated dependencies after a scan, and
@@ -84,14 +80,12 @@ const LEVEL_LABELS: Record<DependencyUpdateLevel, string> = {
   OTHER: "Other",
 };
 
-function dependencyLevelLabel(level: DependencyUpdateLevel | null): string {
-  return LEVEL_LABELS[level ?? "OTHER"];
-}
+const dependencyLevelLabel = (level: DependencyUpdateLevel | null): string => LEVEL_LABELS[level ?? "OTHER"];
 
-export function buildDependencyContext(
+export const buildDependencyContext = (
   input: DependencyNotificationInput,
   appBaseUrl: string,
-): DependencyMessageContext {
+): DependencyMessageContext => {
   const sorted = input.updates.toSorted((a, b) => LEVEL_RANK[b.level ?? "OTHER"] - LEVEL_RANK[a.level ?? "OTHER"]);
   const shown = sorted.slice(0, DIGEST_MAX_ITEMS);
   const total = Math.max(input.totalUpdates ?? 0, input.updates.length);
@@ -106,115 +100,120 @@ export function buildDependencyContext(
     hasMajor: input.updates.some((u) => u.level === "MAJOR"),
     event: input.kind === "digest" ? "dependencies.outdated" : "dependencies.pull_request",
   };
-}
+};
 
 // ─── Shared text ───────────────────────────────────────────────────────────
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
-function prLabel(ctx: DependencyMessageContext): string {
+const prLabel = (ctx: DependencyMessageContext): string => {
   const number = ctx.pullRequest?.number;
-  return number ? `pull request #${number}` : "pull request";
-}
+  return number !== null && number !== undefined && number !== 0 ? `pull request #${number}` : "pull request";
+};
+
+const HEADLINE_BY_EVENT: Record<DependencyPullRequestEvent, (name: string, label: string) => string> = {
+  opened: (name, label) => `${name}: ${label} opened`,
+  updated: (name, label) => `${name}: ${label} updated`,
+  edited: (name, label) => `${name}: ${label} was changed by someone else`,
+  access_lost: (name) => `${name}: dependency pull requests paused`,
+};
+
+const INTRO_BY_EVENT: Record<DependencyPullRequestEvent, (title: string | undefined) => string | null> = {
+  opened: (title) => title ?? null,
+  updated: (title) =>
+    title !== undefined && title !== ""
+      ? `New versions were pushed: ${title}`
+      : "New versions were pushed to the pull request.",
+  edited: () => "Someone else pushed to the branch of this pull request, so RepoPulse no longer updates it.",
+  access_lost: () =>
+    "RepoPulse can no longer open pull requests for this repository with your account (write access or the GitHub App installation is missing). The project switched to notify-only.",
+};
 
 /** One line, no Markdown: used for titles, subjects and fallbacks. */
-export function dependencyHeadline(ctx: DependencyMessageContext): string {
+export const dependencyHeadline = (ctx: DependencyMessageContext): string => {
   const name = ctx.project.fullName;
-  if (ctx.kind === "digest") return `${name}: ${plural(ctx.total, "outdated dependency", "outdated dependencies")}`;
-  switch (ctx.pullRequest?.event) {
-    case "updated":
-      return `${name}: ${prLabel(ctx)} updated`;
-    case "edited":
-      return `${name}: ${prLabel(ctx)} was changed by someone else`;
-    case "access_lost":
-      return `${name}: dependency pull requests paused`;
-    case "opened":
-    case undefined:
-      return `${name}: ${prLabel(ctx)} opened`;
+  if (ctx.kind === "digest") {
+    return `${name}: ${plural(ctx.total, "outdated dependency", "outdated dependencies")}`;
   }
-}
+  const event = ctx.pullRequest?.event ?? "opened";
+  return HEADLINE_BY_EVENT[event](name, prLabel(ctx));
+};
 
 /** One sentence explaining the event, or `null` when the update list says it all. */
-function dependencyIntro(ctx: DependencyMessageContext): string | null {
-  if (ctx.kind === "digest") return null;
-  const title = ctx.pullRequest?.title?.trim();
-  switch (ctx.pullRequest?.event) {
-    case "edited":
-      return "Someone else pushed to the branch of this pull request, so RepoPulse no longer updates it.";
-    case "access_lost":
-      return "RepoPulse can no longer open pull requests for this repository with your account (write access or the GitHub App installation is missing). The project switched to notify-only.";
-    case "updated":
-      return title ? `New versions were pushed: ${title}` : "New versions were pushed to the pull request.";
-    case "opened":
-    case undefined:
-      return title ?? null;
+const dependencyIntro = (ctx: DependencyMessageContext): string | null => {
+  if (ctx.kind === "digest") {
+    return null;
   }
-}
+  const event = ctx.pullRequest?.event ?? "opened";
+  return INTRO_BY_EVENT[event](ctx.pullRequest?.title?.trim());
+};
 
-function plainName(name: string): string {
-  return name.replace(/[`\r\n]/g, "");
-}
+const plainName = (name: string): string => name.replaceAll(/[`\r\n]/gu, "");
 
-function versionChange(update: DependencyUpdateInput): string {
-  return update.from ? `${update.from} → ${update.to}` : `→ ${update.to}`;
-}
+const versionChange = (update: DependencyUpdateInput): string =>
+  update.from !== null && update.from !== "" ? `${update.from} → ${update.to}` : `→ ${update.to}`;
 
 /** `- \`react\` 18.3.1 → 19.3.0 · Major · package.json` (names in code spans: `_` and `*` stay literal). */
-function markdownLine(update: DependencyUpdateInput): string {
-  return `- \`${plainName(update.name)}\` ${versionChange(update)} · ${dependencyLevelLabel(update.level)} · ${update.manifest}`;
-}
+const markdownLine = (update: DependencyUpdateInput): string =>
+  `- \`${plainName(update.name)}\` ${versionChange(update)} · ${dependencyLevelLabel(update.level)} · ${update.manifest}`;
 
-function moreLine(ctx: DependencyMessageContext): string | null {
-  return ctx.more > 0 ? `… and ${ctx.more} more` : null;
-}
+const moreLine = (ctx: DependencyMessageContext): string | null => (ctx.more > 0 ? `… and ${ctx.more} more` : null);
 
 /** The Markdown body shared by Discord, ntfy and Gotify. */
-function dependencyMarkdown(ctx: DependencyMessageContext): string {
+const dependencyMarkdown = (ctx: DependencyMessageContext): string => {
   const parts: string[] = [];
-  if (ctx.test) parts.push("_This is a test notification from RepoPulse._");
+  if (ctx.test === true) {
+    parts.push("_This is a test notification from RepoPulse._");
+  }
   const intro = dependencyIntro(ctx);
-  if (intro) parts.push(intro);
-  if (ctx.shown.length) parts.push([...ctx.shown.map(markdownLine), moreLine(ctx)].filter(Boolean).join("\n"));
+  if (intro !== null && intro !== "") {
+    parts.push(intro);
+  }
+  if (ctx.shown.length > 0) {
+    parts.push([...ctx.shown.map(markdownLine), moreLine(ctx)].filter(Boolean).join("\n"));
+  }
   return parts.join("\n\n");
-}
+};
 
-function pullRequestUrl(ctx: DependencyMessageContext): string | null {
-  return ctx.pullRequest?.url ?? null;
-}
+const pullRequestUrl = (ctx: DependencyMessageContext): string | null => ctx.pullRequest?.url ?? null;
 
 // ─── Discord ───────────────────────────────────────────────────────────────
 
 export interface DependencyDiscordPayload {
   username: string;
   allowed_mentions: { parse: string[] };
-  embeds: Array<{
+  embeds: {
     title: string;
     url: string;
     color: number;
     description: string;
-    fields: Array<{ name: string; value: string; inline: boolean }>;
+    fields: { name: string; value: string; inline: boolean }[];
     footer: { text: string };
     timestamp: string;
-  }>;
+  }[];
 }
 
 /** Embed colored by the highest update level; edited / access-lost PR events are amber. */
-export function formatDependencyDiscordPayload(
+export const formatDependencyDiscordPayload = (
   ctx: DependencyMessageContext,
   now = new Date(),
-): DependencyDiscordPayload {
+): DependencyDiscordPayload => {
   const links = [`[Open in RepoPulse](${ctx.project.url})`];
   const prUrl = pullRequestUrl(ctx);
-  if (prUrl) links.push(`[View ${prLabel(ctx)}](${prUrl})`);
+  if (prUrl !== null && prUrl !== "") {
+    links.push(`[View ${prLabel(ctx)}](${prUrl})`);
+  }
   const footer = `\n\n${links.join(" · ")}`;
   const description = `${truncateText(dependencyMarkdown(ctx) || " ", 4096 - footer.length - 10)}${footer}`;
   const warning = ctx.pullRequest?.event === "edited" || ctx.pullRequest?.event === "access_lost";
 
-  const fields: Array<{ name: string; value: string; inline: boolean }> = [];
-  if (ctx.total > 0) fields.push({ name: "Updates", value: String(ctx.total), inline: true });
-  if (ctx.total > 0) fields.push({ name: "Highest", value: dependencyLevelLabel(ctx.highest), inline: true });
+  const fields: { name: string; value: string; inline: boolean }[] = [];
+  if (ctx.total > 0) {
+    fields.push({ name: "Updates", value: String(ctx.total), inline: true });
+  }
+  if (ctx.total > 0) {
+    fields.push({ name: "Highest", value: dependencyLevelLabel(ctx.highest), inline: true });
+  }
 
   return {
     username: "RepoPulse",
@@ -226,12 +225,14 @@ export function formatDependencyDiscordPayload(
         color: warning ? DISCORD_COLORS.PRERELEASE : DISCORD_COLORS[ctx.highest],
         description,
         fields,
-        footer: { text: ctx.test ? "RepoPulse · Dependencies · test notification" : "RepoPulse · Dependencies" },
+        footer: {
+          text: ctx.test === true ? "RepoPulse · Dependencies · test notification" : "RepoPulse · Dependencies",
+        },
         timestamp: now.toISOString(),
       },
     ],
   };
-}
+};
 
 // ─── Slack ─────────────────────────────────────────────────────────────────
 
@@ -239,30 +240,29 @@ type SlackText = { type: "plain_text"; text: string; emoji?: boolean } | { type:
 
 export interface DependencySlackPayload {
   text: string;
-  blocks: Array<
+  blocks: (
     | { type: "header"; text: SlackText }
     | { type: "context"; elements: SlackText[] }
     | { type: "section"; text: SlackText }
     | {
         type: "actions";
-        elements: Array<{ type: "button"; text: SlackText; url: string; style?: "primary"; action_id: string }>;
+        elements: { type: "button"; text: SlackText; url: string; style?: "primary"; action_id: string }[];
       }
-  >;
+  )[];
   unfurl_links: boolean;
   unfurl_media: boolean;
 }
 
-function escapeSlack(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
+const escapeSlack = (text: string): string =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-export function formatDependencySlackPayload(ctx: DependencyMessageContext): DependencySlackPayload {
+export const formatDependencySlackPayload = (ctx: DependencyMessageContext): DependencySlackPayload => {
   const headline = dependencyHeadline(ctx);
   const context = [
     ctx.kind === "digest" ? "*Dependencies*" : "*Dependency pull request*",
     ctx.total > 0 ? plural(ctx.total, "update", "updates") : null,
     ctx.total > 0 ? `highest: ${dependencyLevelLabel(ctx.highest)}` : null,
-    ctx.test ? "_Test notification_" : null,
+    ctx.test === true ? "_Test notification_" : null,
   ]
     .filter(Boolean)
     .join("  ·  ");
@@ -272,18 +272,22 @@ export function formatDependencySlackPayload(ctx: DependencyMessageContext): Dep
     { type: "context", elements: [{ type: "mrkdwn", text: context }] },
   ];
   const intro = dependencyIntro(ctx);
-  if (intro) blocks.push({ type: "section", text: { type: "mrkdwn", text: truncateText(escapeSlack(intro), 2900) } });
-  if (ctx.shown.length) {
+  if (intro !== null && intro !== "") {
+    blocks.push({ type: "section", text: { type: "mrkdwn", text: truncateText(escapeSlack(intro), 2900) } });
+  }
+  if (ctx.shown.length > 0) {
     const lines = ctx.shown.map(
       (u) =>
         `• \`${escapeSlack(plainName(u.name))}\` ${escapeSlack(versionChange(u))} · ${dependencyLevelLabel(u.level)} · ${escapeSlack(u.manifest)}`,
     );
     const more = moreLine(ctx);
-    if (more) lines.push(`_${more}_`);
+    if (more !== null) {
+      lines.push(`_${more}_`);
+    }
     // Built as mrkdwn directly (escaped), not converted from the shared Markdown.
     blocks.push({ type: "section", text: { type: "mrkdwn", text: truncateText(lines.join("\n"), 2900) } });
   }
-  const buttons: Array<{ type: "button"; text: SlackText; url: string; style?: "primary"; action_id: string }> = [
+  const buttons: { type: "button"; text: SlackText; url: string; style?: "primary"; action_id: string }[] = [
     {
       type: "button",
       text: { type: "plain_text", text: "Open in RepoPulse" },
@@ -293,17 +297,18 @@ export function formatDependencySlackPayload(ctx: DependencyMessageContext): Dep
     },
   ];
   const prUrl = pullRequestUrl(ctx);
-  if (prUrl)
+  if (prUrl !== null && prUrl !== "") {
     buttons.push({
       type: "button",
       text: { type: "plain_text", text: "View pull request" },
       url: prUrl,
       action_id: "open_pull_request",
     });
+  }
   blocks.push({ type: "actions", elements: buttons });
 
   return { text: headline, blocks, unfurl_links: false, unfurl_media: false };
-}
+};
 
 // ─── ntfy / Gotify ─────────────────────────────────────────────────────────
 
@@ -311,11 +316,13 @@ const NTFY_BODY_LIMIT_BYTES = 3800;
 const GOTIFY_MESSAGE_LIMIT = 3800;
 
 /** ntfy: Markdown body; priority `high` when a major update is present; the click opens the project page. */
-export function buildDependencyNtfyRequest(ctx: DependencyMessageContext, destinationUrl: string): PreparedRequest {
+export const buildDependencyNtfyRequest = (ctx: DependencyMessageContext, destinationUrl: string): PreparedRequest => {
   const projectUrl = sanitizeNtfyHeaderUrl(ctx.project.url);
   const actions = [`view, Open in RepoPulse, ${projectUrl}`];
   const prUrl = pullRequestUrl(ctx);
-  if (prUrl) actions.push(`view, View pull request, ${sanitizeNtfyHeaderUrl(prUrl)}`);
+  if (prUrl !== null && prUrl !== "") {
+    actions.push(`view, View pull request, ${sanitizeNtfyHeaderUrl(prUrl)}`);
+  }
   const warning = ctx.pullRequest?.event === "edited" || ctx.pullRequest?.event === "access_lost";
   return {
     url: new URL(destinationUrl),
@@ -330,7 +337,7 @@ export function buildDependencyNtfyRequest(ctx: DependencyMessageContext, destin
     },
     body: truncateBytes(dependencyMarkdown(ctx) || dependencyHeadline(ctx), NTFY_BODY_LIMIT_BYTES),
   };
-}
+};
 
 export interface DependencyGotifyMessage {
   title: string;
@@ -343,11 +350,12 @@ export interface DependencyGotifyMessage {
 }
 
 /** Gotify: priority 8 when a major update is present, else 5. */
-export function formatDependencyGotifyMessage(ctx: DependencyMessageContext): DependencyGotifyMessage {
+export const formatDependencyGotifyMessage = (ctx: DependencyMessageContext): DependencyGotifyMessage => {
   const prUrl = pullRequestUrl(ctx);
-  const links = [`[Open in RepoPulse](${ctx.project.url})`, ...(prUrl ? [`[View pull request](${prUrl})`] : [])].join(
-    " · ",
-  );
+  const links = [
+    `[Open in RepoPulse](${ctx.project.url})`,
+    ...(prUrl !== null && prUrl !== "" ? [`[View pull request](${prUrl})`] : []),
+  ].join(" · ");
   const body = dependencyMarkdown(ctx);
   return {
     title: truncateText(dependencyHeadline(ctx), 250),
@@ -358,16 +366,19 @@ export function formatDependencyGotifyMessage(ctx: DependencyMessageContext): De
       "client::notification": { click: { url: ctx.project.url } },
     },
   };
-}
+};
 
-export function buildDependencyGotifyRequest(ctx: DependencyMessageContext, destinationUrl: string): PreparedRequest {
+export const buildDependencyGotifyRequest = (
+  ctx: DependencyMessageContext,
+  destinationUrl: string,
+): PreparedRequest => {
   const { url, token } = resolveGotifyEndpoint(destinationUrl);
   return {
     url,
     headers: { "Content-Type": "application/json", "X-Gotify-Key": token },
     body: JSON.stringify(formatDependencyGotifyMessage(ctx)),
   };
-}
+};
 
 // ─── Custom webhook ────────────────────────────────────────────────────────
 
@@ -376,14 +387,14 @@ export interface DependencyWebhookPayload {
   test: boolean;
   repository: { fullName: string; htmlUrl: string | null };
   /** At most {@link DIGEST_MAX_ITEMS}; `totalUpdates` counts all of them. */
-  updates: Array<{
+  updates: {
     name: string;
     from: string | null;
     to: string;
     level: DependencyUpdateLevel | null;
     manifest: string;
     ecosystem: "NPM" | "PYPI" | null;
-  }>;
+  }[];
   totalUpdates: number;
   pullRequest: {
     event: DependencyPullRequestEvent;
@@ -395,7 +406,7 @@ export interface DependencyWebhookPayload {
   links: { repopulse: string; pullRequest: string | null };
 }
 
-export function formatDependencyWebhookPayload(ctx: DependencyMessageContext): DependencyWebhookPayload {
+export const formatDependencyWebhookPayload = (ctx: DependencyMessageContext): DependencyWebhookPayload => {
   const pr = ctx.pullRequest;
   return {
     event: ctx.event,
@@ -416,7 +427,7 @@ export function formatDependencyWebhookPayload(ctx: DependencyMessageContext): D
     rule: { id: ctx.rule.id ?? null },
     links: { repopulse: ctx.project.url, pullRequest: pr?.url ?? null },
   };
-}
+};
 
 // ─── Email ─────────────────────────────────────────────────────────────────
 
@@ -428,14 +439,16 @@ const BADGE_COLORS: Record<DependencyUpdateLevel, { bg: string; fg: string }> = 
   OTHER: { bg: "#f1f5f9", fg: "#475569" },
 };
 
-function emailButton(href: string, label: string, primary: boolean): string {
+const emailButton = (href: string, label: string, primary: boolean): string => {
   const safeHref = safeHttpUrl(href);
-  if (!safeHref) return "";
+  if (safeHref === null) {
+    return "";
+  }
   const style = primary
     ? "background:#0f172a;color:#ffffff;border:1px solid #0f172a"
     : "background:#ffffff;color:#0f172a;border:1px solid #cbd5e1";
   return `<a href="${escapeHtml(safeHref)}" style="display:inline-block;${style};border-radius:6px;padding:10px 16px;font-size:14px;font-weight:600;text-decoration:none;margin:0 8px 8px 0">${escapeHtml(label)}</a>`;
-}
+};
 
 export interface RenderedDependencyEmail {
   subject: string;
@@ -444,23 +457,26 @@ export interface RenderedDependencyEmail {
 }
 
 /** HTML table of the updates (inline styles only) plus a plain-text part. */
-export function renderDependencyEmail(ctx: DependencyMessageContext): RenderedDependencyEmail {
+export const renderDependencyEmail = (ctx: DependencyMessageContext): RenderedDependencyEmail => {
   const headline = dependencyHeadline(ctx);
-  const subject = `${ctx.test ? "[Test] " : ""}${headline}${ctx.kind === "digest" && ctx.hasMajor ? " (major)" : ""}`;
+  const isTest = ctx.test === true;
+  const subject = `${isTest ? "[Test] " : ""}${headline}${ctx.kind === "digest" && ctx.hasMajor ? " (major)" : ""}`;
   const intro = dependencyIntro(ctx);
+  const showIntro = intro !== null && intro !== "";
   const prUrl = pullRequestUrl(ctx);
+  const hasPrUrl = prUrl !== null && prUrl !== "";
   const settingsUrl = `${ctx.appBaseUrl}/settings/notifications`;
 
   const text = [
-    ctx.test ? "This is a test notification from RepoPulse.\n" : null,
+    isTest ? "This is a test notification from RepoPulse.\n" : null,
     headline,
-    intro ? `\n${intro}` : null,
-    ctx.shown.length ? "" : null,
+    showIntro ? `\n${intro}` : null,
+    ctx.shown.length > 0 ? "" : null,
     ...ctx.shown.map((u) => `- ${u.name} ${versionChange(u)} (${dependencyLevelLabel(u.level)}) in ${u.manifest}`),
     moreLine(ctx),
     "",
     `Open in RepoPulse: ${ctx.project.url}`,
-    prUrl ? `Pull request: ${prUrl}` : null,
+    hasPrUrl ? `Pull request: ${prUrl}` : null,
     "",
     `—\nSent by a RepoPulse notification rule. Manage rules: ${settingsUrl}`,
   ]
@@ -476,12 +492,13 @@ export function renderDependencyEmail(ctx: DependencyMessageContext): RenderedDe
     .join("\n");
   const head =
     "padding:8px 10px;border-bottom:2px solid #e2e8f0;font-size:12px;text-align:left;color:#64748b;font-weight:600";
-  const table = ctx.shown.length
-    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 12px">
+  const table =
+    ctx.shown.length > 0
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 12px">
 <tr><th style="${head}">Dependency</th><th style="${head}">Manifest</th><th style="${head}">Version</th><th style="${head}">Level</th></tr>
 ${rows}
 </table>${ctx.more > 0 ? `\n<p style="margin:0 0 12px;font-size:13px;color:#64748b">… and ${ctx.more} more</p>` : ""}`
-    : "";
+      : "";
 
   const html = `<!doctype html>
 <html lang="en">
@@ -495,17 +512,17 @@ ${rows}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9">
 <tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#ffffff;border:1px solid #e2e8f0;border-radius:10px">
-<tr><td style="padding:20px 24px;border-bottom:1px solid #e2e8f0;font-size:14px;font-weight:700;letter-spacing:-0.01em">RepoPulse · Dependencies${ctx.test ? ' <span style="font-weight:500;color:#64748b">· test notification</span>' : ""}</td></tr>
+<tr><td style="padding:20px 24px;border-bottom:1px solid #e2e8f0;font-size:14px;font-weight:700;letter-spacing:-0.01em">RepoPulse · Dependencies${isTest ? ' <span style="font-weight:500;color:#64748b">· test notification</span>' : ""}</td></tr>
 <tr><td style="padding:24px 24px 8px">
 <p style="margin:0 0 6px;font-size:13px;color:#64748b">${escapeHtml(ctx.project.fullName)}</p>
 <p style="margin:0 0 10px;font-size:20px;line-height:1.3;font-weight:700;word-break:break-word">${escapeHtml(headline)}</p>
-${intro ? `<p style="margin:0;font-size:14px;line-height:1.6">${escapeHtml(intro)}</p>` : ""}
+${showIntro ? `<p style="margin:0;font-size:14px;line-height:1.6">${escapeHtml(intro)}</p>` : ""}
 </td></tr>
 <tr><td style="padding:16px 24px 8px">
 ${table}
 </td></tr>
 <tr><td style="padding:8px 24px 20px">
-${emailButton(ctx.project.url, "Open in RepoPulse", true)}${prUrl ? emailButton(prUrl, "View pull request", false) : ""}
+${emailButton(ctx.project.url, "Open in RepoPulse", true)}${hasPrUrl ? emailButton(prUrl, "View pull request", false) : ""}
 </td></tr>
 <tr><td style="padding:16px 24px;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b">
 Sent by a RepoPulse notification rule. <a href="${escapeHtml(settingsUrl)}" style="color:#64748b">Manage notification rules</a>
@@ -517,4 +534,4 @@ Sent by a RepoPulse notification rule. <a href="${escapeHtml(settingsUrl)}" styl
 </html>`;
 
   return { subject, text, html };
-}
+};

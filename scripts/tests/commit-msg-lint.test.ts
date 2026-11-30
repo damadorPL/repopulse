@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -20,17 +20,17 @@ describe("commit-msg-lint", () => {
       "",
     ].join("\n");
 
-    expect(stripCommitComments(raw)).toEqual(["feat(web): add filter", "", "Explain why this filter exists."]);
+    expect(stripCommitComments(raw)).toStrictEqual(["feat(web): add filter", "", "Explain why this filter exists."]);
   });
 
   it("allows single-file Conventional Commits without a body", () => {
     const res = validateCommitMessage("docs: fix typo in README", { stagedFileCount: 1 });
-    expect(res).toEqual({ ok: true, errors: [] });
+    expect(res).toStrictEqual({ ok: true, errors: [] });
   });
 
   it("requires a body when 2 or more files are staged", () => {
     const fail = validateCommitMessage("feat(web): update toolbar", { stagedFileCount: 2 });
-    expect(fail.ok).toBe(false);
+    expect(fail.ok).toBeFalsy();
     expect(fail.errors[0]).toContain("2 staged files");
 
     const pass = validateCommitMessage(
@@ -43,12 +43,12 @@ describe("commit-msg-lint", () => {
       ].join("\n"),
       { stagedFileCount: 2 },
     );
-    expect(pass).toEqual({ ok: true, errors: [] });
+    expect(pass).toStrictEqual({ ok: true, errors: [] });
   });
 
   it("requires a body on release commits even with a single staged file", () => {
     const fail = validateCommitMessage("chore: release 0.9.9 — commit workflow updates", { stagedFileCount: 1 });
-    expect(fail.ok).toBe(false);
+    expect(fail.ok).toBeFalsy();
     expect(fail.errors[0]).toContain("release commits");
 
     const pass = validateCommitMessage(
@@ -61,42 +61,44 @@ describe("commit-msg-lint", () => {
       ].join("\n"),
       { stagedFileCount: 1 },
     );
-    expect(pass).toEqual({ ok: true, errors: [] });
+    expect(pass).toStrictEqual({ ok: true, errors: [] });
   });
 
-  it("rejects invalid headers, overly long subjects, and missing blank lines before bodies", () => {
+  it("rejects empty messages, invalid headers, and overly long subjects", () => {
     const empty = validateCommitMessage("# only comments\n", { stagedFileCount: 1 });
-    expect(empty.ok).toBe(false);
+    expect(empty.ok).toBeFalsy();
 
     const invalidType = validateCommitMessage("update: something", { stagedFileCount: 1 });
-    expect(invalidType.ok).toBe(false);
+    expect(invalidType.ok).toBeFalsy();
     expect(invalidType.errors[0]).toContain("Conventional Commits");
 
     const tooLong = validateCommitMessage(`feat(web): ${"a".repeat(95)}`, { stagedFileCount: 1 });
-    expect(tooLong.ok).toBe(false);
+    expect(tooLong.ok).toBeFalsy();
     expect(tooLong.errors[0]).toContain("maximum is 100");
+  });
 
+  it("rejects missing blank lines before commit bodies", () => {
     const noBlankLine = validateCommitMessage("fix(worker): retry timeout\nMissing blank line", {
       stagedFileCount: 2,
     });
-    expect(noBlankLine.ok).toBe(false);
+    expect(noBlankLine.ok).toBeFalsy();
     expect(noBlankLine.errors[0]).toContain("blank line");
   });
 
   it("exempts Merge, Revert, fixup!, squash!, and amend! commits", () => {
-    expect(validateCommitMessage("Merge branch 'main' of origin", { stagedFileCount: 5 })).toEqual({
+    expect(validateCommitMessage("Merge branch 'main' of origin", { stagedFileCount: 5 })).toStrictEqual({
       ok: true,
       errors: [],
     });
-    expect(validateCommitMessage('Revert "feat: old feature"', { stagedFileCount: 4 })).toEqual({
+    expect(validateCommitMessage('Revert "feat: old feature"', { stagedFileCount: 4 })).toStrictEqual({
       ok: true,
       errors: [],
     });
-    expect(validateCommitMessage("fixup! feat(web): previous commit", { stagedFileCount: 3 })).toEqual({
+    expect(validateCommitMessage("fixup! feat(web): previous commit", { stagedFileCount: 3 })).toStrictEqual({
       ok: true,
       errors: [],
     });
-    expect(validateCommitMessage("squash! fix: adjust spacing", { stagedFileCount: 3 })).toEqual({
+    expect(validateCommitMessage("squash! fix: adjust spacing", { stagedFileCount: 3 })).toStrictEqual({
       ok: true,
       errors: [],
     });
@@ -111,15 +113,15 @@ describe("commit-msg-lint", () => {
     ].join("\n");
 
     const res = validateCommitMessage(raw, { stagedFileCount: 3 });
-    expect(res.ok).toBe(false);
+    expect(res.ok).toBeFalsy();
     expect(res.errors[0]).toContain("3 staged files");
   });
 
   it("runs end-to-end against a commit message file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "repopulse-commit-msg-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "repopulse-commit-msg-"));
     try {
-      const msgFile = join(dir, "COMMIT_EDITMSG");
-      writeFileSync(msgFile, "docs: update guide\n", "utf8");
+      const msgFile = path.join(dir, "COMMIT_EDITMSG");
+      writeFileSync(msgFile, "docs: update guide\n", "utf-8");
 
       const errors: string[] = [];
       const okCode = runCommitMsgLint({
@@ -131,7 +133,7 @@ describe("commit-msg-lint", () => {
         },
       });
       expect(okCode).toBe(0);
-      expect(errors).toEqual([]);
+      expect(errors).toStrictEqual([]);
 
       const failCode = runCommitMsgLint({
         cwd: dir,

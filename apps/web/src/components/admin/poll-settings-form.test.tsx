@@ -25,16 +25,21 @@ const baseSettings: PollSettingsView = {
   max: 1440,
 };
 
-describe("PollSettingsForm", () => {
-  it("renders default schedule and quick presets", () => {
+describe(PollSettingsForm, () => {
+  it("renders default schedule without Custom badge", () => {
     const html = renderToStaticMarkup(<PollSettingsForm settings={baseSettings} />);
 
     expect(html).toContain("Default recheck interval");
     expect(html).toContain("Active: every 30 minutes");
     expect(html).toContain("Empty = default 30 minutes (*/30 * * * *)");
+    expect(html).not.toContain("Custom");
+  });
+
+  it("renders quick presets", () => {
+    const html = renderToStaticMarkup(<PollSettingsForm settings={baseSettings} />);
+
     expect(html).toContain("15 min");
     expect(html).toContain("24 hours");
-    expect(html).not.toContain("Custom");
   });
 
   it("renders Custom badge and current value when admin override is active", () => {

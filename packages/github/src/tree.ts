@@ -22,7 +22,7 @@ export interface RepoTree {
 }
 
 interface GitTreeData {
-  tree?: Array<{ path?: string; type?: string }>;
+  tree?: { path?: string; type?: string }[];
   truncated?: boolean;
 }
 
@@ -30,16 +30,20 @@ interface GitTreeData {
  * Splits a recursive Git tree into sorted folders and files, capped at `maxEntries`: shallowest
  * first, folders before files at the same depth.
  */
-export function mapRepoTree(
+export const mapRepoTree = (
   defaultBranch: string,
   data: GitTreeData,
   maxEntries: number = REPO_TREE_MAX_ENTRIES,
-): RepoTree {
-  const entries: Array<{ path: string; dir: boolean; depth: number }> = [];
+): RepoTree => {
+  const entries: { path: string; dir: boolean; depth: number }[] = [];
   for (const entry of data.tree ?? []) {
-    if (!entry.path) continue;
+    if (entry.path === undefined || entry.path === "") {
+      continue;
+    }
     // "blob" (files, symlinks) and "commit" (submodules: a commit changes the gitlink path) are files.
-    if (entry.type !== "tree" && entry.type !== "blob" && entry.type !== "commit") continue;
+    if (entry.type !== "tree" && entry.type !== "blob" && entry.type !== "commit") {
+      continue;
+    }
     entries.push({ path: entry.path, dir: entry.type === "tree", depth: entry.path.split("/").length });
   }
   const kept =
@@ -60,20 +64,20 @@ export function mapRepoTree(
       .toSorted(),
     truncated: data.truncated === true || entries.length > maxEntries,
   };
-}
+};
 
 /**
  * Lists every file and folder on the default branch: `GET /repos/{owner}/{repo}` for the branch,
  * then `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` (GitHub truncates very large trees
  * at 100,000 entries / 7 MB). An empty repository yields an empty tree. Two requests.
  */
-export async function fetchRepoTree(params: {
+export const fetchRepoTree = async (params: {
   owner: string;
   name: string;
   accessToken?: string | null;
   octokit?: Octokit;
   signal?: AbortSignal;
-}): Promise<RepoTree> {
+}): Promise<RepoTree> => {
   const { owner, name } = params;
   const octokit = params.octokit ?? createOctokit({ accessToken: params.accessToken });
   const request = params.signal ? { request: { signal: params.signal } } : {};
@@ -103,4 +107,4 @@ export async function fetchRepoTree(params: {
     }
     rethrowGitHubError(error, owner, name);
   }
-}
+};

@@ -7,29 +7,30 @@ import {
   processSchedulerTick,
 } from "./scheduler.processor.js";
 
-function fakePrisma(due: string[], pendingBackfills: Array<{ id: string; backfillStatus: string }>) {
-  return {
-    repository: {
-      findMany: vi.fn(
-        async (args: { where: unknown; take?: number; skip?: number; cursor?: { id: string }; orderBy?: unknown }) => {
-          if (args.where === undefined || JSON.stringify(args.where) === JSON.stringify(backfillSweepWhere())) {
-            return pendingBackfills;
-          }
-          let items = due.map((id) => ({ id }));
-          if (args.cursor) {
-            const idx = items.findIndex((item) => item.id === args.cursor!.id);
-            items = idx === -1 ? [] : items.slice(idx + (args.skip ?? 0));
-          } else if (args.skip) {
-            items = items.slice(args.skip);
-          }
-          if (args.take !== undefined) items = items.slice(0, args.take);
-          return items;
-        },
-      ),
-      updateMany: vi.fn(async () => ({ count: 0 })),
-    },
-  };
-}
+const fakePrisma = (due: string[], pendingBackfills: { id: string; backfillStatus: string }[]) => ({
+  repository: {
+    findMany: vi.fn(
+      async (args: { where: unknown; take?: number; skip?: number; cursor?: { id: string }; orderBy?: unknown }) => {
+        if (args.where === undefined || JSON.stringify(args.where) === JSON.stringify(backfillSweepWhere())) {
+          return pendingBackfills;
+        }
+        let items = due.map((id) => ({ id }));
+        if (args.cursor) {
+          const cursorId = args.cursor.id;
+          const idx = items.findIndex((item) => item.id === cursorId);
+          items = idx === -1 ? [] : items.slice(idx + (args.skip ?? 0));
+        } else if (args.skip !== undefined && args.skip > 0) {
+          items = items.slice(args.skip);
+        }
+        if (args.take !== undefined) {
+          items = items.slice(0, args.take);
+        }
+        return items;
+      },
+    ),
+    updateMany: vi.fn(async () => ({ count: 0 })),
+  },
+});
 
 describe("processSchedulerTick backfill sweep", () => {
   it("queues never-backfilled repositories and re-asserts in-flight ones", async () => {
@@ -45,7 +46,7 @@ describe("processSchedulerTick backfill sweep", () => {
 
     const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
 
-    expect(result).toEqual({ due: 1, backfills: 1 });
+    expect(result).toStrictEqual({ due: 1, backfills: 1 });
     expect(releaseBackfillQueue.addBulk).toHaveBeenCalledWith([
       {
         name: "backfill-releases",
@@ -79,9 +80,9 @@ describe("processSchedulerTick backfill sweep", () => {
 
     const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
 
-    expect(result).toEqual({ due: 0, backfills: 0 });
+    expect(result).toStrictEqual({ due: 0, backfills: 0 });
     expect(repoPollQueue.addBulk).not.toHaveBeenCalled();
-    expect(releaseBackfillQueue.addBulk).toHaveBeenCalledTimes(1);
+    expect(releaseBackfillQueue.addBulk).toHaveBeenCalledOnce();
     expect(prisma.repository.updateMany).not.toHaveBeenCalled();
   });
 
@@ -93,10 +94,8 @@ describe("processSchedulerTick backfill sweep", () => {
 
     const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
 
-    expect(result).toEqual({ due: 505, backfills: 0 });
-    expect(repoPollQueue.addBulk).toHaveBeenCalledTimes(2);
-    expect(repoPollQueue.addBulk.mock.calls[0]![0]).toHaveLength(ENQUEUE_BATCH_SIZE);
-    expect(repoPollQueue.addBulk.mock.calls[1]![0]).toHaveLength(5);
+    expect(result).toStrictEqual({ due: 505, backfills: 0 });
+    expect(repoPollQueue.addBulk.mock.calls.map(([jobs]) => jobs.length)).toStrictEqual([ENQUEUE_BATCH_SIZE, 5]);
     expect(prisma.repository.findMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -124,8 +123,8 @@ describe("processSchedulerTick backfill sweep", () => {
 
     const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
 
-    expect(result).toEqual({ due: ENQUEUE_BATCH_SIZE, backfills: 0 });
-    expect(repoPollQueue.addBulk).toHaveBeenCalledTimes(1);
+    expect(result).toStrictEqual({ due: ENQUEUE_BATCH_SIZE, backfills: 0 });
+    expect(repoPollQueue.addBulk).toHaveBeenCalledOnce();
     expect(prisma.repository.findMany).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ cursor: { id: `repo-${ENQUEUE_BATCH_SIZE}` }, skip: 1 }),
@@ -143,7 +142,7 @@ describe("processSchedulerTick backfill sweep", () => {
 
     await expect(
       processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue }),
-    ).resolves.toEqual({
+    ).resolves.toStrictEqual({
       due: 1,
       backfills: 0,
     });
@@ -151,7 +150,7 @@ describe("processSchedulerTick backfill sweep", () => {
   });
 
   it("only sweeps subscribed repositories whose history is not imported yet", () => {
-    expect(backfillSweepWhere()).toEqual({
+    expect(backfillSweepWhere()).toStrictEqual({
       subscriptions: { some: {} },
       backfillStatus: { in: ["NONE", "QUEUED", "RUNNING"] },
     });

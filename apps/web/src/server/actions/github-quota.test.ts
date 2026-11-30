@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-class UnauthorizedError extends Error {}
-class ForbiddenError extends Error {}
+const makeErrorClass = (name: string) =>
+  class extends Error {
+    override name = name;
+  };
+
+const UnauthorizedError = makeErrorClass("UnauthorizedError");
+const ForbiddenError = makeErrorClass("ForbiddenError");
 
 const currentUser = { id: "admin1", isSuperAdmin: true };
 
@@ -20,13 +25,13 @@ vi.mock("@/server/queries/github-quota", () => ({
 const { getCurrentUserOrThrow } = await import("@/lib/auth");
 const { refreshGitHubQuotaAction } = await import("./github-quota");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  currentUser.isSuperAdmin = true;
-  vi.mocked(getCurrentUserOrThrow).mockResolvedValue(currentUser as never);
-});
-
 describe("refreshGitHubQuotaAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentUser.isSuperAdmin = true;
+    vi.mocked(getCurrentUserOrThrow).mockResolvedValue(currentUser as never);
+  });
+
   it("returns FORBIDDEN for non-super admins and UNAUTHORIZED when signed out", async () => {
     currentUser.isSuperAdmin = false;
     await expect(refreshGitHubQuotaAction()).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
@@ -47,13 +52,13 @@ describe("refreshGitHubQuotaAction", () => {
     getGitHubQuotaView.mockResolvedValueOnce({ ok: true, data: quotaData });
 
     const result = await refreshGitHubQuotaAction();
-    expect(result).toEqual({ ok: true, data: quotaData });
+    expect(result).toStrictEqual({ ok: true, data: quotaData });
   });
 
   it("returns INTERNAL error when query fails", async () => {
     getGitHubQuotaView.mockResolvedValueOnce({ ok: false, error: "Network error" });
 
     const result = await refreshGitHubQuotaAction();
-    expect(result).toEqual({ ok: false, error: { code: "INTERNAL", message: "Network error" } });
+    expect(result).toStrictEqual({ ok: false, error: { code: "INTERNAL", message: "Network error" } });
   });
 });

@@ -7,9 +7,8 @@ import {
   REPO_POLL_PRIORITY,
   releaseBackfillJobId,
   repoPollJobId,
-  type ReleaseBackfillQueue,
-  type RepoPollQueue,
 } from "@repopulse/queue";
+import type { ReleaseBackfillQueue, RepoPollQueue } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
 
@@ -26,16 +25,16 @@ export const ENQUEUE_BATCH_SIZE = 500;
 /** Repositories handed to `release-backfill` per tick, so pre-existing repositories catch up gradually. */
 export const BACKFILL_SWEEP_BATCH = 10;
 
-function polledBefore(cutoff: Date): Prisma.RepositoryWhereInput {
-  return { OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: cutoff } }] };
-}
+const polledBefore = (cutoff: Date): Prisma.RepositoryWhereInput => ({
+  OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: cutoff } }],
+});
 
 /**
  * Due repositories: at least one subscriber, not currently being polled, and not polled within
  * `repollAfterMs` (default 25 minutes). Repositories shared by many users appear once, so each is
  * polled once per interval no matter how many people track it.
  */
-export function dueRepositoriesWhere(now: Date, repollAfterMs = REPOLL_AFTER_MS): Prisma.RepositoryWhereInput {
+export const dueRepositoriesWhere = (now: Date, repollAfterMs = REPOLL_AFTER_MS): Prisma.RepositoryWhereInput => {
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const errorRepollAfterMs = Math.max(ERROR_REPOLL_AFTER_MS, repollAfterMs);
   return {
@@ -46,16 +45,17 @@ export function dueRepositoriesWhere(now: Date, repollAfterMs = REPOLL_AFTER_MS)
       { pollStatus: "ERROR", ...polledBefore(ago(errorRepollAfterMs)) },
     ],
   };
-}
+};
 
 /**
  * Repositories whose history still needs importing: never backfilled (`NONE`, e.g. added while
  * Redis was down), plus `QUEUED`/`RUNNING` ones, whose job may have been lost
  * (Redis flushed). Re-adding those is a no-op while their `backfill-{id}` job still exists.
  */
-export function backfillSweepWhere(): Prisma.RepositoryWhereInput {
-  return { subscriptions: { some: {} }, backfillStatus: { in: ["NONE", "QUEUED", "RUNNING"] } };
-}
+export const backfillSweepWhere = (): Prisma.RepositoryWhereInput => ({
+  subscriptions: { some: {} },
+  backfillStatus: { in: ["NONE", "QUEUED", "RUNNING"] },
+});
 
 export interface SchedulerDeps {
   prisma: PrismaClient;
@@ -66,7 +66,7 @@ export interface SchedulerDeps {
 }
 
 /** Hands up to {@link BACKFILL_SWEEP_BATCH} repositories to `release-backfill`, never-backfilled ones first. */
-async function sweepBackfills(deps: SchedulerDeps): Promise<number> {
+const sweepBackfills = async (deps: SchedulerDeps): Promise<number> => {
   const pending = await deps.prisma.repository.findMany({
     where: backfillSweepWhere(),
     select: { id: true, backfillStatus: true },
@@ -74,7 +74,9 @@ async function sweepBackfills(deps: SchedulerDeps): Promise<number> {
     orderBy: [{ backfillStatus: "asc" }, { createdAt: "asc" }],
     take: BACKFILL_SWEEP_BATCH,
   });
-  if (pending.length === 0) return 0;
+  if (pending.length === 0) {
+    return 0;
+  }
 
   await deps.releaseBackfillQueue.addBulk(
     pending.map((repo) => ({
@@ -92,14 +94,14 @@ async function sweepBackfills(deps: SchedulerDeps): Promise<number> {
     });
   }
   return fresh.length;
-}
+};
 
 /**
  * `repo-scheduler` tick: enqueue one `repo-poll` job per due repository. BullMQ's deduplication
  * (`poll-{repositoryId}`, `keepLastIfActive: true`) avoids stacking polls when a tick overlaps
  * with an existing or active job (e.g. a manual sync).
  */
-export async function processSchedulerTick(deps: SchedulerDeps): Promise<{ due: number; backfills: number }> {
+export const processSchedulerTick = async (deps: SchedulerDeps): Promise<{ due: number; backfills: number }> => {
   const now = deps.now?.() ?? new Date();
   const where = dueRepositoriesWhere(now, deps.repollAfterMs);
   let cursorId: string | undefined;
@@ -111,9 +113,11 @@ export async function processSchedulerTick(deps: SchedulerDeps): Promise<{ due: 
       select: { id: true },
       orderBy: [{ lastPolledAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
       take: ENQUEUE_BATCH_SIZE,
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      ...(cursorId === undefined ? {} : { cursor: { id: cursorId }, skip: 1 }),
     });
-    if (batch.length === 0) break;
+    if (batch.length === 0) {
+      break;
+    }
 
     await deps.repoPollQueue.addBulk(
       batch.map((repo) => ({
@@ -123,8 +127,11 @@ export async function processSchedulerTick(deps: SchedulerDeps): Promise<{ due: 
       })),
     );
     dueCount += batch.length;
-    if (batch.length < ENQUEUE_BATCH_SIZE) break;
-    cursorId = batch.at(-1)!.id;
+    const last = batch.at(-1);
+    if (batch.length < ENQUEUE_BATCH_SIZE || last === undefined) {
+      break;
+    }
+    cursorId = last.id;
   }
 
   log.info(
@@ -146,4 +153,4 @@ export async function processSchedulerTick(deps: SchedulerDeps): Promise<{ due: 
     log.error({ queue: QUEUE_NAMES.scheduler, err: error }, "could not queue history backfills");
   }
   return { due: dueCount, backfills };
-}
+};

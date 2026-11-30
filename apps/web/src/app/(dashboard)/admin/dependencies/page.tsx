@@ -1,23 +1,25 @@
-import { BoxIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, type LucideIcon } from "lucide-react";
+import { BoxIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { DepsEnabledToggle } from "@/components/admin/deps-enabled-toggle";
 import { cn } from "@/lib/utils";
-import { getDepsAdminView, type DepsWorkerStatus } from "@/server/deps-status";
+import { getDepsAdminView } from "@/server/deps-status";
+import type { DepsWorkerStatus } from "@/server/deps-status";
 import { requireSuperAdmin } from "@/server/session";
 
 export const metadata: Metadata = { title: "Dependencies · Admin · RepoPulse" };
 
 const numberFormat = new Intl.NumberFormat("en");
 
-function secondsAgo(at: Date): string {
+const secondsAgo = (at: Date): string => {
   const seconds = Math.max(0, Math.round((Date.now() - at.getTime()) / 1000));
   return seconds < 90 ? `${seconds} s ago` : `${Math.round(seconds / 60)} min ago`;
-}
+};
 
-function StatusRow({
+const StatusRow = ({
   icon: Icon,
   tone,
   title,
@@ -27,27 +29,25 @@ function StatusRow({
   tone: "ok" | "warn" | "muted";
   title: string;
   children: ReactNode;
-}) {
-  return (
-    <li className="flex items-start gap-3 p-4">
-      <Icon
-        className={cn(
-          "mt-0.5 size-4 shrink-0",
-          tone === "ok" && "text-emerald-600 dark:text-emerald-400",
-          tone === "warn" && "text-amber-600 dark:text-amber-400",
-          tone === "muted" && "text-muted-foreground",
-        )}
-        aria-hidden
-      />
-      <div className="grid min-w-0 gap-0.5">
-        <p className="text-sm font-medium">{title}</p>
-        <div className="text-sm text-muted-foreground">{children}</div>
-      </div>
-    </li>
-  );
-}
+}) => (
+  <li className="flex items-start gap-3 p-4">
+    <Icon
+      className={cn(
+        "mt-0.5 size-4 shrink-0",
+        tone === "ok" && "text-emerald-600 dark:text-emerald-400",
+        tone === "warn" && "text-amber-600 dark:text-amber-400",
+        tone === "muted" && "text-muted-foreground",
+      )}
+      aria-hidden
+    />
+    <div className="grid min-w-0 gap-0.5">
+      <p className="text-sm font-medium">{title}</p>
+      <div className="text-sm text-muted-foreground">{children}</div>
+    </div>
+  </li>
+);
 
-function WorkerRow({ worker }: { worker: DepsWorkerStatus }) {
+const WorkerRow = ({ worker }: { worker: DepsWorkerStatus }) => {
   if (worker.state === "running") {
     return (
       <StatusRow icon={CircleCheckIcon} tone="ok" title="deps-worker is running">
@@ -68,9 +68,9 @@ function WorkerRow({ worker }: { worker: DepsWorkerStatus }) {
       Redis did not answer, so the <code className="text-[12px]">deps-worker</code> heartbeat can&apos;t be read.
     </StatusRow>
   );
-}
+};
 
-function SandboxRow({ worker }: { worker: DepsWorkerStatus }) {
+const SandboxRow = ({ worker }: { worker: DepsWorkerStatus }) => {
   if (worker.state !== "running") {
     return (
       <StatusRow icon={CircleDashedIcon} tone="muted" title="Sandbox status unknown">
@@ -103,9 +103,9 @@ function SandboxRow({ worker }: { worker: DepsWorkerStatus }) {
       )}
     </StatusRow>
   );
-}
+};
 
-export default async function AdminDependenciesPage() {
+const AdminDependenciesPage = async () => {
   await requireSuperAdmin();
   const view = await getDepsAdminView();
 
@@ -168,4 +168,6 @@ export default async function AdminDependenciesPage() {
       </p>
     </div>
   );
-}
+};
+
+export default AdminDependenciesPage;

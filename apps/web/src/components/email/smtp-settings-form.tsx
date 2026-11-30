@@ -2,7 +2,8 @@
 
 import { LoaderCircleIcon, MailCheckIcon, PowerOffIcon, SaveIcon, SendIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type SubmitEvent } from "react";
+import { useState, useTransition } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +12,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SMTP_SECURITY, SMTP_SECURITY_HINTS, SMTP_SECURITY_LABELS, type SmtpSecurity } from "@/lib/smtp";
+import { SMTP_SECURITY, SMTP_SECURITY_HINTS, SMTP_SECURITY_LABELS } from "@/lib/smtp";
+import type { SmtpSecurity } from "@/lib/smtp";
 import { cn } from "@/lib/utils";
 import {
   removeSmtpSettingsAction,
@@ -28,21 +30,22 @@ interface FormState {
   from: string;
 }
 
-const FORM_STATE_KEYS = ["host", "port", "security", "user", "from"] as const satisfies ReadonlyArray<keyof FormState>;
+const FORM_STATE_KEYS = ["host", "port", "security", "user", "from"] as const satisfies readonly (keyof FormState)[];
 
-function isSmtpSecurity(value: string): value is SmtpSecurity {
-  return (SMTP_SECURITY as readonly string[]).includes(value);
-}
+const isSmtpSecurity = (value: string): value is SmtpSecurity => (SMTP_SECURITY as readonly string[]).includes(value);
 
-function toFormState(view: SmtpSettingsView): FormState {
-  return { host: view.host, port: String(view.port), security: view.security, user: view.user, from: view.from };
-}
+const toFormState = (view: SmtpSettingsView): FormState => ({
+  host: view.host,
+  port: String(view.port),
+  security: view.security,
+  user: view.user,
+  from: view.from,
+});
 
-function isSmtpFormDirty(form: FormState, savedForm: FormState, password: string, clearPassword: boolean): boolean {
-  return FORM_STATE_KEYS.some((key) => form[key].trim() !== savedForm[key].trim()) || password !== "" || clearPassword;
-}
+const isSmtpFormDirty = (form: FormState, savedForm: FormState, password: string, clearPassword: boolean): boolean =>
+  FORM_STATE_KEYS.some((key) => form[key].trim() !== savedForm[key].trim()) || password !== "" || clearPassword;
 
-function SmtpCredentialsFields({
+const SmtpCredentialsFields = ({
   user,
   password,
   clearPassword,
@@ -60,52 +63,106 @@ function SmtpCredentialsFields({
   onUserChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onClearPasswordChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="grid items-start gap-4 sm:grid-cols-2">
-      <div className="grid gap-2">
-        <Label htmlFor="smtp-user">
-          Username <span className="font-normal text-muted-foreground">(optional)</span>
-        </Label>
-        <Input
-          id="smtp-user"
-          value={user}
-          onChange={(e) => onUserChange(e.target.value)}
-          placeholder="releases@example.com"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={320}
-        />
-      </div>
-      <div className="grid gap-2">
-        <Label htmlFor="smtp-password">Password</Label>
-        <Input
-          id="smtp-password"
-          type="password"
-          value={password}
-          onChange={(e) => onPasswordChange(e.target.value)}
-          placeholder={savedHasPassword && !clearPassword ? "Saved. Leave empty to keep it" : ""}
-          autoComplete="new-password"
-          disabled={!hasUser || clearPassword}
-          maxLength={1024}
-          aria-describedby="smtp-password-hint"
-        />
-        {savedHasPassword && hasUser ? (
-          <Label className="font-normal text-muted-foreground">
-            <Checkbox checked={clearPassword} onCheckedChange={(v) => onClearPasswordChange(v === true)} />
-            Remove the saved password
-          </Label>
-        ) : (
-          <p id="smtp-password-hint" className="text-xs text-muted-foreground">
-            {hasUser ? "Stored encrypted and never shown again." : "Enter a username to sign in to the server."}
-          </p>
-        )}
-      </div>
+}) => (
+  <div className="grid items-start gap-4 sm:grid-cols-2">
+    <div className="grid gap-2">
+      <Label htmlFor="smtp-user">
+        Username <span className="font-normal text-muted-foreground">(optional)</span>
+      </Label>
+      <Input
+        id="smtp-user"
+        value={user}
+        onChange={(e) => {
+          onUserChange(e.target.value);
+        }}
+        placeholder="releases@example.com"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={320}
+      />
     </div>
-  );
-}
+    <div className="grid gap-2">
+      <Label htmlFor="smtp-password">Password</Label>
+      <Input
+        id="smtp-password"
+        type="password"
+        value={password}
+        onChange={(e) => {
+          onPasswordChange(e.target.value);
+        }}
+        placeholder={savedHasPassword && !clearPassword ? "Saved. Leave empty to keep it" : ""}
+        autoComplete="new-password"
+        disabled={!hasUser || clearPassword}
+        maxLength={1024}
+        aria-describedby="smtp-password-hint"
+      />
+      {savedHasPassword && hasUser ? (
+        <Label className="font-normal text-muted-foreground">
+          <Checkbox
+            checked={clearPassword}
+            onCheckedChange={(v) => {
+              onClearPasswordChange(v === true);
+            }}
+          />
+          Remove the saved password
+        </Label>
+      ) : (
+        <p id="smtp-password-hint" className="text-xs text-muted-foreground">
+          {hasUser ? "Stored encrypted and never shown again." : "Enter a username to sign in to the server."}
+        </p>
+      )}
+    </div>
+  </div>
+);
 
-function SmtpFormActions({
+const SmtpRemoveAction = ({
+  busy,
+  removing,
+  confirmingRemove,
+  onConfirmChange,
+  onRemove,
+}: {
+  busy: boolean;
+  removing: boolean;
+  confirmingRemove: boolean;
+  onConfirmChange: (confirming: boolean) => void;
+  onRemove: () => void;
+}) =>
+  confirmingRemove ? (
+    <>
+      <Button type="button" variant="destructive" disabled={busy} onClick={onRemove}>
+        {removing ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <PowerOffIcon />}
+        Remove SMTP settings
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => {
+          onConfirmChange(false);
+        }}
+      >
+        Cancel
+      </Button>
+      <p className="basis-full text-xs text-muted-foreground">
+        Email rules stay, but stop delivering until SMTP is set up again.
+      </p>
+    </>
+  ) : (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={busy}
+      onClick={() => {
+        onConfirmChange(true);
+      }}
+    >
+      <PowerOffIcon />
+      Turn off email
+    </Button>
+  );
+
+const SmtpFormActions = ({
   enabled,
   busy,
   dirty,
@@ -123,39 +180,25 @@ function SmtpFormActions({
   confirmingRemove: boolean;
   onConfirmChange: (confirming: boolean) => void;
   onRemove: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button type="submit" disabled={busy || !dirty}>
-        {saving ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <SaveIcon />}
-        {enabled ? "Save changes" : "Turn on email"}
-      </Button>
-      {enabled ? (
-        confirmingRemove ? (
-          <>
-            <Button type="button" variant="destructive" disabled={busy} onClick={onRemove}>
-              {removing ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <PowerOffIcon />}
-              Remove SMTP settings
-            </Button>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => onConfirmChange(false)}>
-              Cancel
-            </Button>
-            <p className="basis-full text-xs text-muted-foreground">
-              Email rules stay, but stop delivering until SMTP is set up again.
-            </p>
-          </>
-        ) : (
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => onConfirmChange(true)}>
-            <PowerOffIcon />
-            Turn off email
-          </Button>
-        )
-      ) : null}
-    </div>
-  );
-}
+}) => (
+  <div className="flex flex-wrap items-center gap-2">
+    <Button type="submit" disabled={busy || !dirty}>
+      {saving ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <SaveIcon />}
+      {enabled ? "Save changes" : "Turn on email"}
+    </Button>
+    {enabled ? (
+      <SmtpRemoveAction
+        busy={busy}
+        removing={removing}
+        confirmingRemove={confirmingRemove}
+        onConfirmChange={onConfirmChange}
+        onRemove={onRemove}
+      />
+    ) : null}
+  </div>
+);
 
-function SmtpTestEmailSection({
+const SmtpTestEmailSection = ({
   enabled,
   dirty,
   adminEmail,
@@ -163,12 +206,12 @@ function SmtpTestEmailSection({
   enabled: boolean;
   dirty: boolean;
   adminEmail: string;
-}) {
+}) => {
   const router = useRouter();
   const [testTo, setTestTo] = useState("");
   const [testing, startTesting] = useTransition();
 
-  function sendTest() {
+  const sendTest = () => {
     startTesting(async () => {
       const id = toast.loading("Sending a test email…");
       const result = await sendSmtpTestEmailAction({ to: testTo });
@@ -179,12 +222,21 @@ function SmtpTestEmailSection({
         });
         return;
       }
-      if (result.error.code === "UNAUTHORIZED") router.push("/login");
+      if (result.error.code === "UNAUTHORIZED") {
+        router.push("/login");
+      }
       toast.error(result.error.code === "DELIVERY_FAILED" ? "Test email failed" : result.error.message, {
         id,
         description: result.error.code === "DELIVERY_FAILED" ? result.error.message : undefined,
       });
     });
+  };
+
+  let testHint = "Turn on email first.";
+  if (enabled) {
+    testHint = dirty
+      ? "Save your changes first: the test uses the saved settings."
+      : `Leave the address empty to send it to ${adminEmail}.`;
   }
 
   return (
@@ -206,7 +258,9 @@ function SmtpTestEmailSection({
           type="email"
           inputMode="email"
           value={testTo}
-          onChange={(e) => setTestTo(e.target.value)}
+          onChange={(e) => {
+            setTestTo(e.target.value);
+          }}
           placeholder={adminEmail}
           autoComplete="off"
           spellCheck={false}
@@ -220,17 +274,13 @@ function SmtpTestEmailSection({
       </div>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <MailCheckIcon className="size-3.5 shrink-0" aria-hidden />
-        {!enabled
-          ? "Turn on email first."
-          : dirty
-            ? "Save your changes first: the test uses the saved settings."
-            : `Leave the address empty to send it to ${adminEmail}.`}
+        {testHint}
       </p>
     </section>
   );
-}
+};
 
-export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSettingsView; adminEmail: string }) {
+export const SmtpSettingsForm = ({ settings, adminEmail }: { settings: SmtpSettingsView; adminEmail: string }) => {
   const router = useRouter();
   const [saved, setSaved] = useState(settings);
   const [form, setForm] = useState<FormState>(() => toFormState(settings));
@@ -244,24 +294,26 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
   const dirty = isSmtpFormDirty(form, toFormState(saved), password, clearPassword);
   const busy = saving || removing;
 
-  function update<K extends keyof FormState>(key: K, value: FormState[K]) {
+  const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
-  }
+  };
 
-  function applySaved(view: SmtpSettingsView) {
+  const applySaved = (view: SmtpSettingsView) => {
     setSaved(view);
     setForm(toFormState(view));
     setPassword("");
     setClearPassword(false);
-  }
+  };
 
-  function handleError(code: string, message: string) {
-    if (code === "UNAUTHORIZED") router.push("/login");
+  const handleError = (code: string, message: string) => {
+    if (code === "UNAUTHORIZED") {
+      router.push("/login");
+    }
     setError(message);
     toast.error(message);
-  }
+  };
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     setConfirmingRemove(false);
@@ -276,25 +328,31 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
         clearPassword,
         from: form.from,
       });
-      if (!result.ok) return handleError(result.error.code, result.error.message);
+      if (!result.ok) {
+        handleError(result.error.code, result.error.message);
+        return;
+      }
       const wasEnabled = saved.enabled;
       applySaved(result.data);
       toast.success(wasEnabled ? "SMTP settings saved" : "Email is on", {
         description: "Send a test email to check the connection.",
       });
     });
-  }
+  };
 
-  function remove() {
+  const remove = () => {
     setError(null);
     startRemoving(async () => {
       const result = await removeSmtpSettingsAction();
       setConfirmingRemove(false);
-      if (!result.ok) return handleError(result.error.code, result.error.message);
+      if (!result.ok) {
+        handleError(result.error.code, result.error.message);
+        return;
+      }
       applySaved(result.data);
       toast.success("Email is off", { description: "The SMTP settings were removed." });
     });
-  }
+  };
 
   return (
     <div className="space-y-6">
@@ -326,7 +384,9 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
             <Input
               id="smtp-host"
               value={form.host}
-              onChange={(e) => update("host", e.target.value)}
+              onChange={(e) => {
+                update("host", e.target.value);
+              }}
               placeholder="smtp.example.com"
               autoComplete="off"
               spellCheck={false}
@@ -342,9 +402,11 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
               type="number"
               inputMode="numeric"
               min={1}
-              max={65535}
+              max={65_535}
               value={form.port}
-              onChange={(e) => update("port", e.target.value)}
+              onChange={(e) => {
+                update("port", e.target.value);
+              }}
               required
               className="tabular-nums"
             />
@@ -356,7 +418,9 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
           <Select
             value={form.security}
             onValueChange={(value) => {
-              if (isSmtpSecurity(value)) update("security", value);
+              if (isSmtpSecurity(value)) {
+                update("security", value);
+              }
             }}
           >
             <SelectTrigger id="smtp-security" className="w-full sm:w-64" aria-describedby="smtp-security-hint">
@@ -381,11 +445,15 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
           clearPassword={clearPassword}
           savedHasPassword={saved.hasPassword}
           hasUser={form.user.trim() !== ""}
-          onUserChange={(value) => update("user", value)}
+          onUserChange={(value) => {
+            update("user", value);
+          }}
           onPasswordChange={setPassword}
           onClearPasswordChange={(checked) => {
             setClearPassword(checked);
-            if (checked) setPassword("");
+            if (checked) {
+              setPassword("");
+            }
           }}
         />
 
@@ -396,7 +464,9 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
           <Input
             id="smtp-from"
             value={form.from}
-            onChange={(e) => update("from", e.target.value)}
+            onChange={(e) => {
+              update("from", e.target.value);
+            }}
             placeholder={saved.defaultFrom ?? "RepoPulse <releases@example.com>"}
             autoComplete="off"
             spellCheck={false}
@@ -409,7 +479,7 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
           </p>
         </div>
 
-        {error ? (
+        {error !== null && error !== "" ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
@@ -430,4 +500,4 @@ export function SmtpSettingsForm({ settings, adminEmail }: { settings: SmtpSetti
       <SmtpTestEmailSection enabled={saved.enabled} dirty={dirty} adminEmail={adminEmail} />
     </div>
   );
-}
+};

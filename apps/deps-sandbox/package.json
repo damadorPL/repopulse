@@ -10,7 +10,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint -c ../../.oxlintrc.json ."
+    "lint": "pnpm --dir ../.. exec oxlint apps/deps-sandbox"
   },
   "dependencies": {
     "@repopulse/deps": "workspace:*",

@@ -9,6 +9,5 @@ export class ManifestParseError extends Error {
   }
 }
 
-export function isManifestParseError(error: unknown): error is ManifestParseError {
-  return error instanceof ManifestParseError;
-}
+export const isManifestParseError = (error: unknown): error is ManifestParseError =>
+  error instanceof ManifestParseError;

@@ -2,7 +2,7 @@ import type { SemverTypeValue } from "@/lib/feed-filters";
 import { SEMVER_META } from "@/lib/semver-meta";
 import { cn } from "@/lib/utils";
 
-export function SemverBadge({ type, className }: { type: SemverTypeValue; className?: string }) {
+export const SemverBadge = ({ type, className }: { type: SemverTypeValue; className?: string }) => {
   const meta = SEMVER_META[type];
   return (
     <span
@@ -15,4 +15,4 @@ export function SemverBadge({ type, className }: { type: SemverTypeValue; classN
       {meta.label}
     </span>
   );
-}
+};

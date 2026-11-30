@@ -5,7 +5,10 @@ import { useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/utils";
 
-const emptySubscribe = () => () => {};
+const noop = (): void => {
+  // Intentionally empty unsubscribe for a static client snapshot.
+};
+const emptySubscribe = (): (() => void) => noop;
 const getClientTrue = () => true;
 const getServerFalse = () => false;
 
@@ -21,16 +24,16 @@ const DAY_MS = 86_400_000;
 const MONTH_MS = 30 * DAY_MS;
 const YEAR_MS = 365 * DAY_MS;
 
-function formatLocal(value: Date, pattern: string): string {
+const formatLocal = (value: Date, pattern: string): string => {
   const formatter = INTL_FORMATTERS[pattern];
   return formatter ? formatter.format(value) : format(value, pattern);
-}
+};
 
 /**
  * Zero-allocation relative time formatter matching English distance strings without invoking
  * `date-fns` `formatDistanceToNow` across dozens of feed cards per render.
  */
-function formatRelativeTime(value: Date, nowMs = Date.now()): string {
+const formatRelativeTime = (value: Date, nowMs = Date.now()): string => {
   const diffMs = nowMs - value.getTime();
   const absMs = Math.abs(diffMs);
   const past = diffMs >= 0;
@@ -61,17 +64,15 @@ function formatRelativeTime(value: Date, nowMs = Date.now()): string {
   }
 
   return past ? `${distance} ago` : `in ${distance}`;
-}
+};
 
-function useIsClient(): boolean {
-  return useSyncExternalStore(emptySubscribe, getClientTrue, getServerFalse);
-}
+const useIsClient = (): boolean => useSyncExternalStore(emptySubscribe, getClientTrue, getServerFalse);
 
 /**
  * "3 days ago" with the exact timestamp on hover. Uses a UTC fallback on the server and switches
  * to the viewer's localized timestamp on the client to avoid hydration mismatches.
  */
-export function RelativeTime({ date, className }: { date: Date | string; className?: string }) {
+export const RelativeTime = ({ date, className }: { date: Date | string; className?: string }) => {
   const isClient = useIsClient();
   const value = typeof date === "string" ? new Date(date) : date;
   const iso = value.toISOString();
@@ -83,13 +84,13 @@ export function RelativeTime({ date, className }: { date: Date | string; classNa
       {formatRelativeTime(value)}
     </time>
   );
-}
+};
 
 /**
  * An absolute date and time ("Oct 14, 2026, 11:30 PM") in the viewer's time zone. The server
  * renders it in UTC and the client replaces it once mounted, so hydration never mismatches.
  */
-export function LocalDateTime({
+export const LocalDateTime = ({
   date,
   pattern = "PPp",
   className,
@@ -97,7 +98,7 @@ export function LocalDateTime({
   date: Date | string;
   pattern?: string;
   className?: string;
-}) {
+}) => {
   const isClient = useIsClient();
   const value = typeof date === "string" ? new Date(date) : date;
   const iso = value.toISOString();
@@ -107,4 +108,4 @@ export function LocalDateTime({
       {label}
     </time>
   );
-}
+};

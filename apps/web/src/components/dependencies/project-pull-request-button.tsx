@@ -8,19 +8,22 @@ import { toast } from "sonner";
 import { SemverBadge } from "@/components/feed/semver-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { PR_STATE_LABELS, type DepsUpdateModeValue } from "@/lib/dependency-settings";
+import { PR_STATE_LABELS } from "@/lib/dependency-settings";
+import type { DepsUpdateModeValue } from "@/lib/dependency-settings";
 import {
   createDependencyPullRequestAction,
   createProjectDependencyPullRequestsAction,
 } from "@/server/actions/dependencies";
 import type { PlannedPullRequest } from "@/server/queries/dependencies";
 
-function multiGroupTriggerLabel(enabledCount: number, allEnabledOpen: boolean): string {
-  if (enabledCount === 1) return allEnabledOpen ? "Update PR" : "Create PR";
+const multiGroupTriggerLabel = (enabledCount: number, allEnabledOpen: boolean): string => {
+  if (enabledCount === 1) {
+    return allEnabledOpen ? "Update PR" : "Create PR";
+  }
   return allEnabledOpen ? `Update PRs (${enabledCount})` : `Create PRs (${enabledCount})`;
-}
+};
 
-function SingleGroupButton({
+const SingleGroupButton = ({
   pending,
   fullName,
   plan,
@@ -30,13 +33,15 @@ function SingleGroupButton({
   fullName: string;
   plan: PlannedPullRequest;
   onTrigger: (plan: PlannedPullRequest) => void;
-}) {
+}) => {
   const isUpdate = plan.pullRequest?.state === "OPEN";
   const button = (
     <Button
       size="sm"
       variant={isUpdate ? "outline" : "default"}
-      onClick={() => onTrigger(plan)}
+      onClick={() => {
+        onTrigger(plan);
+      }}
       disabled={pending || plan.disabledReason !== null}
       aria-label={`${isUpdate ? "Update" : "Create"} pull request for ${fullName}`}
     >
@@ -44,16 +49,16 @@ function SingleGroupButton({
       {isUpdate ? "Update PR" : "Create PR"}
     </Button>
   );
-  return plan.disabledReason !== null ? (
+  return plan.disabledReason === null ? (
+    button
+  ) : (
     <span title={plan.disabledReason} className="inline-flex">
       {button}
     </span>
-  ) : (
-    button
   );
-}
+};
 
-function PlannedPullRequestRow({
+const PlannedPullRequestRow = ({
   plan,
   pending,
   onTrigger,
@@ -61,14 +66,16 @@ function PlannedPullRequestRow({
   plan: PlannedPullRequest;
   pending: boolean;
   onTrigger: (plan: PlannedPullRequest) => void;
-}) {
+}) => {
   const isUpdate = plan.pullRequest?.state === "OPEN";
   const singleUpdate = plan.updates.length === 1 ? plan.updates[0] : null;
   const actionButton = (
     <Button
       size="sm"
       variant={isUpdate ? "outline" : "secondary"}
-      onClick={() => onTrigger(plan)}
+      onClick={() => {
+        onTrigger(plan);
+      }}
       disabled={pending || plan.disabledReason !== null}
     >
       {isUpdate ? "Update" : "Create"}
@@ -99,20 +106,22 @@ function PlannedPullRequestRow({
             : `${plan.updates.length} updates`}
           {plan.lockfiles.length > 0 ? ` · regenerates ${plan.lockfiles.join(", ")}` : ""}
         </p>
-        {plan.disabledReason ? <p className="mt-0.5 text-xs text-muted-foreground">{plan.disabledReason}</p> : null}
+        {plan.disabledReason !== null && plan.disabledReason !== "" ? (
+          <p className="mt-0.5 text-xs text-muted-foreground">{plan.disabledReason}</p>
+        ) : null}
       </div>
-      {plan.disabledReason !== null ? (
+      {plan.disabledReason === null ? (
+        <div className="shrink-0">{actionButton}</div>
+      ) : (
         <span title={plan.disabledReason} className="inline-flex shrink-0">
           {actionButton}
         </span>
-      ) : (
-        <div className="shrink-0">{actionButton}</div>
       )}
     </li>
   );
-}
+};
 
-function MultiGroupPullRequestPopover({
+const MultiGroupPullRequestPopover = ({
   fullName,
   plans,
   enabledPlans,
@@ -130,7 +139,7 @@ function MultiGroupPullRequestPopover({
   onOpenChange: (open: boolean) => void;
   onQueueGroup: (plan: PlannedPullRequest) => void;
   onQueueAll: () => void;
-}) {
+}) => {
   const allEnabledOpen = enabledPlans.every((p) => p.pullRequest?.state === "OPEN");
 
   return (
@@ -164,13 +173,13 @@ function MultiGroupPullRequestPopover({
       </PopoverContent>
     </Popover>
   );
-}
+};
 
 /**
  * "Create PR" / "Update PR" button for a project row on `/dependencies` (single planned group pushes
  * directly; multiple planned groups open a compact chooser with per-group and batch actions).
  */
-export function ProjectPullRequestButton({
+export const ProjectPullRequestButton = ({
   projectId,
   fullName,
   updateMode,
@@ -180,19 +189,23 @@ export function ProjectPullRequestButton({
   fullName: string;
   updateMode: DepsUpdateModeValue;
   plans: PlannedPullRequest[];
-}) {
+}) => {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  if (updateMode === "NOTIFY" || plans.length === 0) return null;
+  if (updateMode === "NOTIFY" || plans.length === 0) {
+    return null;
+  }
 
-  function queueGroup(plan: PlannedPullRequest) {
+  const queueGroup = (plan: PlannedPullRequest) => {
     const isUpdate = plan.pullRequest?.state === "OPEN";
     startTransition(async () => {
       const result = await createDependencyPullRequestAction({ projectId, groupKey: plan.groupKey });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
@@ -202,15 +215,17 @@ export function ProjectPullRequestButton({
           plan.lockfiles.length > 0 ? "Regenerating the lockfile can take a few minutes." : "This takes a moment.",
       });
     });
-  }
+  };
 
-  function queueAll() {
+  const queueAll = () => {
     const enabled = plans.filter((p) => p.disabledReason === null);
     const hasLockfiles = enabled.some((p) => p.lockfiles.length > 0);
     startTransition(async () => {
       const result = await createProjectDependencyPullRequestsAction({ projectId });
       if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") router.push("/login");
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
         toast.error(result.error.message);
         return;
       }
@@ -223,10 +238,11 @@ export function ProjectPullRequestButton({
         },
       );
     });
-  }
+  };
 
-  if (plans.length === 1) {
-    return <SingleGroupButton pending={pending} fullName={fullName} plan={plans[0]!} onTrigger={queueGroup} />;
+  const [singlePlan] = plans;
+  if (plans.length === 1 && singlePlan !== undefined) {
+    return <SingleGroupButton pending={pending} fullName={fullName} plan={singlePlan} onTrigger={queueGroup} />;
   }
 
   const enabledPlans = plans.filter((p) => p.disabledReason === null);
@@ -254,4 +270,4 @@ export function ProjectPullRequestButton({
       onQueueAll={queueAll}
     />
   );
-}
+};

@@ -1,26 +1,17 @@
 # deps-egress
 
-Allowlist forward proxy for `deps-sandbox` (Slice 08 §3.10.4). `deps-sandbox` sits on the internal `deps_sandbox`
-network and reaches the internet only through this proxy. [`squid.conf`](./squid.conf) allows HTTPS tunnels
-(`CONNECT`) on port 443 to these hosts only:
+Allowlist forward proxy for `deps-sandbox` (Slice 08 §3.10.4). `deps-sandbox` sits on the internal `deps_sandbox` network and reaches the internet only through this proxy. [`squid.conf`](./squid.conf) allows HTTPS tunnels (`CONNECT`) on port 443 to these hosts only:
 
 - `registry.npmjs.org`, `registry.yarnpkg.com` (npm, pnpm, Bun)
 - `pypi.org`, `files.pythonhosted.org` (uv, Poetry)
 
-Everything else is denied: plain HTTP, other hosts or ports, raw IPs, and any name that resolves to a private,
-loopback, link-local or multicast address. Nothing is cached. The access log has one line per request (time,
-client, method, `host:port`, status) and no query strings.
+Everything else is denied: plain HTTP, other hosts or ports, raw IPs, and any name that resolves to a private, loopback, link-local or multicast address. Nothing is cached. The access log has one line per request (time, client, method, `host:port`, status) and no query strings.
 
 ## Image
 
-[`Dockerfile`](./Dockerfile) copies `squid.conf` into the pinned `ubuntu/squid:6.6-24.04_edge` image (by digest), and
-`docker-compose.coolify.yml` builds it with `context: ./deploy/deps-egress`. The config is baked in rather than
-bind-mounted because Coolify does not keep repository files on the host for compose deployments: a
-`./deploy/deps-egress/squid.conf` bind mount gets an empty directory as its source and the container fails with
-"Are you trying to mount a directory onto a file". Changing `squid.conf` therefore needs a redeploy (rebuild).
+[`Dockerfile`](./Dockerfile) copies `squid.conf` into the pinned `ubuntu/squid:6.6-24.04_edge` image (by digest), and `docker-compose.coolify.yml` builds it with `context: ./deploy/deps-egress`. The config is baked in rather than bind-mounted because Coolify does not keep repository files on the host for compose deployments: a `./deploy/deps-egress/squid.conf` bind mount gets an empty directory as its source and the container fails with "Are you trying to mount a directory onto a file". Changing `squid.conf` therefore needs a redeploy (rebuild).
 
-Squid drops to the `proxy` user, so it writes its logs to `/var/log/squid/`. The image's entrypoint tails those
-files to stdout, so `docker logs` shows them.
+Squid drops to the `proxy` user, so it writes its logs to `/var/log/squid/`. The image's entrypoint tails those files to stdout, so `docker logs` shows them.
 
 ## Testing the allowlist
 
@@ -42,7 +33,5 @@ Check the result with `docker logs deps-egress`: allowed requests show `TCP_TUNN
 
 ## Known limits
 
-- The proxy filters on the `CONNECT` host name and does not inspect TLS. A client that tunnels to an allowed
-  host could still send a different `Host` / SNI to the same CDN (domain fronting); the major CDNs reject that, and
-  the sandbox holds no secrets to exfiltrate.
+- The proxy filters on the `CONNECT` host name and does not inspect TLS. A client that tunnels to an allowed host could still send a different `Host` / SNI to the same CDN (domain fronting); the major CDNs reject that, and the sandbox holds no secrets to exfiltrate.
 - Logs are not rotated (`logfile_rotate 0`); they grow by one line per registry request.

@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import net from "node:net";
 import { PassThrough } from "node:stream";
 
@@ -15,8 +16,8 @@ import {
   registerMaintenanceSchedule,
   registerSchedule,
   syncPollSchedule,
-  type Queues,
 } from "./queues/index.js";
+import type { Queues } from "./queues/index.js";
 
 const { queryRaw } = vi.hoisted(() => ({
   queryRaw: vi.fn(async (..._args: unknown[]) => [{ "?column?": 1 }]),
@@ -24,11 +25,11 @@ const { queryRaw } = vi.hoisted(() => ({
 
 vi.mock("@repopulse/db", () => ({
   prisma: {
-    $queryRaw: (...args: unknown[]) => queryRaw(...args),
+    $queryRaw: async (...args: unknown[]) => await queryRaw(...args),
   },
 }));
 
-describe("resolveHealthPort", () => {
+describe(resolveHealthPort, () => {
   it("defaults to 3001 when HEALTH_PORT is unset or empty", () => {
     vi.stubEnv("HEALTH_PORT", undefined);
     expect(resolveHealthPort()).toBe(3001);
@@ -40,14 +41,14 @@ describe("resolveHealthPort", () => {
     vi.stubEnv("HEALTH_PORT", "0");
     expect(resolveHealthPort()).toBe(0);
     vi.stubEnv("HEALTH_PORT", "65535");
-    expect(resolveHealthPort()).toBe(65535);
+    expect(resolveHealthPort()).toBe(65_535);
     vi.stubEnv("HEALTH_PORT", "8080");
     expect(resolveHealthPort()).toBe(8080);
   });
 
   it.each(["-1", "65536", "abc", "3001.5"])("throws on invalid HEALTH_PORT %s", (val) => {
     vi.stubEnv("HEALTH_PORT", val);
-    expect(() => resolveHealthPort()).toThrow(/Invalid HEALTH_PORT/);
+    expect(() => resolveHealthPort()).toThrow(/Invalid HEALTH_PORT/u);
   });
 });
 
@@ -71,10 +72,12 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
     await expect(checkRedis()).resolves.toBe("error");
   });
 
-  it("pingRedis validates URL protocol and speaks RESP over TCP", async () => {
+  it("pingRedis validates URL protocol", async () => {
     await expect(pingRedis("not-a-url")).rejects.toThrow("REDIS_URL is not a valid URL");
     await expect(pingRedis("http://localhost:6379")).rejects.toThrow('unsupported REDIS_URL protocol "http:"');
+  });
 
+  it("pingRedis speaks RESP over TCP for PING and AUTH", async () => {
     const received: string[] = [];
     let responder: (data: string, socket: net.Socket) => void = (_data, socket) => {
       socket.write("+PONG\r\n");
@@ -82,18 +85,15 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
 
     const tcpServer = net.createServer((socket) => {
       socket.on("data", (chunk) => {
-        const text = chunk.toString("utf8");
+        const text = chunk.toString("utf-8");
         received.push(text);
         responder(text, socket);
       });
     });
 
-    await new Promise<void>((resolve) => {
-      tcpServer.listen(0, "127.0.0.1", () => {
-        resolve();
-      });
-    });
-    const port = (tcpServer.address() as net.AddressInfo).port;
+    tcpServer.listen(0, "127.0.0.1");
+    await once(tcpServer, "listening");
+    const { port } = tcpServer.address() as net.AddressInfo;
 
     try {
       await expect(pingRedis(`redis://127.0.0.1:${port}`)).resolves.toBeUndefined();
@@ -104,10 +104,29 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
       };
       await expect(pingRedis(`redis://default:secret@127.0.0.1:${port}`)).resolves.toBeUndefined();
       expect(received.at(-1)).toContain("AUTH");
+    } finally {
+      const closed = once(tcpServer, "close");
+      tcpServer.close();
+      await closed;
+    }
+  });
 
-      responder = (_data, socket) => {
-        socket.write("-ERR invalid password\r\n+PONG\r\n");
-      };
+  it("pingRedis rejects on failed AUTH or unexpected PING reply", async () => {
+    let responder: (data: string, socket: net.Socket) => void = (_data, socket) => {
+      socket.write("-ERR invalid password\r\n+PONG\r\n");
+    };
+
+    const tcpServer = net.createServer((socket) => {
+      socket.on("data", (chunk) => {
+        responder(chunk.toString("utf-8"), socket);
+      });
+    });
+
+    tcpServer.listen(0, "127.0.0.1");
+    await once(tcpServer, "listening");
+    const { port } = tcpServer.address() as net.AddressInfo;
+
+    try {
       await expect(pingRedis(`redis://:bad@127.0.0.1:${port}`)).rejects.toThrow("redis AUTH failed");
 
       responder = (_data, socket) => {
@@ -115,11 +134,9 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
       };
       await expect(pingRedis(`redis://127.0.0.1:${port}`)).rejects.toThrow("unexpected redis PING reply");
     } finally {
-      await new Promise<void>((resolve) => {
-        tcpServer.close(() => {
-          resolve();
-        });
-      });
+      const closed = once(tcpServer, "close");
+      tcpServer.close();
+      await closed;
     }
   });
 
@@ -134,13 +151,13 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
   });
 });
 
-describe("startHealthServer", () => {
+describe(startHealthServer, () => {
   afterEach(() => {
     queryRaw.mockReset();
     queryRaw.mockResolvedValue([{ "?column?": 1 }]);
   });
 
-  it("serves 200 on healthy GET /health, 503 when unhealthy, and 404 on other routes or methods", async () => {
+  it("serves 200 on healthy GET /health and 503 when unhealthy", async () => {
     vi.stubEnv("REDIS_URL", undefined);
     const health = await startHealthServer(0);
     const baseUrl = `http://127.0.0.1:${health.port}`;
@@ -157,28 +174,40 @@ describe("startHealthServer", () => {
         status: "error",
         checks: { database: "error", redis: "skipped" },
       });
-
-      const notFoundRes = await fetch(`${baseUrl}/other`);
-      expect(notFoundRes.status).toBe(404);
-      await expect(notFoundRes.json()).resolves.toEqual({ status: "not_found" });
-
-      const postRes = await fetch(`${baseUrl}/health`, { method: "POST" });
-      expect(postRes.status).toBe(404);
     } finally {
       await health.close();
       // Calling close() a second time when already stopped resolves cleanly.
       await health.close();
     }
   });
+
+  it("returns 404 on other routes or methods", async () => {
+    vi.stubEnv("REDIS_URL", undefined);
+    const health = await startHealthServer(0);
+    const baseUrl = `http://127.0.0.1:${health.port}`;
+
+    try {
+      const notFoundRes = await fetch(`${baseUrl}/other`);
+      expect(notFoundRes.status).toBe(404);
+      await expect(notFoundRes.json()).resolves.toStrictEqual({ status: "not_found" });
+
+      const postRes = await fetch(`${baseUrl}/health`, { method: "POST" });
+      expect(postRes.status).toBe(404);
+    } finally {
+      await health.close();
+    }
+  });
 });
 
 describe("createLogger and errorMessage", () => {
-  it("emits structured JSON logs with service context and formats error stacks or values", () => {
+  it("emits structured JSON logs with service context", () => {
     const stream = new PassThrough();
     const lines: string[] = [];
     stream.on("data", (chunk: Buffer) => {
-      for (const line of chunk.toString("utf8").split("\n")) {
-        if (line.trim()) lines.push(line);
+      for (const line of chunk.toString("utf-8").split("\n")) {
+        if (line.trim()) {
+          lines.push(line);
+        }
       }
     });
 
@@ -192,25 +221,17 @@ describe("createLogger and errorMessage", () => {
 
     const parsed = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(parsed).toHaveLength(6);
-    expect(parsed[0]).toMatchObject({ service: "test-scope", msg: "started", level: 30 });
-    expect(typeof parsed[0]!.time).toBe("string");
-    expect(parsed[1]).toMatchObject({
-      service: "test-scope",
-      queue: "repo-poll",
-      jobId: "j1",
-      repositoryId: "r1",
-      msg: "polling",
-    });
-    expect(parsed[2]).toMatchObject({ service: "test-scope", msg: "careful", level: 40 });
-    expect(parsed[3]).toMatchObject({ service: "test-scope", msg: "failed without err", level: 50 });
-    expect(parsed[4]).toMatchObject({ service: "test-scope", msg: "failed with string", err: "boom", level: 50 });
-    expect(parsed[5]).toMatchObject({
-      service: "test-scope",
-      msg: "failed with error",
-      err: { message: "kaboom" },
-      level: 50,
-    });
+    expect(parsed).toMatchObject([
+      { service: "test-scope", msg: "started", level: 30, time: expect.any(String) },
+      { service: "test-scope", queue: "repo-poll", jobId: "j1", repositoryId: "r1", msg: "polling" },
+      { service: "test-scope", msg: "careful", level: 40 },
+      { service: "test-scope", msg: "failed without err", level: 50 },
+      { service: "test-scope", msg: "failed with string", err: "boom", level: 50 },
+      { service: "test-scope", msg: "failed with error", err: { message: "kaboom" }, level: 50 },
+    ]);
+  });
 
+  it("errorMessage formats error stacks or values", () => {
     const errNoStack = new Error("plain message");
     delete errNoStack.stack;
     expect(errorMessage(errNoStack)).toBe("plain message");
@@ -232,8 +253,8 @@ describe("queues helpers", () => {
 
   it("registerSchedule upserts the repeatable schedule and enqueues an immediate scan", async () => {
     const schedulerQueue = {
-      upsertJobScheduler: vi.fn(async () => undefined),
-      add: vi.fn(async () => undefined),
+      upsertJobScheduler: vi.fn(async () => {}),
+      add: vi.fn(async () => {}),
     };
     await registerSchedule(schedulerQueue as never, "*/10 * * * *");
     expect(schedulerQueue.upsertJobScheduler).toHaveBeenCalledWith(
@@ -250,8 +271,8 @@ describe("queues helpers", () => {
 
   it("registerSchedule and syncPollSchedule support PollSchedule every and cron variants", async () => {
     const schedulerQueue = {
-      upsertJobScheduler: vi.fn(async () => undefined),
-      add: vi.fn(async () => undefined),
+      upsertJobScheduler: vi.fn(async () => {}),
+      add: vi.fn(async () => {}),
     };
     const everySchedule = resolvePollSchedule({}, 15);
     await registerSchedule(schedulerQueue as never, everySchedule);
@@ -272,7 +293,7 @@ describe("queues helpers", () => {
 
   it("registerMaintenanceSchedule upserts the daily db-maintenance scheduler", async () => {
     const schedulerQueue = {
-      upsertJobScheduler: vi.fn(async () => undefined),
+      upsertJobScheduler: vi.fn(async () => {}),
     };
     await registerMaintenanceSchedule(schedulerQueue as never);
     expect(schedulerQueue.upsertJobScheduler).toHaveBeenCalledWith(
@@ -283,7 +304,7 @@ describe("queues helpers", () => {
   });
 
   it("closeQueues closes all four queues", async () => {
-    const q = () => ({ close: vi.fn(async () => undefined) });
+    const q = () => ({ close: vi.fn(async () => {}) });
     const queues = {
       schedulerQueue: q(),
       repoPollQueue: q(),
@@ -291,9 +312,9 @@ describe("queues helpers", () => {
       releaseBackfillQueue: q(),
     } as unknown as Queues;
     await closeQueues(queues);
-    expect(queues.schedulerQueue.close).toHaveBeenCalledTimes(1);
-    expect(queues.repoPollQueue.close).toHaveBeenCalledTimes(1);
-    expect(queues.notificationQueue.close).toHaveBeenCalledTimes(1);
-    expect(queues.releaseBackfillQueue.close).toHaveBeenCalledTimes(1);
+    expect(queues.schedulerQueue.close).toHaveBeenCalledOnce();
+    expect(queues.repoPollQueue.close).toHaveBeenCalledOnce();
+    expect(queues.notificationQueue.close).toHaveBeenCalledOnce();
+    expect(queues.releaseBackfillQueue.close).toHaveBeenCalledOnce();
   });
 });

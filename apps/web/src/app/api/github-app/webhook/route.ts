@@ -4,7 +4,8 @@ import { GitHubAppKeyUnreadableError, loadGitHubAppWebhookSettings, prisma } fro
 import { verifyWebhookSignature } from "@repopulse/github";
 
 import { enqueueWebhookScan } from "@/server/deps-webhook-queue";
-import { handleGitHubAppWebhook, type WebhookDeps } from "@/server/github-app-webhook";
+import { handleGitHubAppWebhook } from "@/server/github-app-webhook";
+import type { WebhookDeps } from "@/server/github-app-webhook";
 import { RealtimeUnavailableError } from "@/server/realtime";
 
 /**
@@ -15,9 +16,9 @@ import { RealtimeUnavailableError } from "@/server/realtime";
  * writes. Polling stays the fallback, so a failed delivery only delays a scan.
  */
 const deps: WebhookDeps = {
-  loadSettings: () => loadGitHubAppWebhookSettings(prisma),
-  findProjectsOnBranch: (githubRepoId, branch) =>
-    prisma.dependencyProject.findMany({
+  loadSettings: async () => await loadGitHubAppWebhookSettings(prisma),
+  findProjectsOnBranch: async (githubRepoId, branch) =>
+    await prisma.dependencyProject.findMany({
       where: { githubRepoId: BigInt(githubRepoId), defaultBranch: branch },
       select: { id: true, manifestPaths: true },
     }),
@@ -32,11 +33,10 @@ const deps: WebhookDeps = {
   verifySignature: verifyWebhookSignature,
 };
 
-function respond(status: number, body?: Record<string, unknown>): Response {
-  return body ? Response.json(body, { status }) : new Response(null, { status });
-}
+const respond = (status: number, body?: Record<string, unknown>): Response =>
+  body ? Response.json(body, { status }) : new Response(null, { status });
 
-export async function POST(request: NextRequest): Promise<Response> {
+export const POST = async (request: NextRequest): Promise<Response> => {
   try {
     const result = await handleGitHubAppWebhook({ headers: request.headers, body: request.body }, deps);
     return respond(result.status, result.body);
@@ -54,4 +54,4 @@ export async function POST(request: NextRequest): Promise<Response> {
     console.error("[github-app-webhook] delivery failed", error instanceof Error ? error.message : error);
     return respond(503, { error: "temporarily unavailable" });
   }
-}
+};

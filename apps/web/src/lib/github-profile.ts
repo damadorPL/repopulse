@@ -9,7 +9,7 @@ export interface GitHubProfileInput {
 const nonEmptyString = (value: string | null | undefined): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
 
-export function mapGitHubProfileToUser(profile: GitHubProfileInput) {
+export const mapGitHubProfileToUser = (profile: GitHubProfileInput) => {
   const githubId = String(profile.id);
   const githubLogin = nonEmptyString(profile.login) ?? null;
   return {
@@ -19,4 +19,4 @@ export function mapGitHubProfileToUser(profile: GitHubProfileInput) {
     email: profile.email ?? `${githubId}+${githubLogin ?? "user"}@users.noreply.github.com`,
     image: nonEmptyString(profile.avatar_url),
   };
-}
+};

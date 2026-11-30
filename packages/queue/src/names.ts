@@ -57,22 +57,16 @@ export type ReleaseBackfillQueue = Queue<ReleaseBackfillJobData, unknown, typeof
  * Deduplication id for `repo-poll` (`keepLastIfActive: true`), so the scheduler and "Sync now"
  * never stack concurrent polls for the same repo. BullMQ rejects custom ids containing `:`, hence `-`.
  */
-export function repoPollJobId(repositoryId: string): string {
-  return `poll-${repositoryId}`;
-}
+export const repoPollJobId = (repositoryId: string): string => `poll-${repositoryId}`;
 
 /**
  * Deduplication id for `release-backfill` (`keepLastIfActive: true`); re-adding while queued,
  * delayed (rate limit), or active never runs parallel backfills for the same repo.
  */
-export function releaseBackfillJobId(repositoryId: string): string {
-  return `backfill-${repositoryId}`;
-}
+export const releaseBackfillJobId = (repositoryId: string): string => `backfill-${repositoryId}`;
 
 /** One notification per (rule, release); a re-run of the same fan-out cannot double-send. */
-export function notificationJobId(ruleId: string, releaseId: string): string {
-  return `notify-${ruleId}-${releaseId}`;
-}
+export const notificationJobId = (ruleId: string, releaseId: string): string => `notify-${ruleId}-${releaseId}`;
 
 /**
  * Lower number = higher priority. BullMQ processes jobs *without* a priority before any
@@ -105,7 +99,7 @@ export const RELEASE_BACKFILL_JOB_OPTIONS = {
  */
 export const NOTIFICATION_JOB_OPTIONS = {
   attempts: 3,
-  backoff: { type: "exponential", delay: 5_000 },
+  backoff: { type: "exponential", delay: 5000 },
   // Retained for a week so the deterministic jobId deduplicates repeat fan-outs.
   removeOnComplete: { age: 7 * 24 * 3600, count: 5000 },
   removeOnFail: { age: 7 * 24 * 3600, count: 5000 },
@@ -116,43 +110,36 @@ const SCHEDULER_JOB_OPTIONS = {
   removeOnFail: { count: 50 },
 } satisfies JobsOptions;
 
-export function createSchedulerQueue(connection: ConnectionOptions, onError?: (err: Error) => void): SchedulerQueue {
-  return createQueue<SchedulerJobData, typeof JOB_NAMES.scan | typeof SCHEDULER_ID | "db-maintenance">(
-    QUEUE_NAMES.scheduler,
-    {
-      connection,
-      defaultJobOptions: SCHEDULER_JOB_OPTIONS,
-      ...(onError ? { onError } : {}),
-    },
-  );
-}
+export const createSchedulerQueue = (connection: ConnectionOptions, onError?: (err: Error) => void): SchedulerQueue =>
+  createQueue<SchedulerJobData, typeof JOB_NAMES.scan | typeof SCHEDULER_ID | "db-maintenance">(QUEUE_NAMES.scheduler, {
+    connection,
+    defaultJobOptions: SCHEDULER_JOB_OPTIONS,
+    ...(onError ? { onError } : {}),
+  });
 
-export function createRepoPollQueue(connection: ConnectionOptions, onError?: (err: Error) => void): RepoPollQueue {
-  return createQueue<RepoPollJobData, typeof JOB_NAMES.poll>(QUEUE_NAMES.repoPoll, {
+export const createRepoPollQueue = (connection: ConnectionOptions, onError?: (err: Error) => void): RepoPollQueue =>
+  createQueue<RepoPollJobData, typeof JOB_NAMES.poll>(QUEUE_NAMES.repoPoll, {
     connection,
     defaultJobOptions: REPO_POLL_JOB_OPTIONS,
     ...(onError ? { onError } : {}),
   });
-}
 
-export function createNotificationQueue(
+export const createNotificationQueue = (
   connection: ConnectionOptions,
   onError?: (err: Error) => void,
-): NotificationQueue {
-  return createQueue<NotificationJobData, typeof JOB_NAMES.notify>(QUEUE_NAMES.notification, {
+): NotificationQueue =>
+  createQueue<NotificationJobData, typeof JOB_NAMES.notify>(QUEUE_NAMES.notification, {
     connection,
     defaultJobOptions: NOTIFICATION_JOB_OPTIONS,
     ...(onError ? { onError } : {}),
   });
-}
 
-export function createReleaseBackfillQueue(
+export const createReleaseBackfillQueue = (
   connection: ConnectionOptions,
   onError?: (err: Error) => void,
-): ReleaseBackfillQueue {
-  return createQueue<ReleaseBackfillJobData, typeof JOB_NAMES.backfill>(QUEUE_NAMES.releaseBackfill, {
+): ReleaseBackfillQueue =>
+  createQueue<ReleaseBackfillJobData, typeof JOB_NAMES.backfill>(QUEUE_NAMES.releaseBackfill, {
     connection,
     defaultJobOptions: RELEASE_BACKFILL_JOB_OPTIONS,
     ...(onError ? { onError } : {}),
   });
-}

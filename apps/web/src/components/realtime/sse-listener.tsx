@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { toast } from "sonner";
 
-import { parseRealtimeEvent, type RealtimeEvent } from "@repopulse/queue/events";
+import { parseRealtimeEvent } from "@repopulse/queue/events";
+import type { RealtimeEvent } from "@repopulse/queue/events";
 
 import { dependencyProjectHref } from "@/lib/dependency-list-filters";
 import { feedHref } from "@/lib/feed-filters";
@@ -18,9 +19,7 @@ const BATCH_WINDOW_MS = 500;
 const REFRESH_COALESCE_MS = 400;
 
 /** Only GitHub links from the event are opened (the payload comes from our worker, but stay strict). */
-function isGitHubUrl(url: string | null): url is string {
-  return url?.startsWith("https://github.com/") ?? false;
-}
+const isGitHubUrl = (url: string | null): url is string => url?.startsWith("https://github.com/") ?? false;
 
 const PR_LABEL = {
   OPEN: "opened",
@@ -34,12 +33,14 @@ const PR_LABEL = {
  * counters update without a page reload. EventSource reconnects on its own; after a reconnect
  * the page refreshes once, since events sent while disconnected are lost.
  */
-export function SseListener() {
+export const SseListener = () => {
   // Stable across renders in the App Router, so the stream is opened once per mount.
   const router = useRouter();
 
   useEffect(() => {
-    if (typeof EventSource === "undefined") return;
+    if (typeof EventSource === "undefined") {
+      return;
+    }
 
     const source = new EventSource("/api/events/stream");
     let pending: NewReleaseEvent[] = [];
@@ -67,7 +68,9 @@ export function SseListener() {
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     const refresh = () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
+      if (refreshTimer) {
+        clearTimeout(refreshTimer);
+      }
       refreshTimer = setTimeout(() => {
         refreshTimer = undefined;
         triggerRefresh();
@@ -78,12 +81,19 @@ export function SseListener() {
       flushTimer = undefined;
       const releases = pending;
       pending = [];
-      if (releases.length === 0) return;
+      if (releases.length === 0) {
+        return;
+      }
 
       const [first] = releases;
       if (releases.length === 1 && first) {
         toast(`New release: ${first.repositoryName} ${first.tagName}`, {
-          action: { label: "Open", onClick: () => router.push(feedHref({}, first.releaseId)) },
+          action: {
+            label: "Open",
+            onClick: () => {
+              router.push(feedHref({}, first.releaseId));
+            },
+          },
         });
       } else {
         const repositories = [...new Set(releases.map((r) => r.repositoryName))];
@@ -99,14 +109,18 @@ export function SseListener() {
 
     const handle = (event: RealtimeEvent) => {
       switch (event.type) {
-        case "NEW_RELEASE":
+        case "NEW_RELEASE": {
           pending.push(event);
-          if (flushTimer) break;
+          if (flushTimer) {
+            break;
+          }
           flushTimer = setTimeout(flushReleases, BATCH_WINDOW_MS);
           break;
-        case "SYNC_STARTED":
+        }
+        case "SYNC_STARTED": {
           toast.loading(`Syncing ${event.repositoryName}…`, { id: syncToastId(event.repositoryId) });
           break;
+        }
         case "SYNC_COMPLETED": {
           const id = syncToastId(event.repositoryId);
           if (event.newReleases > 0) {
@@ -122,13 +136,21 @@ export function SseListener() {
         }
         case "SYNC_FAILED": {
           const id = syncToastId(event.repositoryId);
-          if (event.reason === "RATE_LIMITED") toast.warning(event.message, { id });
-          else toast.error(event.message, { id });
+          if (event.reason === "RATE_LIMITED") {
+            toast.warning(event.message, { id });
+          } else {
+            toast.error(event.message, { id });
+          }
           refresh();
           break;
         }
         case "DEPS_SCAN_COMPLETED": {
-          const open = { label: "Open", onClick: () => router.push(dependencyProjectHref(event.fullName)) };
+          const open = {
+            label: "Open",
+            onClick: () => {
+              router.push(dependencyProjectHref(event.fullName));
+            },
+          };
           const id = depsScanToastId(event.projectId);
           if (event.outdated === 0) {
             toast.success(`${event.fullName}: dependencies are up to date`, { id });
@@ -142,19 +164,25 @@ export function SseListener() {
           refresh();
           break;
         }
-        case "DEPS_SCAN_FAILED":
+        case "DEPS_SCAN_FAILED": {
           toast.warning(`Dependency check failed for ${event.fullName}`, {
             id: depsScanToastId(event.projectId),
             description: event.message,
           });
           refresh();
           break;
+        }
         case "DEPS_PULL_REQUEST_UPDATED": {
-          const pr = event.number !== null ? `#${event.number}` : "pull request";
+          const pr = event.number === null ? "pull request" : `#${event.number}`;
           const url = event.htmlUrl;
           const action = isGitHubUrl(url)
             ? { label: "View", onClick: () => window.open(url, "_blank", "noopener,noreferrer") }
-            : { label: "Open", onClick: () => router.push(dependencyProjectHref(event.fullName)) };
+            : {
+                label: "Open",
+                onClick: () => {
+                  router.push(dependencyProjectHref(event.fullName));
+                },
+              };
           if (event.state === "FAILED") {
             toast.warning(`Could not update the dependency pull request for ${event.fullName}`, {
               description: event.message,
@@ -171,29 +199,41 @@ export function SseListener() {
           refresh();
           break;
         }
-        case "HISTORY_BACKFILLED":
+        case "HISTORY_BACKFILLED": {
           // History is stored as read: update the page (status line, "Load more") without a toast.
           refresh();
           break;
+        }
+        default: {
+          event satisfies never;
+        }
       }
     };
 
     source.addEventListener("open", () => {
-      if (hasConnected) refresh();
+      if (hasConnected) {
+        refresh();
+      }
       hasConnected = true;
     });
     source.addEventListener("message", (message: MessageEvent<string>) => {
       const event = parseRealtimeEvent(message.data);
-      if (event) handle(event);
+      if (event) {
+        handle(event);
+      }
     });
 
     return () => {
       source.close();
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      if (flushTimer) clearTimeout(flushTimer);
-      if (refreshTimer) clearTimeout(refreshTimer);
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+      }
+      if (refreshTimer) {
+        clearTimeout(refreshTimer);
+      }
     };
   }, [router]);
 
   return null;
-}
+};

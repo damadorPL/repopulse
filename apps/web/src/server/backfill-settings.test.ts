@@ -50,7 +50,7 @@ describe("buildBackfillSettingsView", () => {
 
 describe("reapplyCandidatesWhere", () => {
   it("only matches tracked repositories with older releases left and an automatic target", () => {
-    expect(reapplyCandidatesWhere(300)).toEqual({
+    expect(reapplyCandidatesWhere(300)).toStrictEqual({
       subscriptions: { some: {} },
       backfillStatus: "DONE",
       backfillNextPage: { not: null },
@@ -85,7 +85,7 @@ describe("getReapplyCandidates", () => {
 
     const candidates = await getReapplyCandidates(100);
 
-    expect(candidates).toEqual([
+    expect(candidates).toStrictEqual([
       {
         id: "repo1",
         fullName: "facebook/react",
@@ -93,7 +93,8 @@ describe("getReapplyCandidates", () => {
         releaseCount: 30,
         backfillTarget: 50,
         backfillNextPage: 2,
-        missingReleases: 70, // 100 - 30
+        // 100 - 30
+        missingReleases: 70,
         oldestRelease: { tagName: "v17.0.0", publishedAt: oldestDate },
       },
       {
@@ -103,7 +104,8 @@ describe("getReapplyCandidates", () => {
         releaseCount: 100,
         backfillTarget: 100,
         backfillNextPage: 3,
-        missingReleases: 0, // 100 - 100
+        // 100 - 100
+        missingReleases: 0,
         oldestRelease: null,
       },
     ]);

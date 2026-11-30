@@ -68,7 +68,7 @@ const mockSettings: BackfillSettingView[] = [
     source: "default",
     envVar: "RELEASE_BACKFILL_HARD_CAP",
     min: 1,
-    max: 10000,
+    max: 10_000,
   },
   {
     key: "minQuota",
@@ -79,42 +79,47 @@ const mockSettings: BackfillSettingView[] = [
     source: "default",
     envVar: "RELEASE_BACKFILL_MIN_QUOTA",
     min: 0,
-    max: 15000,
+    max: 15_000,
   },
 ];
 
 describe("BackfillSettingsForm — Apply to existing repositories", () => {
-  it("renders candidate repositories with stored and missing release counts", () => {
-    const candidates: ReapplyCandidate[] = [
-      {
-        id: "r1",
-        fullName: "facebook/react",
-        avatarUrl: "https://avatar.test/react",
-        releaseCount: 35,
-        backfillTarget: 50,
-        backfillNextPage: 2,
-        missingReleases: 65,
-        oldestRelease: { tagName: "v18.0.0", publishedAt: new Date("2024-05-01T00:00:00Z") },
-      },
-      {
-        id: "r2",
-        fullName: "vercel/next.js",
-        avatarUrl: null,
-        releaseCount: 100,
-        backfillTarget: 100,
-        backfillNextPage: 3,
-        missingReleases: 0,
-        oldestRelease: null,
-      },
-    ];
+  const sampleCandidates: ReapplyCandidate[] = [
+    {
+      id: "r1",
+      fullName: "facebook/react",
+      avatarUrl: "https://avatar.test/react",
+      releaseCount: 35,
+      backfillTarget: 50,
+      backfillNextPage: 2,
+      missingReleases: 65,
+      oldestRelease: { tagName: "v18.0.0", publishedAt: new Date("2024-05-01T00:00:00Z") },
+    },
+    {
+      id: "r2",
+      fullName: "vercel/next.js",
+      avatarUrl: null,
+      releaseCount: 100,
+      backfillTarget: 100,
+      backfillNextPage: 3,
+      missingReleases: 0,
+      oldestRelease: null,
+    },
+  ];
 
-    const html = renderToStaticMarkup(<BackfillSettingsForm settings={mockSettings} candidates={candidates} />);
+  it("renders candidate repositories with stored and missing release counts", () => {
+    const html = renderToStaticMarkup(<BackfillSettingsForm settings={mockSettings} candidates={sampleCandidates} />);
 
     expect(html).toContain("Apply to existing repositories");
     expect(html).toContain("facebook/react");
     expect(html).toContain("35 stored");
     expect(html).toContain("+65 missing");
     expect(html).toContain("oldest:");
+  });
+
+  it("renders oldest release, at-target state, and candidate summary", () => {
+    const html = renderToStaticMarkup(<BackfillSettingsForm settings={mockSettings} candidates={sampleCandidates} />);
+
     expect(html).toContain("v18.0.0");
     expect(html).toContain("vercel/next.js");
     expect(html).toContain("At target (100)");

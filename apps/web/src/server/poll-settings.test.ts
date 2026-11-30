@@ -12,7 +12,7 @@ const { buildPollSettingsView } = await import("./poll-settings");
 
 describe("buildPollSettingsView", () => {
   it("reports built-in default when neither env nor admin override is set", () => {
-    expect(buildPollSettingsView({}, null)).toEqual({
+    expect(buildPollSettingsView({}, null)).toStrictEqual({
       intervalMinutes: 30,
       overrideMinutes: null,
       source: "default",
@@ -26,7 +26,7 @@ describe("buildPollSettingsView", () => {
   });
 
   it("reports env cron and inferred interval", () => {
-    expect(buildPollSettingsView({ POLL_INTERVAL_CRON: "*/15 * * * *" }, null)).toEqual({
+    expect(buildPollSettingsView({ POLL_INTERVAL_CRON: "*/15 * * * *" }, null)).toStrictEqual({
       intervalMinutes: 15,
       overrideMinutes: null,
       source: "env",
@@ -40,7 +40,7 @@ describe("buildPollSettingsView", () => {
   });
 
   it("handles complex env cron expressions gracefully", () => {
-    expect(buildPollSettingsView({ POLL_INTERVAL_CRON: "0 9 * * 1-5" }, null)).toEqual({
+    expect(buildPollSettingsView({ POLL_INTERVAL_CRON: "0 9 * * 1-5" }, null)).toStrictEqual({
       intervalMinutes: 30,
       overrideMinutes: null,
       source: "env",
@@ -54,7 +54,7 @@ describe("buildPollSettingsView", () => {
   });
 
   it("applies admin override while preserving env fallback details", () => {
-    expect(buildPollSettingsView({ POLL_INTERVAL_CRON: "*/15 * * * *" }, 60)).toEqual({
+    expect(buildPollSettingsView({ POLL_INTERVAL_CRON: "*/15 * * * *" }, 60)).toStrictEqual({
       intervalMinutes: 60,
       overrideMinutes: 60,
       source: "admin",

@@ -46,9 +46,8 @@ export class ManifestRewriteError extends Error {
   }
 }
 
-export function isManifestRewriteError(error: unknown): error is ManifestRewriteError {
-  return error instanceof ManifestRewriteError;
-}
+export const isManifestRewriteError = (error: unknown): error is ManifestRewriteError =>
+  error instanceof ManifestRewriteError;
 
 export interface SpanReplacement {
   span: TextSpan;
@@ -56,7 +55,7 @@ export interface SpanReplacement {
 }
 
 /** Applies non-overlapping replacements (any order). Throws on overlap. */
-export function applyReplacements(text: string, replacements: readonly SpanReplacement[], path: string): string {
+export const applyReplacements = (text: string, replacements: readonly SpanReplacement[], path: string): string => {
   const sorted = replacements.toSorted((a, b) => b.span.start - a.span.start);
   let out = text;
   let previousStart = Number.POSITIVE_INFINITY;
@@ -68,12 +67,12 @@ export function applyReplacements(text: string, replacements: readonly SpanRepla
     previousStart = replacement.span.start;
   }
   return out;
-}
+};
 
 /** Rejects specs that could break out of a string / line. */
-export function assertSafeSpec(value: string, path: string, forbidden: RegExp): void {
+export const assertSafeSpec = (value: string, path: string, forbidden: RegExp): void => {
   // oxlint-disable-next-line no-control-regex -- reject control characters in version specs.
-  if (value.trim() === "" || forbidden.test(value) || /[\u0000-\u001f\u007f]/.test(value)) {
+  if (value.trim() === "" || forbidden.test(value) || /[\u0000-\u001F\u007F]/u.test(value)) {
     throw new ManifestRewriteError("INVALID_VALUE", path, `unsafe version spec ${JSON.stringify(value)}`);
   }
-}
+};

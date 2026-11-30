@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { bootstrapAppRole, type BootstrapSqlRunner, type BootstrapSqlTx } from "./bootstrap-app-role.js";
+import { bootstrapAppRole } from "./bootstrap-app-role.js";
+import type { BootstrapSqlRunner, BootstrapSqlTx } from "./bootstrap-app-role.js";
 
-function createMockRunner(
+const createMockRunner = (
   options: {
     currentUser?: string;
     currentDb?: string;
     failPgStatStatements?: boolean;
   } = {},
-) {
-  const calls: Array<{ kind: "query" | "exec" | "txExec"; sql: string; values: unknown[] }> = [];
+) => {
+  const calls: { kind: "query" | "exec" | "txExec"; sql: string; values: unknown[] }[] = [];
   const tx: BootstrapSqlTx = {
     executeRawUnsafe: vi.fn(async (sql: string, ...values: unknown[]) => {
       calls.push({ kind: "txExec", sql, values });
@@ -27,21 +28,21 @@ function createMockRunner(
   });
   const executeRawUnsafe = vi.fn(async (sql: string, ...values: unknown[]) => {
     calls.push({ kind: "exec", sql, values });
-    if (options.failPgStatStatements && sql.includes("pg_stat_statements")) {
+    if (options.failPgStatStatements === true && sql.includes("pg_stat_statements")) {
       throw new Error("pg_stat_statements must be loaded via shared_preload_libraries");
     }
     return 0;
   });
-  const transaction = vi.fn(async <T>(fn: (innerTx: BootstrapSqlTx) => Promise<T>): Promise<T> => fn(tx));
+  const transaction = vi.fn(async <T>(fn: (innerTx: BootstrapSqlTx) => Promise<T>): Promise<T> => await fn(tx));
   const runner: BootstrapSqlRunner = {
     queryRawUnsafe: queryRawUnsafe as unknown as BootstrapSqlRunner["queryRawUnsafe"],
     executeRawUnsafe,
     transaction: transaction as unknown as BootstrapSqlRunner["transaction"],
   };
   return { runner, calls };
-}
+};
 
-describe("bootstrapAppRole", () => {
+describe(bootstrapAppRole, () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -52,7 +53,7 @@ describe("bootstrapAppRole", () => {
 
     const result = await bootstrapAppRole(runner, {});
 
-    expect(result).toEqual({ status: "skipped-no-password" });
+    expect(result).toStrictEqual({ status: "skipped-no-password" });
     expect(runner.queryRawUnsafe).not.toHaveBeenCalled();
     expect(runner.transaction).not.toHaveBeenCalled();
     expect(infoSpy).toHaveBeenCalledWith("[db-bootstrap] POSTGRES_APP_PASSWORD not set; skipping runtime role setup");
@@ -66,13 +67,13 @@ describe("bootstrapAppRole", () => {
         POSTGRES_APP_USER: "bad-user; DROP TABLE",
         POSTGRES_APP_PASSWORD: "secret",
       }),
-    ).rejects.toThrow(/Invalid POSTGRES_APP_USER/);
+    ).rejects.toThrow(/Invalid POSTGRES_APP_USER/u);
     await expect(
       bootstrapAppRole(runner, {
         POSTGRES_APP_USER: "UpperCase",
         POSTGRES_APP_PASSWORD: "secret",
       }),
-    ).rejects.toThrow(/Invalid POSTGRES_APP_USER/);
+    ).rejects.toThrow(/Invalid POSTGRES_APP_USER/u);
     expect(runner.queryRawUnsafe).not.toHaveBeenCalled();
   });
 
@@ -84,7 +85,7 @@ describe("bootstrapAppRole", () => {
       POSTGRES_APP_PASSWORD: "secret",
     });
 
-    expect(result).toEqual({ status: "skipped-same-user", appUser: "repopulse_app" });
+    expect(result).toStrictEqual({ status: "skipped-same-user", appUser: "repopulse_app" });
     expect(runner.transaction).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(
       "[db-bootstrap] current_user matches repopulse_app; skipping runtime role setup",
@@ -100,34 +101,49 @@ describe("bootstrapAppRole", () => {
       POSTGRES_APP_PASSWORD: "p'ass\"word$123",
     });
 
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       status: "configured",
       appUser: "rp_runtime",
       database: "prod_db",
       pgStatStatements: true,
     });
-    expect(calls[0]).toEqual({
+    expect(calls[0]).toStrictEqual({
       kind: "query",
       sql: "SELECT current_user AS current_user, current_database() AS current_db",
       values: [],
     });
-    expect(calls[1]).toEqual({
+    expect(calls[1]).toStrictEqual({
       kind: "txExec",
       sql: "SELECT set_config('repopulse.app_user', $1, true), set_config('repopulse.app_password', $2, true)",
       values: ["rp_runtime", "p'ass\"word$123"],
     });
-    expect(calls[2]?.kind).toBe("txExec");
-    expect(calls[2]?.sql).toContain("NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS");
-    expect(calls[2]?.sql).toContain("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public");
-    expect(calls[2]?.sql).toContain("statement_timeout");
-    expect(calls[2]?.sql).toContain("lock_timeout");
-    expect(calls[2]?.sql).toContain("idle_in_transaction_session_timeout");
-    expect(calls[2]?.values).toEqual([]);
-    expect(calls[3]).toEqual({
+    expect(calls[2]).toStrictEqual({
+      kind: "txExec",
+      sql: expect.any(String),
+      values: [],
+    });
+    expect(calls[3]).toStrictEqual({
       kind: "exec",
       sql: 'CREATE EXTENSION IF NOT EXISTS "pg_stat_statements";',
       values: [],
     });
+  });
+
+  it("enforces least-privilege role attributes, grants, and timeouts in the DO block", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const { runner, calls } = createMockRunner({ currentUser: "postgres", currentDb: "prod_db" });
+
+    await bootstrapAppRole(runner, {
+      POSTGRES_APP_USER: "rp_runtime",
+      POSTGRES_APP_PASSWORD: "p'ass\"word$123",
+    });
+
+    const doSql = calls[2]?.sql;
+    expect(doSql).toContain("NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS");
+    expect(doSql).toContain("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public");
+    expect(doSql).toContain("statement_timeout");
+    expect(doSql).toContain("lock_timeout");
+    expect(doSql).toContain("idle_in_transaction_session_timeout");
   });
 
   it("does not throw if pg_stat_statements installation fails", async () => {
@@ -139,7 +155,7 @@ describe("bootstrapAppRole", () => {
       POSTGRES_APP_PASSWORD: "secret",
     });
 
-    expect(result).toEqual({
+    expect(result).toStrictEqual({
       status: "configured",
       appUser: "repopulse_app",
       database: "repopulse",

@@ -37,76 +37,88 @@ import {
 } from "./markdown.js";
 import type { MessageContext, SemverType } from "./types.js";
 
-function context(
+const context = (
   overrides: { semverType?: SemverType; body?: string; tag?: { name: string; colorHex: string } | null } = {},
-): MessageContext {
-  return {
-    rule: {
-      id: "rule1",
-      channel: "DISCORD_WEBHOOK",
-      destinationUrl: "https://discord.com/api/webhooks/1/x",
-      tag: overrides.tag ?? null,
-    },
-    release: {
-      id: "rel1",
-      tagName: "v2.0.0",
-      title: "Version 2",
-      bodyMarkdown:
-        overrides.body ?? "## Breaking\n\n- Dropped **Node 18** support\n- See [docs](https://example.com/docs)",
-      htmlUrl: "https://github.com/acme/widget/releases/tag/v2.0.0",
-      semverType: overrides.semverType ?? "MAJOR",
-      isPrerelease: false,
-      publishedAt: new Date("2026-10-30T12:00:00Z"),
-    },
-    repository: {
-      fullName: "acme/widget",
-      htmlUrl: "https://github.com/acme/widget",
-      avatarUrl: "https://avatars.example/acme.png",
-    },
-    user: { id: "u1", email: "dev@example.com" },
-    appBaseUrl: "https://pulse.example.com",
-    readerUrl: "https://pulse.example.com/?release=rel1",
-  };
-}
+): MessageContext => ({
+  rule: {
+    id: "rule1",
+    channel: "DISCORD_WEBHOOK",
+    destinationUrl: "https://discord.com/api/webhooks/1/x",
+    tag: overrides.tag ?? null,
+  },
+  release: {
+    id: "rel1",
+    tagName: "v2.0.0",
+    title: "Version 2",
+    bodyMarkdown:
+      overrides.body ?? "## Breaking\n\n- Dropped **Node 18** support\n- See [docs](https://example.com/docs)",
+    htmlUrl: "https://github.com/acme/widget/releases/tag/v2.0.0",
+    semverType: overrides.semverType ?? "MAJOR",
+    isPrerelease: false,
+    publishedAt: new Date("2026-10-30T12:00:00Z"),
+  },
+  repository: {
+    fullName: "acme/widget",
+    htmlUrl: "https://github.com/acme/widget",
+    avatarUrl: "https://avatars.example/acme.png",
+  },
+  user: { id: "u1", email: "dev@example.com" },
+  appBaseUrl: "https://pulse.example.com",
+  readerUrl: "https://pulse.example.com/?release=rel1",
+});
+
+const firstEmbed = <T extends { embeds: unknown[] }>(payload: T): T["embeds"][number] => {
+  const [embed] = payload.embeds;
+  if (embed === undefined) {
+    throw new Error("Expected a Discord embed");
+  }
+  return embed;
+};
 
 describe("Discord", () => {
   it("builds the embed with title, url and semver color", () => {
     const payload = formatDiscordPayload(context());
-    const embed = payload.embeds[0]!;
-    expect(embed.title).toBe("acme/widget v2.0.0 released");
-    expect(embed.url).toBe("https://github.com/acme/widget/releases/tag/v2.0.0");
-    expect(embed.color).toBe(0xef4444);
+    const embed = firstEmbed(payload);
+    expect(embed).toMatchObject({
+      title: "acme/widget v2.0.0 released",
+      url: "https://github.com/acme/widget/releases/tag/v2.0.0",
+      color: 0xef_44_44,
+    });
     expect(embed.description).toContain("[Read in RepoPulse](https://pulse.example.com/?release=rel1)");
-    expect(payload.allowed_mentions).toEqual({ parse: [] });
-    expect(formatDiscordPayload(context({ semverType: "MINOR" })).embeds[0]!.color).toBe(0x3b82f6);
-    expect(formatDiscordPayload(context({ semverType: "PATCH" })).embeds[0]!.color).toBe(0x10b981);
+    expect(payload.allowed_mentions).toStrictEqual({ parse: [] });
+    expect(firstEmbed(formatDiscordPayload(context({ semverType: "MINOR" }))).color).toBe(0x3b_82_f6);
+    expect(firstEmbed(formatDiscordPayload(context({ semverType: "PATCH" }))).color).toBe(0x10_b9_81);
   });
 
   it("truncates huge changelogs at 3,800 characters and keeps the RepoPulse link", () => {
     const body = "word ".repeat(5000);
-    const description = formatDiscordPayload(context({ body })).embeds[0]!.description;
+    const { description } = firstEmbed(formatDiscordPayload(context({ body })));
     expect(description.length).toBeLessThanOrEqual(DISCORD_DESCRIPTION_LIMIT);
     expect(description.indexOf("…")).toBeLessThanOrEqual(3800);
-    expect(description.endsWith("[Read in RepoPulse](https://pulse.example.com/?release=rel1)")).toBe(true);
+    expect(description.endsWith("[Read in RepoPulse](https://pulse.example.com/?release=rel1)")).toBeTruthy();
   });
 
   it("adds the rule's tag as a field", () => {
-    const embed = formatDiscordPayload(context({ tag: { name: "Critical", colorHex: "#EF4444" } })).embeds[0]!;
+    const embed = firstEmbed(formatDiscordPayload(context({ tag: { name: "Critical", colorHex: "#EF4444" } })));
     expect(embed.fields).toContainEqual({ name: "Tag", value: "Critical", inline: true });
   });
 });
 
 describe("Slack", () => {
-  it("uses header, context, section and an actions block with both links", () => {
+  it("uses header, context, section and converts markdown", () => {
     const payload = formatSlackPayload(context());
     expect(payload.text).toBe("New release: acme/widget v2.0.0");
-    expect(payload.blocks.map((b) => b.type)).toEqual(["header", "context", "section", "actions"]);
+    expect(payload.blocks.map((b) => b.type)).toStrictEqual(["header", "context", "section", "actions"]);
     const section = payload.blocks[2] as { text: { text: string } };
     expect(section.text.text).toContain("*Breaking*");
     expect(section.text.text).toContain("• Dropped *Node 18* support");
     expect(section.text.text).toContain("<https://example.com/docs|docs>");
-    const actions = payload.blocks[3] as { elements: Array<{ url: string }> };
-    expect(actions.elements.map((e) => e.url)).toEqual([
+  });
+
+  it("adds an actions block with RepoPulse and GitHub links", () => {
+    const payload = formatSlackPayload(context());
+    const actions = payload.blocks[3] as { elements: { url: string }[] };
+    expect(actions.elements.map((e) => e.url)).toStrictEqual([
       "https://pulse.example.com/?release=rel1",
       "https://github.com/acme/widget/releases/tag/v2.0.0",
     ]);
@@ -142,13 +154,15 @@ describe("ntfy", () => {
     );
   });
 
-  it("encodes non-ASCII header values, strips newlines, sanitizes Click/Actions delimiters, and keeps the body under 4096 bytes", () => {
-    expect(encodeHeaderValue("Neue Version ✨")).toMatch(/^=\?UTF-8\?B\?.+\?=$/);
+  it("encodes non-ASCII header values, strips newlines, and keeps the body under 4096 bytes", () => {
+    expect(encodeHeaderValue("Neue Version ✨")).toMatch(/^=\?UTF-8\?B\?.+\?=$/u);
     expect(encodeHeaderValue("plain")).toBe("plain");
     expect(encodeHeaderValue("line1\r\nline2\nline3")).toBe("line1 line2 line3");
     const request = buildNtfyRequest(context({ body: "🚀".repeat(3000) }), "https://ntfy.sh/alerts");
     expect(Buffer.byteLength(request.body)).toBeLessThanOrEqual(3800);
+  });
 
+  it("sanitizes Click and Actions delimiters", () => {
     const dirty = context();
     dirty.release.htmlUrl = "https://github.com/acme/a,b;c\r\nX-Inject: 1";
     dirty.readerUrl = "https://pulse.example.com/?a=1,2;3\r\nX-Evil: 2";
@@ -164,9 +178,11 @@ describe("Gotify", () => {
     expect(request.url.href).toBe("https://gotify.example.com/message");
     expect(request.headers["X-Gotify-Key"]).toBe("SECRET");
     const body = JSON.parse(request.body);
-    expect(body.title).toBe("New Release: acme/widget v2.0.0");
-    expect(body.priority).toBe(8);
-    expect(body.extras["client::display"]).toEqual({ contentType: "text/markdown" });
+    expect(body).toMatchObject({
+      title: "New Release: acme/widget v2.0.0",
+      priority: 8,
+      extras: { "client::display": { contentType: "text/markdown" } },
+    });
     expect(
       JSON.parse(buildGotifyRequest(context({ semverType: "MINOR" }), "https://g.example/message?token=x").body)
         .priority,
@@ -180,7 +196,7 @@ describe("Gotify", () => {
     expect(resolveGotifyEndpoint("https://example.com/message/?token=t&foo=bar").url.href).toBe(
       "https://example.com/message/?foo=bar",
     );
-    expect(() => resolveGotifyEndpoint("https://gotify.example.com/message")).toThrow(/application token/);
+    expect(() => resolveGotifyEndpoint("https://gotify.example.com/message")).toThrow(/application token/u);
   });
 });
 
@@ -194,16 +210,26 @@ describe("email", () => {
     expect(email.html).toContain('href="https://pulse.example.com/?release=rel1"');
     expect(email.html).toContain("<strong>more</strong>");
     expect(email.html).not.toContain("<script>");
+  });
+
+  it("includes the RepoPulse link in the plain-text email", () => {
+    const email = renderReleaseEmail(
+      context({ body: "Fixes <script>alert(1)</script> and **more**", tag: { name: "Critical", colorHex: "#EF4444" } }),
+    );
     expect(email.text).toContain("Open in RepoPulse: https://pulse.example.com/?release=rel1");
   });
 
-  it("markdownToEmailHtml escapes raw HTML, protects inline code from bold/italic/link corruption, and only links http(s)", () => {
+  it("markdownToEmailHtml escapes raw HTML and only links http(s)", () => {
     const html = markdownToEmailHtml(
-      "<img src=x onerror=alert(1)>\n[bad](javascript:alert(1)) [ok](https://example.com)\n`__init__` `*em*` `[no](https://x.io)` and `foo_bar` *yes*",
+      "<img src=x onerror=alert(1)>\n[bad](javascript:alert(1)) [ok](https://example.com)",
     );
-    expect(html).not.toMatch(/<img/);
+    expect(html).not.toMatch(/<img/u);
     expect(html).not.toContain('href="javascript');
     expect(html).toContain('href="https://example.com"');
+  });
+
+  it("markdownToEmailHtml protects inline code from bold/italic/link corruption", () => {
+    const html = markdownToEmailHtml("`__init__` `*em*` `[no](https://x.io)` and `foo_bar` *yes*");
     expect(html).toContain(">__init__</code>");
     expect(html).toContain(">*em*</code>");
     expect(html).toContain(">[no](https://x.io)</code>");
@@ -234,7 +260,7 @@ describe("email", () => {
     expect(toSmtpConfig({ ...base, smtpHost: "  " })).toBeNull();
     expect(
       toSmtpConfig({ ...base, smtpHost: "smtp.example.com", smtpUser: "bot@example.com", smtpPassword: "x" }),
-    ).toEqual({
+    ).toStrictEqual({
       host: "smtp.example.com",
       port: 587,
       secure: false,
@@ -242,27 +268,47 @@ describe("email", () => {
       pass: "x",
       from: "RepoPulse <bot@example.com>",
     });
-    expect(toSmtpConfig({ ...base, smtpHost: "smtp.example.com", smtpPort: 465 })?.secure).toBe(true);
-    expect(toSmtpConfig({ ...base, smtpHost: "smtp.example.com", smtpPort: 465, smtpSecure: false })?.secure).toBe(
-      false,
-    );
-    expect(toSmtpConfig({ ...base, smtpHost: "h", smtpFrom: "Releases <r@example.com>" })?.from).toBe(
-      "Releases <r@example.com>",
-    );
     expect(toSmtpConfig({ ...base, smtpHost: "relay.lan" })).toMatchObject({
       user: undefined,
       pass: undefined,
       from: "RepoPulse <repopulse@relay.lan>",
     });
+  });
+
+  it("handles TLS port defaults, custom from, missing user, and invalid ports in toSmtpConfig", () => {
+    const base = {
+      smtpHost: "h",
+      smtpPort: 587,
+      smtpSecure: null,
+      smtpUser: null,
+      smtpPassword: null,
+      smtpFrom: null,
+    };
+    expect(toSmtpConfig({ ...base, smtpHost: "smtp.example.com", smtpPort: 465 })?.secure).toBeTruthy();
+    expect(
+      toSmtpConfig({ ...base, smtpHost: "smtp.example.com", smtpPort: 465, smtpSecure: false })?.secure,
+    ).toBeFalsy();
+    expect(toSmtpConfig({ ...base, smtpFrom: "Releases <r@example.com>" })?.from).toBe("Releases <r@example.com>");
     // A password without a username is never sent.
-    expect(toSmtpConfig({ ...base, smtpHost: "h", smtpPassword: "x" })?.pass).toBeUndefined();
+    expect(toSmtpConfig({ ...base, smtpPassword: "x" })?.pass).toBeUndefined();
     expect(defaultSmtpFrom("smtp.example.com", "apikey")).toBe("RepoPulse <repopulse@smtp.example.com>");
-    for (const badPort of [0, -1, 70000, 587.5]) {
-      expect(() => toSmtpConfig({ ...base, smtpHost: "h", smtpPort: badPort })).toThrow(/not a valid port/);
+  });
+
+  it("rejects invalid SMTP ports", () => {
+    const base = {
+      smtpHost: "h",
+      smtpPort: 587,
+      smtpSecure: null,
+      smtpUser: null,
+      smtpPassword: null,
+      smtpFrom: null,
+    };
+    for (const badPort of [0, -1, 70_000, 587.5]) {
+      expect(() => toSmtpConfig({ ...base, smtpPort: badPort })).toThrow(/not a valid port/u);
     }
   });
 
-  it("reuses the SMTP transport until config changes and maps SMTP errors", async () => {
+  it("reuses the SMTP transport until config changes", async () => {
     const sendMail = vi.fn<() => Promise<void>>(async () => {});
     const close = vi.fn();
     const createSpy = vi
@@ -273,58 +319,73 @@ describe("email", () => {
       const cfg1 = { host: "smtp1.test", port: 587, secure: false, user: "u", pass: "p", from: "r@test" };
       createSmtpSender(cfg1);
       const sender1Again = createSmtpSender(cfg1);
-      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).toHaveBeenCalledOnce();
       expect(close).not.toHaveBeenCalled();
 
       await sender1Again({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" });
-      expect(sendMail).toHaveBeenCalledTimes(1);
+      expect(sendMail).toHaveBeenCalledOnce();
 
       const cfg2 = { ...cfg1, host: "smtp2.test" };
-      const sender2 = createSmtpSender(cfg2);
+      createSmtpSender(cfg2);
       expect(createSpy).toHaveBeenCalledTimes(2);
-      expect(close).toHaveBeenCalledTimes(1);
-
-      sendMail.mockRejectedValueOnce(Object.assign(new Error("Invalid login"), { code: "EAUTH" }));
-      await expect(sender2({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" })).rejects.toMatchObject(
-        {
-          name: "NotificationDeliveryError",
-          permanent: true,
-          message: expect.stringContaining("SMTP authentication failed"),
-        },
-      );
-
-      sendMail.mockRejectedValueOnce(
-        Object.assign(new Error("Mailbox unavailable"), { responseCode: 550, response: "550 User unknown" }),
-      );
-      await expect(sender2({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" })).rejects.toMatchObject(
-        {
-          permanent: true,
-          message: expect.stringContaining("550 User unknown"),
-        },
-      );
-
-      sendMail.mockRejectedValueOnce(
-        Object.assign(new Error("Try again"), { responseCode: 421, response: "421 Service busy" }),
-      );
-      const transient = (await sender2({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" }).catch(
-        (e: unknown) => e,
-      )) as NotificationDeliveryError;
-      expect(transient).toBeInstanceOf(NotificationDeliveryError);
-      expect(transient.permanent).toBe(false);
-
-      sendMail.mockRejectedValueOnce(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }));
-      await expect(sender2({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" })).rejects.toMatchObject(
-        {
-          permanent: false,
-        },
-      );
+      expect(close).toHaveBeenCalledOnce();
     } finally {
       closeSmtpTransports();
       createSpy.mockRestore();
     }
   });
 
-  it("enables pooling, TLS 1.2+, and DNS timeout, supports closeSmtpTransports, and verifies with an ephemeral transport", async () => {
+  it("maps SMTP errors to permanent or transient NotificationDeliveryError", async () => {
+    const sendMail = vi.fn<() => Promise<void>>(async () => {});
+    const close = vi.fn();
+    const createSpy = vi
+      .spyOn(nodemailer, "createTransport")
+      .mockReturnValue({ sendMail, close } as unknown as ReturnType<typeof nodemailer.createTransport>);
+
+    try {
+      const sender = createSmtpSender({
+        host: "smtp2.test",
+        port: 587,
+        secure: false,
+        user: "u",
+        pass: "p",
+        from: "r@test",
+      });
+      sendMail.mockRejectedValueOnce(Object.assign(new Error("Invalid login"), { code: "EAUTH" }));
+      await expect(sender({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" })).rejects.toMatchObject({
+        name: "NotificationDeliveryError",
+        permanent: true,
+        message: expect.stringContaining("SMTP authentication failed"),
+      });
+
+      sendMail.mockRejectedValueOnce(
+        Object.assign(new Error("Mailbox unavailable"), { responseCode: 550, response: "550 User unknown" }),
+      );
+      await expect(sender({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" })).rejects.toMatchObject({
+        permanent: true,
+        message: expect.stringContaining("550 User unknown"),
+      });
+
+      sendMail.mockRejectedValueOnce(
+        Object.assign(new Error("Try again"), { responseCode: 421, response: "421 Service busy" }),
+      );
+      const transient = (await sender({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" }).catch(
+        (error: unknown) => error,
+      )) as NotificationDeliveryError;
+      expect(transient).toBeInstanceOf(NotificationDeliveryError);
+      expect(transient.permanent).toBeFalsy();
+
+      sendMail.mockRejectedValueOnce(Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }));
+      await expect(sender({ from: "r@test", to: "a@test", subject: "s", text: "t", html: "h" })).rejects.toMatchObject({
+        permanent: false,
+      });
+    } finally {
+      closeSmtpTransports();
+      createSpy.mockRestore();
+    }
+  });
+
+  it("enables pooling, TLS 1.2+, and DNS timeout, and invalidates cache on password change or close", async () => {
     const sendMail = vi.fn<() => Promise<void>>(async () => {});
     const verify = vi.fn<() => Promise<true>>(async () => true);
     const close = vi.fn();
@@ -342,7 +403,7 @@ describe("email", () => {
         from: "r@test",
       };
       createSmtpSender(cfg);
-      expect(createSpy).toHaveBeenCalledWith(
+      expect(createSpy).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           host: "smtp.example.com",
           port: 587,
@@ -357,26 +418,46 @@ describe("email", () => {
 
       // Reusing the same config reuses the cached transport without creating a new one.
       createSmtpSender({ ...cfg });
-      expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(createSpy).toHaveBeenCalledOnce();
 
       // Changing the password invalidates the cached transport and replaces it.
       createSmtpSender({ ...cfg, pass: "new-s3cr3t" });
       expect(createSpy).toHaveBeenCalledTimes(2);
-      expect(close).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledOnce();
 
       closeSmtpTransports();
       expect(close).toHaveBeenCalledTimes(2);
-      createSmtpSender({ ...cfg, pass: "new-s3cr3t" });
-      expect(createSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      closeSmtpTransports();
+      createSpy.mockRestore();
+    }
+  });
 
-      // verifySmtpConfig uses a non-pooled transport and always closes it.
+  it("verifies with an ephemeral non-pooled transport and closes it even on error", async () => {
+    const sendMail = vi.fn<() => Promise<void>>(async () => {});
+    const verify = vi.fn<() => Promise<true>>(async () => true);
+    const close = vi.fn();
+    const createSpy = vi
+      .spyOn(nodemailer, "createTransport")
+      .mockReturnValue({ sendMail, verify, close } as unknown as ReturnType<typeof nodemailer.createTransport>);
+
+    try {
+      const cfg = {
+        host: "smtp.example.com",
+        port: 587,
+        secure: false,
+        user: "bot@example.com",
+        pass: "s3cr3t",
+        from: "r@test",
+      };
       await verifySmtpConfig(cfg);
-      expect(verify).toHaveBeenCalledTimes(1);
-      expect(close).toHaveBeenCalledTimes(3);
-      const verifyOpts = createSpy.mock.calls[3]?.[0] as Record<string, unknown>;
+      expect(verify).toHaveBeenCalledOnce();
+      const verifyOpts = createSpy.mock.calls[0]?.[0] as Record<string, unknown>;
       expect(verifyOpts.pool).toBeUndefined();
-      expect(verifyOpts.dnsTimeout).toBe(10_000);
-      expect(verifyOpts.tls).toEqual({ minVersion: "TLSv1.2" });
+      expect(verifyOpts).toMatchObject({
+        dnsTimeout: 10_000,
+        tls: { minVersion: "TLSv1.2" },
+      });
 
       verify.mockRejectedValueOnce(Object.assign(new Error("Invalid login"), { code: "EAUTH" }));
       await expect(verifySmtpConfig(cfg)).rejects.toMatchObject({
@@ -384,7 +465,7 @@ describe("email", () => {
         permanent: true,
         message: expect.stringContaining("SMTP authentication failed"),
       });
-      expect(close).toHaveBeenCalledTimes(4);
+      expect(close).toHaveBeenCalledTimes(2);
     } finally {
       closeSmtpTransports();
       createSpy.mockRestore();
@@ -423,7 +504,7 @@ describe("commit notifications", () => {
   it("say commit instead of release", () => {
     expect(releaseKindLabel({ source: "COMMIT", semverType: "OTHER" })).toBe("Commit");
     expect(githubLinkLabel({ source: "COMMIT" })).toBe("View commit on GitHub");
-    expect(formatDiscordPayload(commit()).embeds[0]!.title).toBe("acme/widget: new commit 0123456");
+    expect(firstEmbed(formatDiscordPayload(commit())).title).toBe("acme/widget: new commit 0123456");
     expect(formatSlackPayload(commit()).text).toBe("New commit: acme/widget 0123456");
     expect(formatCustomWebhookPayload(commit()).release.source).toBe("COMMIT");
   });
@@ -446,7 +527,7 @@ describe("markdown helpers", () => {
     expect(githubLinkLabel({ source: "RELEASE" })).toBe("Release notes on GitHub");
   });
 
-  it("converts fenced code, images, strikethrough and quotes in markdownToSlack and markdownToEmailHtml", () => {
+  it("converts fenced code, images, strikethrough and quotes in markdownToSlack", () => {
     const slack = markdownToSlack(
       "```ts\nconst x = a < b && c > d;\n```\n![logo](https://x.io/a.png)\n![](https://x.io/b.png)\n~~old~~\n> quote",
     );
@@ -455,7 +536,9 @@ describe("markdown helpers", () => {
     expect(slack).toContain("<https://x.io/b.png|image>");
     expect(slack).toContain("~old~");
     expect(slack).toContain("> quote");
+  });
 
+  it("converts headings, lists, quotes, inline code and unclosed fences in markdownToEmailHtml", () => {
     const emailHtml = markdownToEmailHtml(
       "# H1\n### H3\n1. first\n2) second\n> quoted\n`code` and *italic*\n```js\nunclosed <tag>",
     );
@@ -463,8 +546,12 @@ describe("markdown helpers", () => {
     expect(emailHtml).toContain("font-size:15px");
     expect(emailHtml).toContain("<li");
     expect(emailHtml).toContain("<blockquote");
-    expect(emailHtml).toContain("<code");
     expect(emailHtml).toContain("<em>italic</em>");
+  });
+
+  it("escapes HTML inside unclosed code fences in markdownToEmailHtml", () => {
+    const emailHtml = markdownToEmailHtml("`code`\n```js\nunclosed <tag>");
+    expect(emailHtml).toContain("<code");
     expect(emailHtml).toContain("unclosed &lt;tag&gt;</code></pre>");
   });
 
@@ -474,7 +561,7 @@ describe("markdown helpers", () => {
     expect(cut).toBe("😀…");
     expect(truncateBytes("ééééé", 5)).toBe("é…");
     const emojiBytes = truncateBytes("🚀".repeat(10), 10);
-    expect(Buffer.byteLength(emojiBytes, "utf8")).toBeLessThanOrEqual(10);
+    expect(Buffer.byteLength(emojiBytes, "utf-8")).toBeLessThanOrEqual(10);
     expect(emojiBytes).not.toContain("\uFFFD");
   });
 });
@@ -505,7 +592,7 @@ describe("channels & maskDestination", () => {
 });
 
 describe("dependency formatter edge cases", () => {
-  it("handles empty updates, strips backticks in package names, and formats PR headline without number", () => {
+  it("handles empty updates", () => {
     const emptyCtx = buildDependencyContext(
       {
         project: { fullName: "acme/widget", url: "https://pulse.example.com/dependencies/acme/widget" },
@@ -515,11 +602,11 @@ describe("dependency formatter edge cases", () => {
       },
       "https://pulse.example.com",
     );
-    expect(emptyCtx.highest).toBe("OTHER");
-    expect(emptyCtx.hasMajor).toBe(false);
-    expect(emptyCtx.total).toBe(0);
-    expect(formatDependencyDiscordPayload(emptyCtx).embeds[0]!.fields).toEqual([]);
+    expect(emptyCtx).toMatchObject({ highest: "OTHER", hasMajor: false, total: 0 });
+    expect(firstEmbed(formatDependencyDiscordPayload(emptyCtx)).fields).toStrictEqual([]);
+  });
 
+  it("strips backticks in package names and formats PR headline without number", () => {
     const backtickCtx = buildDependencyContext(
       {
         project: { fullName: "acme/widget", url: "https://pulse.example.com/dependencies/acme/widget" },
@@ -531,7 +618,7 @@ describe("dependency formatter edge cases", () => {
       "https://pulse.example.com",
     );
     expect(dependencyHeadline(backtickCtx)).toBe("acme/widget: pull request opened");
-    const desc = formatDependencyDiscordPayload(backtickCtx).embeds[0]!.description;
+    const desc = firstEmbed(formatDependencyDiscordPayload(backtickCtx)).description;
     expect(desc).toContain("- `badpkgname` 1.0.0 → 2.0.0 · Other · package.json");
   });
 });

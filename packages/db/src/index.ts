@@ -25,20 +25,26 @@ const MAX_POOL_MAX = 100;
  * Parses `DATABASE_POOL_MAX` as an integer in `[1, 100]`, falling back to `10`
  * when unset or out of range.
  */
-export function parsePoolMax(raw = process.env.DATABASE_POOL_MAX): number {
+export const parsePoolMax = (raw = process.env.DATABASE_POOL_MAX): number => {
   const trimmed = raw?.trim();
-  if (!trimmed || !/^\d+$/.test(trimmed)) return DEFAULT_POOL_MAX;
-  const parsed = Number.parseInt(trimmed, 10);
+  if (trimmed === undefined || trimmed === "" || !/^\d+$/u.test(trimmed)) {
+    return DEFAULT_POOL_MAX;
+  }
+  const parsed = Math.trunc(Number(trimmed));
   return parsed >= MIN_POOL_MAX && parsed <= MAX_POOL_MAX ? parsed : DEFAULT_POOL_MAX;
-}
+};
 
-function resolveApplicationName(): string {
+const resolveApplicationName = (): string => {
   const configured = process.env.DATABASE_APP_NAME?.trim();
-  if (configured !== undefined && configured.length > 0) return configured;
+  if (configured !== undefined && configured.length > 0) {
+    return configured;
+  }
   const pgAppName = process.env.PGAPPNAME?.trim();
-  if (pgAppName !== undefined && pgAppName.length > 0) return pgAppName;
+  if (pgAppName !== undefined && pgAppName.length > 0) {
+    return pgAppName;
+  }
   return "repopulse";
-}
+};
 
 /**
  * Prisma 7 uses the Rust-free query compiler and connects through a driver
@@ -50,7 +56,7 @@ function resolveApplicationName(): string {
  * 2. Unnamed statements allow PostgreSQL to generate custom plans per bind value so queries
  *    match parameterized partial indexes (e.g. `WHERE "isDraft" = false`, `WHERE "isRead" = false`).
  */
-function createPrismaClient(): PrismaClient {
+const createPrismaClient = (): PrismaClient => {
   const adapter = new PrismaPg(
     {
       connectionString: process.env.DATABASE_URL,
@@ -78,7 +84,7 @@ function createPrismaClient(): PrismaClient {
     omit: GLOBAL_OMIT,
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
   }) as unknown as PrismaClient;
-}
+};
 
 declare global {
   var prisma: PrismaClient | undefined;

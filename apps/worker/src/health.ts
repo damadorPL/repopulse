@@ -4,33 +4,32 @@ import {
   getHealthReport as getHealthReportWithPing,
   resolveHealthPort as resolvePort,
   startHealthServer as startSharedHealthServer,
-  type CheckResult,
-  type HealthReport,
-  type HealthServer,
 } from "@repopulse/queue";
+import type { CheckResult, HealthReport, HealthServer } from "@repopulse/queue";
 
-/** @internal Exported for health unit tests. */
-export type { CheckResult, HealthReport };
-export type { HealthServer };
+/**
+ * Exported for health unit tests.
+ * @internal
+ */
+export type { CheckResult, HealthReport, HealthServer } from "@repopulse/queue";
 
 const DEFAULT_HEALTH_PORT = 3001;
 
-const pingDb = () => prisma.$queryRaw`SELECT 1`;
+const pingDb = async () => await prisma.$queryRaw`SELECT 1`;
 
-/** @internal Exported for health unit tests. */
-export function checkDatabase(): Promise<CheckResult> {
-  return checkDatabaseWithPing(pingDb);
-}
+/**
+ * Exported for health unit tests.
+ * @internal
+ */
+export const checkDatabase = async (): Promise<CheckResult> => await checkDatabaseWithPing(pingDb);
 
-/** @internal Exported for health unit tests. */
-export function getHealthReport(): Promise<HealthReport> {
-  return getHealthReportWithPing(pingDb);
-}
+/**
+ * Exported for health unit tests.
+ * @internal
+ */
+export const getHealthReport = async (): Promise<HealthReport> => await getHealthReportWithPing(pingDb);
 
-export function resolveHealthPort(): number {
-  return resolvePort("HEALTH_PORT", DEFAULT_HEALTH_PORT);
-}
+export const resolveHealthPort = (): number => resolvePort("HEALTH_PORT", DEFAULT_HEALTH_PORT);
 
-export function startHealthServer(port = resolveHealthPort()): Promise<HealthServer> {
-  return startSharedHealthServer({ pingDb, port });
-}
+export const startHealthServer = async (port = resolveHealthPort()): Promise<HealthServer> =>
+  await startSharedHealthServer({ pingDb, port });

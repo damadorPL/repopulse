@@ -13,9 +13,9 @@ import {
   pep440Satisfies,
 } from "./pep440.js";
 
-describe("parsePep440", () => {
+describe(parsePep440, () => {
   it("parses every part", () => {
-    expect(parsePep440("1!2.3.4rc5.post6.dev7+ubuntu.1")).toEqual({
+    expect(parsePep440("1!2.3.4rc5.post6.dev7+ubuntu.1")).toStrictEqual({
       epoch: 1,
       release: [2, 3, 4],
       pre: { label: "rc", number: 5 },
@@ -26,15 +26,27 @@ describe("parsePep440", () => {
   });
 
   it("normalizes alternative spellings", () => {
-    expect(normalizePep440("1.0-alpha1")).toBe("1.0a1");
-    expect(normalizePep440("1.0.BETA.2")).toBe("1.0b2");
-    expect(normalizePep440("1.0c1")).toBe("1.0rc1");
-    expect(normalizePep440("1.0preview3")).toBe("1.0rc3");
-    expect(normalizePep440("1.0-1")).toBe("1.0.post1");
-    expect(normalizePep440("1.0.rev")).toBe("1.0.post0");
-    expect(normalizePep440("v2.1")).toBe("2.1");
-    expect(normalizePep440("1.0.dev")).toBe("1.0.dev0");
-    expect(normalizePep440("1.0+Local_A-1")).toBe("1.0+local.a.1");
+    expect([
+      normalizePep440("1.0-alpha1"),
+      normalizePep440("1.0.BETA.2"),
+      normalizePep440("1.0c1"),
+      normalizePep440("1.0preview3"),
+      normalizePep440("1.0-1"),
+      normalizePep440("1.0.rev"),
+      normalizePep440("v2.1"),
+      normalizePep440("1.0.dev"),
+      normalizePep440("1.0+Local_A-1"),
+    ]).toStrictEqual([
+      "1.0a1",
+      "1.0b2",
+      "1.0rc1",
+      "1.0rc3",
+      "1.0.post1",
+      "1.0.post0",
+      "2.1",
+      "1.0.dev0",
+      "1.0+local.a.1",
+    ]);
   });
 
   it("rejects invalid versions", () => {
@@ -45,18 +57,22 @@ describe("parsePep440", () => {
   });
 
   it("formats round trip", () => {
-    expect(formatPep440(parsePep440("2!1.0a1.post2.dev3+abc.5")!)).toBe("2!1.0a1.post2.dev3+abc.5");
+    const parsed = parsePep440("2!1.0a1.post2.dev3+abc.5");
+    expect(parsed).not.toBeNull();
+    if (parsed) {
+      expect(formatPep440(parsed)).toBe("2!1.0a1.post2.dev3+abc.5");
+    }
   });
 
   it("detects pre-releases (pre and dev)", () => {
-    expect(isPep440Prerelease("1.0a1")).toBe(true);
-    expect(isPep440Prerelease("1.0.dev1")).toBe(true);
-    expect(isPep440Prerelease("1.0.post1")).toBe(false);
-    expect(isPep440Prerelease("1.0")).toBe(false);
+    expect(isPep440Prerelease("1.0a1")).toBeTruthy();
+    expect(isPep440Prerelease("1.0.dev1")).toBeTruthy();
+    expect(isPep440Prerelease("1.0.post1")).toBeFalsy();
+    expect(isPep440Prerelease("1.0")).toBeFalsy();
   });
 });
 
-describe("comparePep440", () => {
+describe(comparePep440, () => {
   it("orders per PEP 440", () => {
     const ordered = [
       "1.0.dev456",
@@ -81,22 +97,24 @@ describe("comparePep440", () => {
       "1!0.1",
     ];
     const shuffled = ordered.toReversed();
-    expect(shuffled.toSorted(comparePep440)).toEqual(ordered);
+    expect(shuffled.toSorted(comparePep440)).toStrictEqual(ordered);
   });
 
   it("ignores trailing zeros and compares local version segments per PEP 440", () => {
-    expect(comparePep440("1.0", "1.0.0")).toBe(0);
-    expect(comparePep440("1.2", "1.10")).toBe(-1);
-    expect(comparePep440("1.0+1", "1.0+a")).toBe(1);
-    expect(comparePep440("1.0+a", "1.0+1")).toBe(-1);
-    expect(comparePep440("1.0+abc", "1.0+abc.0")).toBe(-1);
-    expect(comparePep440("1.0+abc.1", "1.0+abc")).toBe(1);
-    expect(comparePep440("1.0+abc", "1.0+abd")).toBe(-1);
+    expect([
+      comparePep440("1.0", "1.0.0"),
+      comparePep440("1.2", "1.10"),
+      comparePep440("1.0+1", "1.0+a"),
+      comparePep440("1.0+a", "1.0+1"),
+      comparePep440("1.0+abc", "1.0+abc.0"),
+      comparePep440("1.0+abc.1", "1.0+abc"),
+      comparePep440("1.0+abc", "1.0+abd"),
+    ]).toStrictEqual([0, -1, 1, -1, -1, 1, -1]);
   });
 });
 
-describe("pep440Satisfies", () => {
-  const cases: Array<[string, string, boolean]> = [
+describe(pep440Satisfies, () => {
+  const cases: [string, string, boolean][] = [
     ["1.4.5", "~=1.4.2", true],
     ["1.5.0", "~=1.4.2", false],
     ["1.9", "~=1.4", true],
@@ -122,38 +140,58 @@ describe("pep440Satisfies", () => {
     ["1!1.0", ">=2.0", true],
     ["3.0", "", true],
   ];
-  for (const [version, spec, expected] of cases) {
-    it(`${version} ${expected ? "satisfies" : "does not satisfy"} "${spec}"`, () => {
-      expect(pep440Satisfies(version, spec)).toBe(expected);
-    });
-  }
+
+  it.each(cases)('%s satisfies "%s" → %s', (version, spec, expected) => {
+    expect(pep440Satisfies(version, spec)).toBe(expected);
+  });
 
   it("handles Poetry carets and tildes", () => {
-    expect(pep440Satisfies("1.9.0", "^1.2.3", "poetry")).toBe(true);
-    expect(pep440Satisfies("2.0.0", "^1.2.3", "poetry")).toBe(false);
-    expect(pep440Satisfies("0.2.9", "^0.2.3", "poetry")).toBe(true);
-    expect(pep440Satisfies("0.3.0", "^0.2.3", "poetry")).toBe(false);
-    expect(pep440Satisfies("0.0.4", "^0.0.3", "poetry")).toBe(false);
-    expect(pep440Satisfies("0.9", "^0", "poetry")).toBe(true);
-    expect(pep440Satisfies("1.0", "^0", "poetry")).toBe(false);
-    expect(pep440Satisfies("1.2.9", "~1.2.3", "poetry")).toBe(true);
-    expect(pep440Satisfies("1.3.0", "~1.2.3", "poetry")).toBe(false);
-    expect(pep440Satisfies("1.9", "~1", "poetry")).toBe(true);
-    expect(pep440Satisfies("1.2.3", "1.2.3", "poetry")).toBe(true);
-    expect(pep440Satisfies("1.2.4", "1.2.*", "poetry")).toBe(true);
-    expect(pep440Satisfies("9.0", "*", "poetry")).toBe(true);
-    expect(pep440Satisfies("3.1", ">=1,<2 || ^3", "poetry")).toBe(true);
-    expect(pep440Satisfies("2.5", ">=1,<2 || ^3", "poetry")).toBe(false);
-    expect(pep440Satisfies("1.4", ">=1.2 <1.5", "poetry")).toBe(true);
+    expect([
+      pep440Satisfies("1.9.0", "^1.2.3", "poetry"),
+      pep440Satisfies("2.0.0", "^1.2.3", "poetry"),
+      pep440Satisfies("0.2.9", "^0.2.3", "poetry"),
+      pep440Satisfies("0.3.0", "^0.2.3", "poetry"),
+      pep440Satisfies("0.0.4", "^0.0.3", "poetry"),
+      pep440Satisfies("0.9", "^0", "poetry"),
+      pep440Satisfies("1.0", "^0", "poetry"),
+      pep440Satisfies("1.2.9", "~1.2.3", "poetry"),
+      pep440Satisfies("1.3.0", "~1.2.3", "poetry"),
+      pep440Satisfies("1.9", "~1", "poetry"),
+      pep440Satisfies("1.2.3", "1.2.3", "poetry"),
+      pep440Satisfies("1.2.4", "1.2.*", "poetry"),
+      pep440Satisfies("9.0", "*", "poetry"),
+      pep440Satisfies("3.1", ">=1,<2 || ^3", "poetry"),
+      pep440Satisfies("2.5", ">=1,<2 || ^3", "poetry"),
+      pep440Satisfies("1.4", ">=1.2 <1.5", "poetry"),
+    ]).toStrictEqual([
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
   });
 
   it("rejects Poetry syntax in PEP 440 mode", () => {
-    expect(parsePep440Constraint("^1.2")).toBeNull();
-    expect(parsePep440Constraint("1.2")).toBeNull();
-    expect(parsePep440Constraint(">=1 || <3")).toBeNull();
-    expect(parsePep440Constraint("~=1")).toBeNull();
-    expect(parsePep440Constraint(">=1.0,")).toBeNull();
-    expect(parsePep440Constraint(">=1.*")).toBeNull();
+    expect([
+      parsePep440Constraint("^1.2"),
+      parsePep440Constraint("1.2"),
+      parsePep440Constraint(">=1 || <3"),
+      parsePep440Constraint("~=1"),
+      parsePep440Constraint(">=1.0,"),
+      parsePep440Constraint(">=1.*"),
+    ]).toStrictEqual([null, null, null, null, null, null]);
   });
 });
 
@@ -164,18 +202,20 @@ describe("pep440MaxSatisfying / pep440LowerBound", () => {
   });
 
   it("finds the lower bound", () => {
-    expect(pep440LowerBound(">=1.2,<2")).toBe("1.2");
-    expect(pep440LowerBound("==4.1.0")).toBe("4.1.0");
-    expect(pep440LowerBound("~=1.4.2")).toBe("1.4.2");
-    expect(pep440LowerBound("^0.3", "poetry")).toBe("0.3");
-    expect(pep440LowerBound("<2")).toBeNull();
-    expect(pep440LowerBound("")).toBeNull();
-    expect(pep440LowerBound(">=1,<2 || >=3", "poetry")).toBe("1");
+    expect([
+      pep440LowerBound(">=1.2,<2"),
+      pep440LowerBound("==4.1.0"),
+      pep440LowerBound("~=1.4.2"),
+      pep440LowerBound("^0.3", "poetry"),
+      pep440LowerBound("<2"),
+      pep440LowerBound(""),
+      pep440LowerBound(">=1,<2 || >=3", "poetry"),
+    ]).toStrictEqual(["1.2", "4.1.0", "1.4.2", "0.3", null, null, "1"]);
   });
 });
 
-describe("pep440BumpSpecifier", () => {
-  const cases: Array<[string, string, "pep440" | "poetry", (string & {}) | "unchanged" | "blocked"]> = [
+describe(pep440BumpSpecifier, () => {
+  const cases: [string, string, "pep440" | "poetry", (string & Record<never, never>) | "unchanged" | "blocked"][] = [
     ["==1.2.3", "1.4.0", "pep440", "==1.4.0"],
     ["==1.2.3", "2024.1", "pep440", "==2024.1"],
     ["~=1.2", "1.4.0", "pep440", "~=1.4"],
@@ -201,11 +241,13 @@ describe("pep440BumpSpecifier", () => {
     [">=1!1.2", "1!1.4.0", "pep440", ">=1!1.4"],
     ["==1!1.*", "1!2.0.0", "pep440", "==1!2.*"],
   ];
-  for (const [declared, target, syntax, expected] of cases) {
-    it(`${syntax} "${declared}" + ${target} → ${expected}`, () => {
-      const result = pep440BumpSpecifier(declared, target, syntax);
-      if (expected === "unchanged" || expected === "blocked") expect(result).toEqual({ outcome: expected });
-      else expect(result).toEqual({ outcome: "bumped", declared: expected });
-    });
-  }
+
+  it.each(cases)('%s "%s" + %s → %s', (declared, target, syntax, expected) => {
+    const result = pep440BumpSpecifier(declared, target, syntax);
+    if (expected === "unchanged" || expected === "blocked") {
+      expect(result).toStrictEqual({ outcome: expected });
+    } else {
+      expect(result).toStrictEqual({ outcome: "bumped", declared: expected });
+    }
+  });
 });

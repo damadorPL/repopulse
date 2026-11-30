@@ -12,15 +12,19 @@ export interface CooldownTracker {
 }
 
 /** Creates an in-memory cooldown tracker with a fixed `windowMs` window. */
-export function createCooldown(windowMs: number): CooldownTracker {
+export const createCooldown = (windowMs: number): CooldownTracker => {
   const lastTriggeredAt = new Map<string, number>();
 
   return {
     remainingSeconds(key: string, now = Date.now()): number | null {
       const last = lastTriggeredAt.get(key);
-      if (last === undefined) return null;
+      if (last === undefined) {
+        return null;
+      }
       const elapsed = now - last;
-      if (elapsed >= windowMs) return null;
+      if (elapsed >= windowMs) {
+        return null;
+      }
       return Math.ceil((windowMs - elapsed) / 1000);
     },
     mark(key: string, now = Date.now()): void {
@@ -30,4 +34,4 @@ export function createCooldown(windowMs: number): CooldownTracker {
       lastTriggeredAt.delete(key);
     },
   };
-}
+};

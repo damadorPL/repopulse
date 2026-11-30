@@ -17,21 +17,23 @@ import {
   REGISTRY_CONCURRENCY,
   registryConfigPaths,
   resolveManifestGroups,
-  type DependencyEcosystem,
-  type DependencyKind,
-  type DepsPolicy,
-  type DetectedManifest,
-  type IgnoreRule,
-  type LockfileVersions,
-  type ParsedDependency,
-  type PreparedLockfile,
-  type RegistryLookup,
-  type RegistryVersion,
-  type TargetSelection,
+} from "@repopulse/deps";
+import type {
+  DependencyEcosystem,
+  DepsPolicy,
+  DetectedManifest,
+  IgnoreRule,
+  LockfileVersions,
+  ParsedDependency,
+  PreparedLockfile,
+  RegistryLookup,
+  RegistryVersion,
+  TargetSelection,
 } from "@repopulse/deps";
 import type { GitTreeEntry, ReadBlobResult } from "@repopulse/github";
 
-import { lockfileCacheKey, type BlobCache, type LockfileCache } from "./registry-cache.js";
+import { lockfileCacheKey } from "./registry-cache.js";
+import type { BlobCache, LockfileCache } from "./registry-cache.js";
 
 /**
  * Pure-ish analysis shared by the scan and update processors: read files of a default-branch snapshot (through
@@ -42,34 +44,81 @@ import { lockfileCacheKey, type BlobCache, type LockfileCache } from "./registry
 // ─── Reading files ─────────────────────────────────────────────────────────
 
 export type BlobReader = (
-  refs: Array<{ path: string; sha: string; size: number | null }>,
+  refs: { path: string; sha: string; size: number | null }[],
   maxBytes: number,
 ) => Promise<ReadBlobResult[]>;
 
 export interface SnapshotReader {
   /** Text of a blob of the snapshot, or `null` (missing, not a blob, larger than `maxBytes`). */
-  read(path: string, maxBytes?: number): Promise<string | null>;
+  read: (path: string, maxBytes?: number) => Promise<string | null>;
   /** Reads several small files with one batched blob request for the uncached ones. */
-  readMany(paths: readonly string[], maxBytes?: number): Promise<Map<string, string>>;
+  readMany: (paths: readonly string[], maxBytes?: number) => Promise<Map<string, string>>;
   /** Blob SHA of a path, or `null`. */
-  sha(path: string): string | null;
+  sha: (path: string) => string | null;
   /** Number of blobs downloaded from GitHub (cache misses). */
   readonly downloaded: number;
 }
 
-export function createSnapshotReader(
+const lookupFromBlobCache = async (
+  blobCache: BlobCache,
+  toLookup: readonly { path: string; sha: string; size: number | null }[],
+  memo: Map<string, string | null>,
+): Promise<{ path: string; sha: string; size: number | null }[]> => {
+  const refs: { path: string; sha: string; size: number | null }[] = [];
+  if (blobCache.getMany) {
+    const hits = await blobCache.getMany(toLookup.map((item) => item.sha));
+    for (const item of toLookup) {
+      const cached = hits.get(item.sha);
+      if (cached === undefined) {
+        refs.push(item);
+      } else {
+        memo.set(item.path, cached);
+      }
+    }
+    return refs;
+  }
+  const values = await Promise.all(toLookup.map(async (item) => await blobCache.get(item.sha)));
+  for (const [index, item] of toLookup.entries()) {
+    const cached = values[index];
+    if (cached !== null && cached !== undefined) {
+      memo.set(item.path, cached);
+    } else {
+      refs.push(item);
+    }
+  }
+  return refs;
+};
+
+const writeToBlobCache = async (
+  blobCache: BlobCache,
+  toCache: readonly { sha: string; text: string }[],
+): Promise<void> => {
+  if (blobCache.setMany) {
+    await blobCache.setMany(toCache);
+    return;
+  }
+  await Promise.all(
+    toCache.map(async (item) => {
+      await blobCache.set(item.sha, item.text);
+    }),
+  );
+};
+
+export const createSnapshotReader = (
   entries: readonly GitTreeEntry[],
   readBlobs: BlobReader,
   blobCache?: BlobCache | null,
-): SnapshotReader {
+): SnapshotReader => {
   const blobs = new Map(entries.filter((entry) => entry.type === "blob").map((entry) => [entry.path, entry]));
   const memo = new Map<string, string | null>();
   let downloaded = 0;
 
   const fetchMissing = async (paths: readonly string[], maxBytes: number): Promise<void> => {
-    const toLookup: Array<{ path: string; sha: string; size: number | null }> = [];
+    const toLookup: { path: string; sha: string; size: number | null }[] = [];
     for (const path of paths) {
-      if (memo.has(path)) continue;
+      if (memo.has(path)) {
+        continue;
+      }
       const entry = blobs.get(path);
       if (!entry || (entry.size !== null && entry.size > maxBytes)) {
         memo.set(path, null);
@@ -77,32 +126,18 @@ export function createSnapshotReader(
       }
       toLookup.push({ path, sha: entry.sha, size: entry.size });
     }
-    if (toLookup.length === 0) return;
-
-    const refs: Array<{ path: string; sha: string; size: number | null }> = [];
-    if (blobCache && maxBytes <= MAX_MANIFEST_BYTES) {
-      if (blobCache.getMany) {
-        const hits = await blobCache.getMany(toLookup.map((item) => item.sha));
-        for (const item of toLookup) {
-          const cached = hits.get(item.sha);
-          if (cached !== undefined) memo.set(item.path, cached);
-          else refs.push(item);
-        }
-      } else {
-        const values = await Promise.all(toLookup.map((item) => blobCache.get(item.sha)));
-        for (const [index, item] of toLookup.entries()) {
-          const cached = values[index];
-          if (cached !== null && cached !== undefined) memo.set(item.path, cached);
-          else refs.push(item);
-        }
-      }
-    } else {
-      refs.push(...toLookup);
+    if (toLookup.length === 0) {
+      return;
     }
 
-    if (refs.length === 0) return;
+    const refs =
+      blobCache && maxBytes <= MAX_MANIFEST_BYTES ? await lookupFromBlobCache(blobCache, toLookup, memo) : toLookup;
+
+    if (refs.length === 0) {
+      return;
+    }
     downloaded += refs.length;
-    const toCache: Array<{ sha: string; text: string }> = [];
+    const toCache: { sha: string; text: string }[] = [];
     for (const result of await readBlobs(refs, maxBytes)) {
       memo.set(result.path, result.content);
       if (result.content !== null && blobCache && result.content.length <= MAX_MANIFEST_BYTES) {
@@ -110,11 +145,7 @@ export function createSnapshotReader(
       }
     }
     if (blobCache && toCache.length > 0) {
-      if (blobCache.setMany) {
-        await blobCache.setMany(toCache);
-      } else {
-        await Promise.all(toCache.map((item) => blobCache.set(item.sha, item.text)));
-      }
+      await writeToBlobCache(blobCache, toCache);
     }
   };
 
@@ -128,7 +159,9 @@ export function createSnapshotReader(
       const out = new Map<string, string>();
       for (const path of paths) {
         const text = memo.get(path);
-        if (text !== null && text !== undefined) out.set(path, text);
+        if (text !== null && text !== undefined) {
+          out.set(path, text);
+        }
       }
       return out;
     },
@@ -137,7 +170,7 @@ export function createSnapshotReader(
       return downloaded;
     },
   };
-}
+};
 
 // ─── Manifests ─────────────────────────────────────────────────────────────
 
@@ -166,29 +199,28 @@ export interface ProjectAnalysis {
 }
 
 /** `name␀kind␀group`: the unique key of a dependency within one manifest. */
-function dependencyKey(name: string, kind: DependencyKind | (string & {}), group: string): string {
-  return `${name}\u0000${kind}\u0000${group}`;
-}
+const dependencyKey = (name: string, kind: string, group: string): string => `${name}\u0000${kind}\u0000${group}`;
 
 /** `manifestPath␀name␀kind␀group`. */
-export function rowKey(
-  manifestPath: string,
-  name: string,
-  kind: DependencyKind | (string & {}),
-  group: string,
-): string {
-  return `${manifestPath}\u0000${dependencyKey(name, kind, group)}`;
-}
+export const rowKey = (manifestPath: string, name: string, kind: string, group: string): string =>
+  `${manifestPath}\u0000${dependencyKey(name, kind, group)}`;
 
-async function readCurrentVersions(
+const readCurrentVersions = async (
   manifest: DetectedManifest,
-  dependencies: ReadonlyArray<{ name: string; declared: string }>,
+  dependencies: readonly { name: string; declared: string }[],
   reader: SnapshotReader,
   lockCache: LockfileCache | null | undefined,
   preparedLockfiles: Map<string, PreparedLockfile>,
-): Promise<LockfileVersions | null> {
-  const lockfilePath = manifest.lockfilePath;
-  if (!lockfilePath || manifest.packageManager === "PIP" || manifest.packageManager === "NONE") return null;
+): Promise<LockfileVersions | null> => {
+  const { lockfilePath } = manifest;
+  if (
+    lockfilePath === null ||
+    lockfilePath.length === 0 ||
+    manifest.packageManager === "PIP" ||
+    manifest.packageManager === "NONE"
+  ) {
+    return null;
+  }
   const input = {
     packageManager: manifest.packageManager,
     lockfilePath,
@@ -196,12 +228,16 @@ async function readCurrentVersions(
     dependencies,
   };
   // Binary: nothing to read (the reader returns the "switch to bun.lock" warning).
-  if (lockfilePath.endsWith(".lockb")) return readLockfile({ ...input, text: "" });
+  if (lockfilePath.endsWith(".lockb")) {
+    return readLockfile({ ...input, text: "" });
+  }
   const sha = reader.sha(lockfilePath);
-  const key = sha ? lockfileCacheKey(sha, manifest.lockfileImporter, dependencies) : null;
-  if (key && lockCache) {
+  const key = sha !== null && sha.length > 0 ? lockfileCacheKey(sha, manifest.lockfileImporter, dependencies) : null;
+  if (key !== null && lockCache) {
     const cached = await lockCache.get(key);
-    if (cached) return cached;
+    if (cached) {
+      return cached;
+    }
   }
   let prepared = preparedLockfiles.get(lockfilePath);
   if (!prepared) {
@@ -219,34 +255,163 @@ async function readCurrentVersions(
     preparedLockfiles.set(lockfilePath, prepared);
   }
   const result = prepared.readFor(manifest.lockfileImporter, dependencies);
-  if (key && lockCache && result.warnings.length === 0) await lockCache.set(key, result);
+  if (key !== null && lockCache && result.warnings.length === 0) {
+    await lockCache.set(key, result);
+  }
   return result;
+};
+
+interface ParsedManifestResult {
+  parsed: ParsedDependency[];
+  requiresPython: string | null;
+  requiresPythonSyntax: "pep440" | "poetry";
+  fallbackVersions: Map<string, string>;
+  warnings: string[];
 }
+
+const hasCustomRequirementsSource = async (
+  files: readonly string[],
+  detectedPath: string,
+  text: string,
+  reader: SnapshotReader,
+): Promise<boolean> => {
+  for (const path of files) {
+    const source = path === detectedPath ? text : await reader.read(path);
+    if (source === null) {
+      continue;
+    }
+    const requirement = parseRequirements(source, path);
+    const custom =
+      (requirement.indexUrl !== null && !isDefaultPypiIndex(requirement.indexUrl)) ||
+      requirement.extraIndexUrls.some((url) => !isDefaultPypiIndex(url)) ||
+      /^\s*(?:-f\s*|--find-links(?:=|\s+))/mu.test(source);
+    if (custom) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const parseRequirementsManifest = async (
+  detected: DetectedManifest,
+  text: string,
+  manifestPaths: ReadonlySet<string>,
+  reader: SnapshotReader,
+): Promise<Omit<ParsedManifestResult, "requiresPython" | "requiresPythonSyntax">> => {
+  const skipPaths = new Set([...manifestPaths].filter((path) => path !== detected.path));
+  const reqTree = await parseRequirementsTree(detected.path, async (path) => await reader.read(path), {
+    text,
+    skipPaths,
+  });
+  let parsed = reqTree.dependencies;
+  // Index options in any included requirements/constraints file affect the whole installation, not
+  // merely dependencies declared in that file. Never fall back to public names for extra indexes.
+  if (await hasCustomRequirementsSource(reqTree.files, detected.path, text, reader)) {
+    parsed = parsed.map((dependency) =>
+      dependency.supported
+        ? {
+            ...dependency,
+            supported: false,
+            unsupportedReason: "Resolved from a custom requirements index or source",
+          }
+        : dependency,
+    );
+  }
+  const fallbackVersions = new Map<string, string>();
+  for (const dependency of reqTree.dependencies) {
+    if (
+      dependency.pinnedVersion !== null &&
+      dependency.pinnedVersion.length > 0 &&
+      !fallbackVersions.has(dependency.name)
+    ) {
+      fallbackVersions.set(dependency.name, dependency.pinnedVersion);
+    }
+  }
+  for (const [name, version] of reqTree.constraints) {
+    if (!fallbackVersions.has(name)) {
+      fallbackVersions.set(name, version);
+    }
+  }
+  return { parsed, fallbackVersions, warnings: [...reqTree.warnings] };
+};
+
+const parseManifestContent = async (
+  detected: DetectedManifest,
+  text: string | null,
+  manifestPaths: ReadonlySet<string>,
+  reader: SnapshotReader,
+): Promise<ParsedManifestResult> => {
+  if (text === null) {
+    return {
+      parsed: [],
+      requiresPython: null,
+      requiresPythonSyntax: "pep440",
+      fallbackVersions: new Map(),
+      warnings: [`${detected.path} could not be read (larger than 1 MiB?)`],
+    };
+  }
+  try {
+    if (detected.format === "package.json") {
+      return {
+        parsed: parsePackageJson(text, detected.path).dependencies,
+        requiresPython: null,
+        requiresPythonSyntax: "pep440",
+        fallbackVersions: new Map(),
+        warnings: [],
+      };
+    }
+    if (detected.format === "pyproject") {
+      const { dependencies, requiresPython, requiresPythonSyntax, warnings } = parsePyproject(text, detected.path);
+      return {
+        parsed: dependencies,
+        requiresPython,
+        requiresPythonSyntax,
+        fallbackVersions: new Map(),
+        warnings,
+      };
+    }
+    const reqResult = await parseRequirementsManifest(detected, text, manifestPaths, reader);
+    return { ...reqResult, requiresPython: null, requiresPythonSyntax: "pep440" };
+  } catch (error) {
+    if (!isManifestParseError(error)) {
+      throw error;
+    }
+    return {
+      parsed: [],
+      requiresPython: null,
+      requiresPythonSyntax: "pep440",
+      fallbackVersions: new Map(),
+      warnings: [error.message],
+    };
+  }
+};
 
 /**
  * Detects and parses every manifest of a snapshot. Unchanged files come from the blob cache (by SHA) and unchanged
  * lockfiles from the lockfile cache, so only changed blobs are downloaded; every manifest is re-parsed (cheap),
  * which keeps the results right when only the lockfile, the policy or the registry changed.
  */
-export async function analyzeProject(params: {
+export const analyzeProject = async (params: {
   entries: readonly GitTreeEntry[];
   manifestPaths: readonly string[];
   reader: SnapshotReader;
   lockCache?: LockfileCache | null;
   truncated?: boolean;
-}): Promise<ProjectAnalysis> {
+}): Promise<ProjectAnalysis> => {
   const { reader } = params;
   const tree = params.entries.map((entry) => ({
     path: entry.path,
     type: entry.type,
     sha: entry.sha,
-    ...(entry.size !== null ? { size: entry.size } : {}),
+    ...(entry.size === null ? {} : { size: entry.size }),
   }));
   const detection = detectManifests(tree, { manifestPaths: params.manifestPaths });
   const files = await reader.readMany(detection.filesToRead, MAX_MANIFEST_BYTES);
   const resolved = resolveManifestGroups(detection, files);
   const warnings = [...resolved.warnings];
-  if (params.truncated) warnings.push("The repository tree is too large: only part of it was searched for manifests");
+  if (params.truncated === true) {
+    warnings.push("The repository tree is too large: only part of it was searched for manifests");
+  }
   const manifestPaths = new Set(resolved.manifests.map((manifest) => manifest.path));
   // Include ancestor registry config even for manifest-only projects: both scans and PR jobs must reject
   // private-source packages before looking their names up on public registries.
@@ -260,70 +425,17 @@ export async function analyzeProject(params: {
   const manifests: AnalyzedManifest[] = [];
   const preparedLockfiles = new Map<string, PreparedLockfile>();
   for (const detected of resolved.manifests) {
-    const manifestWarnings = [...detected.warnings];
-    let parsed: ParsedDependency[] = [];
-    let requiresPython: string | null = null;
-    let requiresPythonSyntax: "pep440" | "poetry" = "pep440";
-    const fallbackVersions = new Map<string, string>();
     const text = files.get(detected.path) ?? (await reader.read(detected.path));
-    if (text === null) {
-      manifestWarnings.push(`${detected.path} could not be read (larger than 1 MiB?)`);
-    } else {
-      try {
-        if (detected.format === "package.json") parsed = parsePackageJson(text, detected.path).dependencies;
-        else if (detected.format === "pyproject") {
-          const pyproject = parsePyproject(text, detected.path);
-          parsed = pyproject.dependencies;
-          requiresPython = pyproject.requiresPython;
-          requiresPythonSyntax = pyproject.requiresPythonSyntax;
-          manifestWarnings.push(...pyproject.warnings);
-        } else {
-          const skipPaths = new Set([...manifestPaths].filter((path) => path !== detected.path));
-          const reqTree = await parseRequirementsTree(detected.path, (path) => reader.read(path), { text, skipPaths });
-          parsed = reqTree.dependencies;
-          // Index options in any included requirements/constraints file affect the whole installation, not
-          // merely dependencies declared in that file. Never fall back to public names for extra indexes.
-          for (const path of reqTree.files) {
-            const source = path === detected.path ? text : await reader.read(path);
-            if (source === null) continue;
-            const requirement = parseRequirements(source, path);
-            const custom =
-              (requirement.indexUrl !== null && !isDefaultPypiIndex(requirement.indexUrl)) ||
-              requirement.extraIndexUrls.some((url) => !isDefaultPypiIndex(url)) ||
-              /^\s*(?:-f\s*|--find-links(?:=|\s+))/m.test(source);
-            if (custom) {
-              parsed = parsed.map((dependency) =>
-                dependency.supported
-                  ? {
-                      ...dependency,
-                      supported: false,
-                      unsupportedReason: "Resolved from a custom requirements index or source",
-                    }
-                  : dependency,
-              );
-              break;
-            }
-          }
-          manifestWarnings.push(...reqTree.warnings);
-          for (const dependency of reqTree.dependencies) {
-            if (dependency.pinnedVersion && !fallbackVersions.has(dependency.name))
-              fallbackVersions.set(dependency.name, dependency.pinnedVersion);
-          }
-          for (const [name, version] of reqTree.constraints)
-            if (!fallbackVersions.has(name)) fallbackVersions.set(name, version);
-        }
-      } catch (error) {
-        if (!isManifestParseError(error)) throw error;
-        manifestWarnings.push(error.message);
-        parsed = [];
-      }
-    }
+    const parsedResult = await parseManifestContent(detected, text, manifestPaths, reader);
+    const manifestWarnings = [...detected.warnings, ...parsedResult.warnings];
 
     // One row per (name, kind, group): the first declaration wins (requirements may repeat a name with markers).
     const unique = new Map<string, ParsedDependency>();
-    for (const dependency of parsed) {
+    for (const dependency of parsedResult.parsed) {
       const key = dependencyKey(dependency.name, dependency.kind, dependency.group);
-      if (!unique.has(key)) unique.set(key, dependency);
+      if (!unique.has(key)) {
+        unique.set(key, dependency);
+      }
     }
     const list = applyRegistryPolicy({
       path: detected.path,
@@ -338,28 +450,33 @@ export async function analyzeProject(params: {
       params.lockCache,
       preparedLockfiles,
     );
-    if (lock) manifestWarnings.push(...lock.warnings);
+    if (lock) {
+      manifestWarnings.push(...lock.warnings);
+    }
 
     manifests.push({
       detected,
       dependencies: list.map((dependency) => ({
         dependency,
         ecosystem: detected.ecosystem,
-        currentVersion: lock?.versions.get(dependency.name) ?? fallbackVersions.get(dependency.name) ?? null,
+        currentVersion:
+          lock?.versions.get(dependency.name) ?? parsedResult.fallbackVersions.get(dependency.name) ?? null,
       })),
-      requiresPython,
-      requiresPythonSyntax,
+      requiresPython: parsedResult.requiresPython,
+      requiresPythonSyntax: parsedResult.requiresPythonSyntax,
       lockfileFormatVersion: lock?.formatVersion ?? null,
       warnings: [...new Set(manifestWarnings)],
     });
   }
   return { manifests, warnings };
-}
+};
 
 /** Keeps at most `max` dependencies across the manifests (in manifest order); adds a warning when some were cut. */
-export function capDependencies(analysis: ProjectAnalysis, max: number): ProjectAnalysis {
+export const capDependencies = (analysis: ProjectAnalysis, max: number): ProjectAnalysis => {
   const total = analysis.manifests.reduce((sum, manifest) => sum + manifest.dependencies.length, 0);
-  if (total <= max) return analysis;
+  if (total <= max) {
+    return analysis;
+  }
   let left = max;
   const manifests = analysis.manifests.map((manifest) => {
     const kept = manifest.dependencies.slice(0, Math.max(0, left));
@@ -370,7 +487,7 @@ export function capDependencies(analysis: ProjectAnalysis, max: number): Project
     manifests,
     warnings: [...analysis.warnings, `${total} dependencies found; only the first ${max} are checked`],
   };
-}
+};
 
 // ─── Registries and policy ─────────────────────────────────────────────────
 
@@ -380,32 +497,37 @@ export type RegistryLookupFn = (
   signal?: AbortSignal,
 ) => Promise<RegistryLookup>;
 
-function registryKey(ecosystem: DependencyEcosystem, name: string): string {
-  return `${ecosystem}:${name}`;
-}
+const registryKey = (ecosystem: DependencyEcosystem, name: string): string => `${ecosystem}:${name}`;
 
 /**
  * Looks every distinct `(ecosystem, name)` up once, at most {@link REGISTRY_CONCURRENCY} in flight. A
  * `RegistryUnavailableError` propagates (the caller retries the job, keeping the previous results).
  */
-export async function lookupRegistries(
-  items: ReadonlyArray<{ ecosystem: DependencyEcosystem; name: string }>,
+export const lookupRegistries = async (
+  items: readonly { ecosystem: DependencyEcosystem; name: string }[],
   lookup: RegistryLookupFn,
   signal?: AbortSignal,
-): Promise<Map<string, RegistryLookup>> {
+): Promise<Map<string, RegistryLookup>> => {
   const unique = new Map<string, { ecosystem: DependencyEcosystem; name: string }>();
-  for (const item of items) unique.set(registryKey(item.ecosystem, item.name), item);
-  const keys = [...unique.keys()];
+  for (const item of items) {
+    unique.set(registryKey(item.ecosystem, item.name), item);
+  }
+  const entries = [...unique.entries()];
   const results = await mapWithConcurrency(
-    keys,
-    (key) => {
-      const item = unique.get(key)!;
-      return lookup(item.ecosystem, item.name, signal);
-    },
+    entries,
+    async ([, item]) => await lookup(item.ecosystem, item.name, signal),
     REGISTRY_CONCURRENCY,
   );
-  return new Map(keys.map((key, index) => [key, results[index]!]));
-}
+  return new Map(
+    entries.map(([key], index) => {
+      const result = results[index];
+      if (result === undefined) {
+        throw new Error(`Missing registry lookup result for ${key}`);
+      }
+      return [key, result] as const;
+    }),
+  );
+};
 
 export interface ProjectPolicySource {
   maxUpdateLevel: DepsPolicy["maxUpdateLevel"];
@@ -416,10 +538,10 @@ export interface ProjectPolicySource {
 }
 
 /** Stored ignore rules, validated (invalid JSON → no rules). */
-export function parseIgnoreRules(value: unknown): IgnoreRule[] {
+export const parseIgnoreRules = (value: unknown): IgnoreRule[] => {
   const parsed = ignoreRulesSchema.safeParse(value);
   return parsed.success ? parsed.data : [];
-}
+};
 
 export interface PlannedDependency extends AnalyzedDependency {
   manifest: AnalyzedManifest;
@@ -431,14 +553,14 @@ export interface PlannedDependency extends AnalyzedDependency {
 }
 
 /** Runs `selectTarget` for every dependency of the analysis. `dismissed`: rowKey → dismissed target version. */
-export function planAnalysis(
+export const planAnalysis = (
   manifests: readonly AnalyzedManifest[],
   lookups: ReadonlyMap<string, RegistryLookup>,
   project: ProjectPolicySource,
   dismissed: ReadonlyMap<string, string>,
   now: Date,
   filter?: (manifest: AnalyzedManifest, dependency: AnalyzedDependency) => boolean,
-): PlannedDependency[] {
+): PlannedDependency[] => {
   const ignoreRules = parseIgnoreRules(project.ignoreRules);
   const out: PlannedDependency[] = [];
   for (const manifest of manifests) {
@@ -455,6 +577,10 @@ export function planAnalysis(
     const inputs = items.map((item) => {
       const { dependency } = item;
       const lookup = dependency.supported ? (lookups.get(registryKey(item.ecosystem, dependency.name)) ?? null) : null;
+      let candidates: RegistryVersion[] | null = [];
+      if (dependency.supported) {
+        candidates = lookup?.found === true ? lookup.package.versions : null;
+      }
       return {
         item,
         lookup,
@@ -467,11 +593,13 @@ export function planAnalysis(
             rangeSyntax: dependency.rangeSyntax,
             currentVersion: item.currentVersion,
             supported: dependency.supported,
-            ...(dependency.unsupportedReason ? { unsupportedReason: dependency.unsupportedReason } : {}),
+            ...(dependency.unsupportedReason !== undefined && dependency.unsupportedReason.length > 0
+              ? { unsupportedReason: dependency.unsupportedReason }
+              : {}),
             dismissedVersion:
               dismissed.get(rowKey(manifest.detected.path, dependency.name, dependency.kind, dependency.group)) ?? null,
           },
-          candidates: !dependency.supported ? [] : lookup?.found ? lookup.package.versions : null,
+          candidates,
           ...(lookup && !lookup.found ? { notFoundReason: lookup.reason } : {}),
         },
       };
@@ -481,21 +609,25 @@ export function planAnalysis(
       policy,
       now,
     );
-    inputs.forEach(({ item, lookup }, index) => {
-      const selection = selections[index]!;
-      const pkg = lookup?.found ? lookup.package : null;
+    for (const [index, { item, lookup }] of inputs.entries()) {
+      const selection = selections[index];
+      if (selection === undefined) {
+        continue;
+      }
+      const pkg = lookup?.found === true ? lookup.package : null;
+      const { targetVersion } = selection;
       out.push({
         ...item,
         manifest,
         selection,
         lookup,
         targetRelease:
-          selection.targetVersion && pkg
-            ? (pkg.versions.find((v) => v.version === selection.targetVersion) ?? null)
+          targetVersion !== null && targetVersion.length > 0 && pkg !== null
+            ? (pkg.versions.find((v) => v.version === targetVersion) ?? null)
             : null,
         sourceRepoUrl: pkg?.sourceRepoUrl ?? null,
       });
-    });
+    }
   }
   return out;
-}
+};

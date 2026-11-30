@@ -7,7 +7,7 @@ import { CURRENT_VERSION_MAX_LENGTH, NOTE_MAX_LENGTH, NOTIFICATION_LEVELS } from
  * `~ ^ : ? * [ \`), at most {@link CURRENT_VERSION_MAX_LENGTH} characters. Empty clears it.
  */
 // oxlint-disable-next-line no-control-regex -- Git tag names cannot contain control characters.
-const VERSION_TEXT_RE = /^[^\s~^:?*[\\\u0000-\u001f\u007f]+$/;
+const VERSION_TEXT_RE = /^[^\s~^:?*[\\\u0000-\u001F\u007F]+$/u;
 
 const currentVersionSchema = z
   .string()
@@ -22,7 +22,7 @@ const currentVersionSchema = z
 const noteSchema = z
   .string()
   .max(NOTE_MAX_LENGTH, `Notes can be at most ${NOTE_MAX_LENGTH} characters.`)
-  .transform((value) => (value.trim() === "" ? null : value.replace(/\r\n/g, "\n").trimEnd()));
+  .transform((value) => (value.trim() === "" ? null : value.replaceAll("\r\n", "\n").trimEnd()));
 
 const snoozedUntilSchema = z
   .string()

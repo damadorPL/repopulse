@@ -16,7 +16,7 @@ const ADMIN_SECTIONS = [
   { href: "/admin/dependencies", label: "Dependencies", icon: PackageIcon, exact: false },
 ] as const;
 
-export function AdminNav() {
+export const AdminNav = () => {
   const pathname = usePathname();
   return (
     <nav aria-label="Admin sections" className="-mx-1 overflow-x-auto">
@@ -44,4 +44,4 @@ export function AdminNav() {
       </ul>
     </nav>
   );
-}
+};

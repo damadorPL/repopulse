@@ -7,7 +7,7 @@ import { requireSuperAdmin } from "@/server/session";
  * The admin panel: every instance-wide setting, super admin only. Layouts and pages render in
  * parallel, so each page calls `requireSuperAdmin()` itself too.
  */
-export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
+const AdminLayout = async ({ children }: LayoutProps<"/admin">) => {
   await requireSuperAdmin();
 
   return (
@@ -27,4 +27,6 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
       {children}
     </div>
   );
-}
+};
+
+export default AdminLayout;

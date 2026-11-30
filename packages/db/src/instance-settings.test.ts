@@ -25,11 +25,9 @@ const row = {
   smtpFrom: null,
 };
 
-function client(value: unknown) {
-  return { instanceSettings: { findUnique: vi.fn(async () => value) } } as never;
-}
+const client = (value: unknown) => ({ instanceSettings: { findUnique: vi.fn(async () => value) } }) as never;
 
-describe("loadSmtpSettings", () => {
+describe(loadSmtpSettings, () => {
   const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
   beforeEach(() => {
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
@@ -44,7 +42,7 @@ describe("loadSmtpSettings", () => {
 
   it("decrypts the stored password and never returns the ciphertext", async () => {
     const settings = await loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: encryptToken("s3cret") }));
-    expect(settings).toEqual({ ...row, smtpPassword: "s3cret" });
+    expect(settings).toStrictEqual({ ...row, smtpPassword: "s3cret" });
     expect(settings).not.toHaveProperty("smtpPasswordEncrypted");
   });
 
@@ -66,9 +64,9 @@ describe("loadSmtpSettings", () => {
   });
 });
 
-describe("loadBackfillOverrides", () => {
+describe(loadBackfillOverrides, () => {
   it("returns no overrides without a settings row", async () => {
-    await expect(loadBackfillOverrides(client(null))).resolves.toEqual(NO_BACKFILL_OVERRIDES);
+    await expect(loadBackfillOverrides(client(null))).resolves.toStrictEqual(NO_BACKFILL_OVERRIDES);
   });
 
   it("maps the columns to config keys", async () => {
@@ -82,7 +80,7 @@ describe("loadBackfillOverrides", () => {
         backfillDeepCooldownMinutes: 1,
       }),
     );
-    expect(overrides).toEqual({
+    expect(overrides).toStrictEqual({
       defaultTarget: 300,
       maxAgeDays: 0,
       hardCap: null,
@@ -93,7 +91,7 @@ describe("loadBackfillOverrides", () => {
   });
 });
 
-describe("loadPollIntervalOverride", () => {
+describe(loadPollIntervalOverride, () => {
   it("returns null without a settings row or when unset", async () => {
     await expect(loadPollIntervalOverride(client(null))).resolves.toBeNull();
     await expect(loadPollIntervalOverride(client({ pollIntervalMinutes: null }))).resolves.toBeNull();
@@ -104,7 +102,7 @@ describe("loadPollIntervalOverride", () => {
   });
 });
 
-describe("loadGitHubAppSettings", () => {
+describe(loadGitHubAppSettings, () => {
   const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
   beforeEach(() => {
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
@@ -120,7 +118,7 @@ describe("loadGitHubAppSettings", () => {
     githubAppOwner: "acme",
   };
 
-  it("returns null when row is null or required fields are missing or empty", async () => {
+  it("returns null when row is null or appId/slug are null", async () => {
     const encKey = encryptToken("pem-key");
     await expect(loadGitHubAppSettings(client(null))).resolves.toBeNull();
     await expect(
@@ -143,6 +141,10 @@ describe("loadGitHubAppSettings", () => {
         }),
       ),
     ).resolves.toBeNull();
+  });
+
+  it("returns null when slug or encrypted private key is missing or empty", async () => {
+    const encKey = encryptToken("pem-key");
     await expect(
       loadGitHubAppSettings(
         client({
@@ -173,7 +175,7 @@ describe("loadGitHubAppSettings", () => {
         githubAppWebhookSecretEncrypted: encryptToken("whsec_123"),
       }),
     );
-    expect(withSecret).toEqual({
+    expect(withSecret).toStrictEqual({
       appId: 4242,
       slug: "repopulse-app",
       clientId: "Iv23abc",
@@ -193,7 +195,7 @@ describe("loadGitHubAppSettings", () => {
         githubAppWebhookSecretEncrypted: null,
       }),
     );
-    expect(withoutSecret).toEqual({
+    expect(withoutSecret).toStrictEqual({
       appId: 4242,
       slug: "repopulse-app",
       clientId: null,
@@ -214,7 +216,7 @@ describe("loadGitHubAppSettings", () => {
         githubAppPrivateKeyEncrypted: validKey,
         githubAppWebhookSecretEncrypted: null,
       }),
-    ).catch((e: unknown) => e);
+    ).catch((error: unknown) => error);
     expect(keyErr).toBeInstanceOf(GitHubAppKeyUnreadableError);
     expect((keyErr as GitHubAppKeyUnreadableError).cause).toBeInstanceOf(Error);
 
@@ -225,21 +227,21 @@ describe("loadGitHubAppSettings", () => {
         githubAppPrivateKeyEncrypted: freshKey,
         githubAppWebhookSecretEncrypted: validSecret,
       }),
-    ).catch((e: unknown) => e);
+    ).catch((error: unknown) => error);
     expect(secretErr).toBeInstanceOf(GitHubAppKeyUnreadableError);
     expect((secretErr as GitHubAppKeyUnreadableError).cause).toBeInstanceOf(Error);
   });
 });
 
-describe("loadDepsEnabled", () => {
+describe(loadDepsEnabled, () => {
   it("returns false when settings row is null or depsEnabled is false, and true when enabled", async () => {
-    await expect(loadDepsEnabled(client(null))).resolves.toBe(false);
-    await expect(loadDepsEnabled(client({ depsEnabled: false }))).resolves.toBe(false);
-    await expect(loadDepsEnabled(client({ depsEnabled: true }))).resolves.toBe(true);
+    await expect(loadDepsEnabled(client(null))).resolves.toBeFalsy();
+    await expect(loadDepsEnabled(client({ depsEnabled: false }))).resolves.toBeFalsy();
+    await expect(loadDepsEnabled(client({ depsEnabled: true }))).resolves.toBeTruthy();
   });
 });
 
-describe("loadGitHubAppWebhookSettings", () => {
+describe(loadGitHubAppWebhookSettings, () => {
   const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
   beforeEach(() => {
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
@@ -249,7 +251,7 @@ describe("loadGitHubAppWebhookSettings", () => {
   });
 
   it("returns depsEnabled=false and app=null when row is null", async () => {
-    await expect(loadGitHubAppWebhookSettings(client(null))).resolves.toEqual({ depsEnabled: false, app: null });
+    await expect(loadGitHubAppWebhookSettings(client(null))).resolves.toStrictEqual({ depsEnabled: false, app: null });
   });
 
   it("returns depsEnabled and app=null without decrypting webhook secret when app is unconfigured", async () => {
@@ -263,7 +265,7 @@ describe("loadGitHubAppWebhookSettings", () => {
           githubAppWebhookSecretEncrypted: "invalid-ciphertext",
         }),
       ),
-    ).resolves.toEqual({ depsEnabled: true, app: null });
+    ).resolves.toStrictEqual({ depsEnabled: true, app: null });
   });
 
   it("decrypts webhook secret in a single query when app is configured", async () => {
@@ -274,7 +276,7 @@ describe("loadGitHubAppWebhookSettings", () => {
       githubAppPrivateKeyEncrypted: "not-decrypted-here",
       githubAppWebhookSecretEncrypted: encryptToken("whsec_live"),
     });
-    await expect(loadGitHubAppWebhookSettings(db)).resolves.toEqual({
+    await expect(loadGitHubAppWebhookSettings(db)).resolves.toStrictEqual({
       depsEnabled: true,
       app: { webhookSecret: "whsec_live" },
     });
@@ -297,7 +299,7 @@ describe("loadGitHubAppWebhookSettings", () => {
   });
 });
 
-describe("loadAdminSettingsSnapshot", () => {
+describe(loadAdminSettingsSnapshot, () => {
   const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
   beforeEach(() => {
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
@@ -307,7 +309,7 @@ describe("loadAdminSettingsSnapshot", () => {
   });
 
   it("returns safe defaults when settings row does not exist", async () => {
-    await expect(loadAdminSettingsSnapshot(client(null))).resolves.toEqual({
+    await expect(loadAdminSettingsSnapshot(client(null))).resolves.toStrictEqual({
       publicRegistration: true,
       depsEnabled: false,
       smtp: {
@@ -360,7 +362,7 @@ describe("loadAdminSettingsSnapshot", () => {
       }),
     );
 
-    expect(snap).toEqual({
+    expect(snap).toStrictEqual({
       publicRegistration: false,
       depsEnabled: true,
       smtp: {
@@ -421,52 +423,72 @@ describe("loadAdminSettingsSnapshot", () => {
         githubAppWebhookSecretEncrypted: null,
       }),
     );
-    expect(snap.githubApp.keySaved).toBe(true);
-    expect(snap.githubApp.keyReadable).toBe(false);
+    expect(snap.githubApp.keySaved).toBeTruthy();
+    expect(snap.githubApp.keyReadable).toBeFalsy();
   });
 });
 
-describe("createCachedLoader", () => {
-  it("caches within TTL, expires after TTL, and supports invalidate()", async () => {
-    let time = 1_000;
+describe(createCachedLoader, () => {
+  it("caches within TTL and expires after TTL", async () => {
+    let time = 1000;
     let count = 0;
-    const cached = createCachedLoader(async () => `v${++count}`, { ttlMs: 15_000, now: () => time });
+    const cached = createCachedLoader(
+      async () => {
+        count += 1;
+        return `v${count}`;
+      },
+      { ttlMs: 15_000, now: () => time },
+    );
 
     await expect(cached()).resolves.toBe("v1");
     time += 10_000;
     await expect(cached()).resolves.toBe("v1");
     expect(count).toBe(1);
 
-    time += 5_000;
+    time += 5000;
     await expect(cached()).resolves.toBe("v2");
     expect(count).toBe(2);
+  });
+
+  it("clears the cache on invalidate()", async () => {
+    let count = 0;
+    const cached = createCachedLoader(
+      async () => {
+        count += 1;
+        return `v${count}`;
+      },
+      { ttlMs: 15_000 },
+    );
+
+    await expect(cached()).resolves.toBe("v1");
+    expect(count).toBe(1);
 
     cached.invalidate();
-    await expect(cached()).resolves.toBe("v3");
-    expect(count).toBe(3);
+    await expect(cached()).resolves.toBe("v2");
+    expect(count).toBe(2);
   });
 
   it("deduplicates concurrent calls and never caches errors", async () => {
     let count = 0;
-    let resolveFirst!: (value: string) => void;
+    const deferred = Promise.withResolvers<string>();
     const loader = vi
       .fn<() => Promise<string>>()
-      .mockImplementationOnce(
-        () =>
-          new Promise<string>((resolve) => {
-            count++;
-            resolveFirst = resolve;
-          }),
-      )
+      .mockImplementationOnce(async () => {
+        count += 1;
+        return await deferred.promise;
+      })
       .mockRejectedValueOnce(new Error("transient"))
-      .mockImplementationOnce(async () => `ok-${++count}`);
+      .mockImplementationOnce(async () => {
+        count += 1;
+        return `ok-${count}`;
+      });
 
     const cached = createCachedLoader(loader, { ttlMs: 15_000 });
     const p1 = cached();
     const p2 = cached();
-    resolveFirst("first");
-    await expect(Promise.all([p1, p2])).resolves.toEqual(["first", "first"]);
-    expect(loader).toHaveBeenCalledTimes(1);
+    deferred.resolve("first");
+    await expect(Promise.all([p1, p2])).resolves.toStrictEqual(["first", "first"]);
+    expect(loader).toHaveBeenCalledOnce();
 
     cached.invalidate();
     await expect(cached()).rejects.toThrow("transient");

@@ -14,11 +14,11 @@ const valid = {
 
 describe("SMTP settings validation", () => {
   it("accepts a sender address with or without a display name", () => {
-    expect(isValidSender("releases@example.com")).toBe(true);
-    expect(isValidSender("RepoPulse <releases@example.com>")).toBe(true);
-    expect(isValidSender("RepoPulse")).toBe(false);
-    expect(isValidSender("RepoPulse <not-an-address>")).toBe(false);
-    expect(isValidSender("A <a@example.com>\r\nBcc: x@example.com")).toBe(false);
+    expect(isValidSender("releases@example.com")).toBeTruthy();
+    expect(isValidSender("RepoPulse <releases@example.com>")).toBeTruthy();
+    expect(isValidSender("RepoPulse")).toBeFalsy();
+    expect(isValidSender("RepoPulse <not-an-address>")).toBeFalsy();
+    expect(isValidSender("A <a@example.com>\r\nBcc: x@example.com")).toBeFalsy();
   });
 
   it("parses the form input and trims it", () => {
@@ -31,13 +31,13 @@ describe("SMTP settings validation", () => {
   });
 
   it("rejects a missing host, a bad port and an unknown encryption mode", () => {
-    expect(smtpSettingsInput.safeParse({ ...valid, host: " " }).success).toBe(false);
-    for (const port of [0, 65536, 25.5, Number.NaN]) {
-      expect({ port, success: smtpSettingsInput.safeParse({ ...valid, port }).success }).toEqual({
+    expect(smtpSettingsInput.safeParse({ ...valid, host: " " }).success).toBeFalsy();
+    for (const port of [0, 65_536, 25.5, Number.NaN]) {
+      expect({ port, success: smtpSettingsInput.safeParse({ ...valid, port }).success }).toStrictEqual({
         port,
         success: false,
       });
     }
-    expect(smtpSettingsInput.safeParse({ ...valid, security: "ssl" }).success).toBe(false);
+    expect(smtpSettingsInput.safeParse({ ...valid, security: "ssl" }).success).toBeFalsy();
   });
 });

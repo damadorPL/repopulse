@@ -12,7 +12,7 @@ export const MAX_WATCHED_PATH_LENGTH = 240;
 
 // Control characters (C0, DEL, C1), backslashes, and URL query/fragment markers.
 // oxlint-disable-next-line no-control-regex
-const FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\\?#]/;
+const FORBIDDEN_CHARACTERS = /[\u0000-\u001F\u007F-\u009F\\?#]/u;
 
 /**
  * Normalizes a repo-relative file or folder path: trims whitespace, strips a leading `/` or `./`
@@ -20,16 +20,24 @@ const FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\\?#]/;
  * repo-relative path: empty, `.`/`..` segments, `\`, `?`, `#`, control characters, or longer than
  * {@link MAX_WATCHED_PATH_LENGTH}.
  */
-export function normalizeWatchedPath(raw: string): string | null {
+export const normalizeWatchedPath = (raw: string): string | null => {
   const trimmed = raw.trim();
-  if (FORBIDDEN_CHARACTERS.test(trimmed)) return null;
-  let path = trimmed.replace(/\/{2,}/g, "/");
-  while (path.startsWith("./")) path = path.slice(2);
+  if (FORBIDDEN_CHARACTERS.test(trimmed)) {
+    return null;
+  }
+  let path = trimmed.replaceAll(/\/{2,}/gu, "/");
+  while (path.startsWith("./")) {
+    path = path.slice(2);
+  }
   path = trimChar(path, "/");
-  if (path === "" || path.length > MAX_WATCHED_PATH_LENGTH) return null;
-  if (path.split("/").some((segment) => segment === "." || segment === "..")) return null;
+  if (path === "" || path.length > MAX_WATCHED_PATH_LENGTH) {
+    return null;
+  }
+  if (path.split("/").some((segment) => segment === "." || segment === "..")) {
+    return null;
+  }
   return path;
-}
+};
 
 export interface ParsedWatchedPaths {
   /** Normalized, deduplicated, in input order, at most {@link MAX_WATCHED_PATHS}. */
@@ -44,19 +52,23 @@ export interface ParsedWatchedPaths {
  * Parses watched paths from a text field (newline- or comma-separated) or a list. Blank entries
  * are ignored; duplicates (after normalization) are kept once, in input order.
  */
-export function parseWatchedPaths(input: string | readonly string[]): ParsedWatchedPaths {
-  const entries = typeof input === "string" ? input.split(/[\n,]/) : input.flatMap((entry) => entry.split(/[\n,]/));
+export const parseWatchedPaths = (input: string | readonly string[]): ParsedWatchedPaths => {
+  const entries = typeof input === "string" ? input.split(/[\n,]/u) : input.flatMap((entry) => entry.split(/[\n,]/u));
   const paths: string[] = [];
   const invalid: string[] = [];
   let tooMany = false;
   for (const entry of entries) {
-    if (entry.trim() === "") continue;
+    if (entry.trim() === "") {
+      continue;
+    }
     const path = normalizeWatchedPath(entry);
     if (path === null) {
       invalid.push(entry.trim());
       continue;
     }
-    if (paths.includes(path)) continue;
+    if (paths.includes(path)) {
+      continue;
+    }
     if (paths.length === MAX_WATCHED_PATHS) {
       tooMany = true;
       continue;
@@ -64,14 +76,12 @@ export function parseWatchedPaths(input: string | readonly string[]): ParsedWatc
     paths.push(path);
   }
   return { paths, invalid, tooMany };
-}
+};
 
 /** Whether a changed file path is the watched path itself or inside the watched folder. */
-export function commitMatchesPath(changedPath: string, watchedPath: string): boolean {
-  return changedPath === watchedPath || changedPath.startsWith(`${watchedPath}/`);
-}
+export const commitMatchesPath = (changedPath: string, watchedPath: string): boolean =>
+  changedPath === watchedPath || changedPath.startsWith(`${watchedPath}/`);
 
 /** Whether any changed path matches any watched path. */
-export function commitMatchesAnyPath(changedPaths: readonly string[], watchedPaths: readonly string[]): boolean {
-  return changedPaths.some((changed) => watchedPaths.some((watched) => commitMatchesPath(changed, watched)));
-}
+export const commitMatchesAnyPath = (changedPaths: readonly string[], watchedPaths: readonly string[]): boolean =>
+  changedPaths.some((changed) => watchedPaths.some((watched) => commitMatchesPath(changed, watched)));

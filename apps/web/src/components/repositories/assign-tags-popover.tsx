@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { assignTagsAction } from "@/server/actions/tags";
 import type { TagPill } from "@/server/queries/feed";
 
-export function AssignTagsPopover({
+export const AssignTagsPopover = ({
   subscriptionId,
   repositoryName,
   allTags,
@@ -22,7 +22,7 @@ export function AssignTagsPopover({
   repositoryName: string;
   allTags: TagPill[];
   assignedTagIds: string[];
-}) {
+}) => {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>(assignedTagIds);
   const [pending, startTransition] = useTransition();
@@ -31,11 +31,11 @@ export function AssignTagsPopover({
   const changed = selected.length !== assignedTagIds.length || selected.some((id) => !assignedTagIdSet.has(id));
   const selectedSet = new Set(selected);
 
-  function toggle(id: string, checked: boolean) {
+  const toggle = (id: string, checked: boolean) => {
     setSelected((current) => (checked ? [...current, id] : current.filter((t) => t !== id)));
-  }
+  };
 
-  function save() {
+  const save = () => {
     startTransition(async () => {
       const result = await assignTagsAction({ subscriptionId, tagIds: selected });
       if (!result.ok) {
@@ -45,14 +45,17 @@ export function AssignTagsPopover({
       toast.success(`Updated tags for ${repositoryName}`);
       setOpen(false);
     });
-  }
+  };
 
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setSelected(assignedTagIds); // start from the server state each time
+        if (next) {
+          // start from the server state each time
+          setSelected(assignedTagIds);
+        }
       }}
     >
       <PopoverTrigger asChild>
@@ -74,7 +77,9 @@ export function AssignTagsPopover({
                   <Checkbox
                     id={id}
                     checked={selectedSet.has(tag.id)}
-                    onCheckedChange={(checked) => toggle(tag.id, checked === true)}
+                    onCheckedChange={(checked) => {
+                      toggle(tag.id, checked === true);
+                    }}
                   />
                   <TagDot color={tag.colorHex} />
                   <span className="truncate">{tag.name}</span>
@@ -85,7 +90,14 @@ export function AssignTagsPopover({
         )}
         {allTags.length > 0 ? (
           <div className="mt-3 flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={pending}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setOpen(false);
+              }}
+              disabled={pending}
+            >
               Cancel
             </Button>
             <Button size="sm" onClick={save} disabled={pending || !changed}>
@@ -96,4 +108,4 @@ export function AssignTagsPopover({
       </PopoverContent>
     </Popover>
   );
-}
+};

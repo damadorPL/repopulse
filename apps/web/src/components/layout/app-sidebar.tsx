@@ -25,8 +25,10 @@ import { cn } from "@/lib/utils";
 import type { DepsSidebarInfo } from "@/server/deps-status";
 import type { SidebarTag } from "@/server/queries/feed";
 
-function CountBadge({ count, accent = false }: { count: number; accent?: boolean }) {
-  if (count <= 0) return null;
+const CountBadge = ({ count, accent = false }: { count: number; accent?: boolean }) => {
+  if (count <= 0) {
+    return null;
+  }
   return (
     <span
       className={cn(
@@ -37,9 +39,9 @@ function CountBadge({ count, accent = false }: { count: number; accent?: boolean
       {count > 999 ? "999+" : count}
     </span>
   );
-}
+};
 
-function NavLink({
+const NavLink = ({
   href,
   active,
   icon,
@@ -51,25 +53,31 @@ function NavLink({
   icon: ReactNode;
   children: ReactNode;
   badge?: ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      prefetch={false}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0",
-        active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
-      )}
-    >
-      {icon}
-      <span className="min-w-0 truncate">{children}</span>
-      {badge}
-    </Link>
-  );
-}
+}) => (
+  <Link
+    href={href}
+    prefetch={false}
+    aria-current={active ? "page" : undefined}
+    className={cn(
+      "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0",
+      active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
+    )}
+  >
+    {icon}
+    <span className="min-w-0 truncate">{children}</span>
+    {badge}
+  </Link>
+);
 
-export function AppSidebar({
+const hasText = (value: string | undefined): boolean => value !== undefined && value !== "";
+
+const isUnfiltered = (filters: ReturnType<typeof parseFeedFilters>): boolean =>
+  !hasText(filters.tagSlug) &&
+  !hasText(filters.repositoryId) &&
+  !hasText(filters.searchQuery) &&
+  filters.semverType === undefined;
+
+export const AppSidebar = ({
   tags,
   totalUnread,
   repositoryCount,
@@ -83,7 +91,7 @@ export function AppSidebar({
   dependencies?: DepsSidebarInfo;
   /** The super admin also sees the admin panel (instance settings: access, email, release history). */
   isSuperAdmin?: boolean;
-}) {
+}) => {
   const unread = useOptionalUnread();
   const activeTags = unread?.tags ?? tags;
   const activeTotalUnread = unread?.totalUnread ?? totalUnread;
@@ -91,7 +99,7 @@ export function AppSidebar({
   const searchParams = useSearchParams();
   const onFeed = pathname === "/";
   const filters = parseFeedFilters(searchParams);
-  const unfiltered = !filters.tagSlug && !filters.repositoryId && !filters.searchQuery && !filters.semverType;
+  const unfiltered = isUnfiltered(filters);
 
   return (
     <nav aria-label="Main" className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-4">
@@ -126,7 +134,7 @@ export function AppSidebar({
         >
           Tracked Repositories
         </NavLink>
-        {dependencies?.enabled ? (
+        {dependencies?.enabled === true ? (
           <NavLink
             href="/dependencies"
             active={pathname === "/dependencies" || pathname.startsWith("/dependencies/")}
@@ -193,4 +201,4 @@ export function AppSidebar({
       </div>
     </nav>
   );
-}
+};

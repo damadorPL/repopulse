@@ -12,25 +12,22 @@ import {
   requiresPythonOverlaps,
   selectTarget,
   slugifyGroupName,
-  type DepsPolicy,
-  type PlanDependency,
 } from "./plan.js";
+import type { DepsPolicy, PlanDependency } from "./plan.js";
 import type { RegistryVersion } from "./registries/types.js";
 
 const NOW = new Date("2026-11-03T12:00:00Z");
 const daysAgo = (days: number): Date => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
 
-function v(version: string, ageDays = 30, extra: Partial<RegistryVersion> = {}): RegistryVersion {
-  return {
-    version,
-    publishedAt: daysAgo(ageDays),
-    deprecated: false,
-    yanked: false,
-    requiresPython: null,
-    sha256: [],
-    ...extra,
-  };
-}
+const v = (version: string, ageDays = 30, extra: Partial<RegistryVersion> = {}): RegistryVersion => ({
+  version,
+  publishedAt: daysAgo(ageDays),
+  deprecated: false,
+  yanked: false,
+  requiresPython: null,
+  sha256: [],
+  ...extra,
+});
 
 const POLICY: DepsPolicy = {
   maxUpdateLevel: "MINOR",
@@ -55,22 +52,24 @@ const npmDep = (
   ...extra,
 });
 
-describe("classifyUpdate", () => {
+describe(classifyUpdate, () => {
   it("matches classifySemver thresholds", () => {
-    expect(classifyUpdate("1.2.3", "2.0.0", "NPM")).toBe("MAJOR");
-    expect(classifyUpdate("0.2.3", "0.3.0", "NPM")).toBe("MAJOR");
-    expect(classifyUpdate("1.2.3", "1.3.0", "NPM")).toBe("MINOR");
-    expect(classifyUpdate("1.2.3", "1.2.4", "NPM")).toBe("PATCH");
-    expect(classifyUpdate("0.0.3", "0.0.4", "NPM")).toBe("PATCH");
-    expect(classifyUpdate("1.2.3", "2.0.0-rc.1", "NPM")).toBe("PRERELEASE");
-    expect(classifyUpdate("1.2", "1.2.0.1", "PYPI")).toBe("PATCH");
-    expect(classifyUpdate("1.2", "1.2.post1", "PYPI")).toBe("PATCH");
-    expect(classifyUpdate("2024.1", "2025.1", "PYPI")).toBe("MAJOR");
-    expect(classifyUpdate("1.0", "1.0.0", "PYPI")).toBe("OTHER");
+    expect([
+      classifyUpdate("1.2.3", "2.0.0", "NPM"),
+      classifyUpdate("0.2.3", "0.3.0", "NPM"),
+      classifyUpdate("1.2.3", "1.3.0", "NPM"),
+      classifyUpdate("1.2.3", "1.2.4", "NPM"),
+      classifyUpdate("0.0.3", "0.0.4", "NPM"),
+      classifyUpdate("1.2.3", "2.0.0-rc.1", "NPM"),
+      classifyUpdate("1.2", "1.2.0.1", "PYPI"),
+      classifyUpdate("1.2", "1.2.post1", "PYPI"),
+      classifyUpdate("2024.1", "2025.1", "PYPI"),
+      classifyUpdate("1.0", "1.0.0", "PYPI"),
+    ]).toStrictEqual(["MAJOR", "MAJOR", "MINOR", "PATCH", "PATCH", "PRERELEASE", "PATCH", "PATCH", "MAJOR", "OTHER"]);
   });
 });
 
-describe("selectTarget", () => {
+describe(selectTarget, () => {
   it("targets the newest minor while showing the major as latest (maxUpdateLevel = MINOR)", () => {
     const result = selectTarget([v("18.2.0"), v("18.3.1"), v("19.0.0")], npmDep("^18.2.0", "18.2.0"), POLICY, NOW);
     expect(result).toMatchObject({
@@ -100,7 +99,7 @@ describe("selectTarget", () => {
     expect(tooNew).toMatchObject({ status: "TOO_NEW", consideredVersion: "1.1.0", targetVersion: null });
     const fallback = selectTarget([v("1.0.0"), v("1.0.5", 10), v("1.1.0", 1)], npmDep("^1.0.0", "1.0.0"), POLICY, NOW);
     expect(fallback).toMatchObject({ status: "OUTDATED", targetVersion: "1.0.5" });
-    expect(fallback.targetReleasedAt).toEqual(daysAgo(10));
+    expect(fallback.targetReleasedAt).toStrictEqual(daysAgo(10));
   });
 
   it("never targets deprecated or yanked versions", () => {
@@ -183,7 +182,8 @@ describe("selectTarget", () => {
     expect(selectTarget([v("1.2"), v("1.2.5"), v("1.3")], dep, POLICY, NOW)).toMatchObject({
       status: "OUTDATED",
       targetVersion: "1.2.5",
-      newDeclared: ">=1.2,<1.3", // precision kept: 1.2.5 → "1.2"
+      // precision kept: 1.2.5 → "1.2"
+      newDeclared: ">=1.2,<1.3",
     });
   });
 
@@ -236,8 +236,8 @@ describe("selectTarget", () => {
       newDeclared: "==1.1",
       latestVersion: "1.1",
     });
-    expect(requiresPythonOverlaps(">=3.8", "^3.11", "poetry")).toBe(true);
-    expect(requiresPythonOverlaps("<3", ">=3.9")).toBe(false);
+    expect(requiresPythonOverlaps(">=3.8", "^3.11", "poetry")).toBeTruthy();
+    expect(requiresPythonOverlaps("<3", ">=3.9")).toBeFalsy();
   });
 
   it("uses the declared lower bound without a lockfile and handles Poetry syntax", () => {
@@ -305,19 +305,23 @@ describe("selectTarget", () => {
 
 describe("ignore rules", () => {
   it("validates patterns", () => {
-    for (const ok of ["react", "@types/*", "*-plugin", "*eslint*", "*", "zope.interface"])
-      expect([ok, isValidIgnorePattern(ok)]).toEqual([ok, true]);
-    for (const bad of ["", "re*ct", "**", "a b", "@types/**x"])
-      expect([bad, isValidIgnorePattern(bad)]).toEqual([bad, false]);
+    for (const ok of ["react", "@types/*", "*-plugin", "*eslint*", "*", "zope.interface"]) {
+      expect([ok, isValidIgnorePattern(ok)]).toStrictEqual([ok, true]);
+    }
+    for (const bad of ["", "re*ct", "**", "a b", "@types/**x"]) {
+      expect([bad, isValidIgnorePattern(bad)]).toStrictEqual([bad, false]);
+    }
   });
 
   it("matches globs (PyPI names normalized)", () => {
-    expect(ignorePatternMatches("@types/*", "@types/node", "NPM")).toBe(true);
-    expect(ignorePatternMatches("*-plugin", "eslint-plugin", "NPM")).toBe(true);
-    expect(ignorePatternMatches("*eslint*", "typescript-eslint-parser", "NPM")).toBe(true);
-    expect(ignorePatternMatches("react", "react-dom", "NPM")).toBe(false);
-    expect(ignorePatternMatches("Zope.Interface", "zope-interface", "PYPI")).toBe(true);
-    expect(ignorePatternMatches("django*", "Django_Rest", "PYPI")).toBe(true);
+    expect([
+      ignorePatternMatches("@types/*", "@types/node", "NPM"),
+      ignorePatternMatches("*-plugin", "eslint-plugin", "NPM"),
+      ignorePatternMatches("*eslint*", "typescript-eslint-parser", "NPM"),
+      ignorePatternMatches("react", "react-dom", "NPM"),
+      ignorePatternMatches("Zope.Interface", "zope-interface", "PYPI"),
+      ignorePatternMatches("django*", "Django_Rest", "PYPI"),
+    ]).toStrictEqual([true, true, true, false, true, true]);
   });
 
   it("zod schema accepts valid rules and rejects bad ones", () => {
@@ -326,15 +330,18 @@ describe("ignore rules", () => {
         { name: "react", versions: ">=19" },
         { name: "django", versions: "" },
       ]),
-    ).toEqual([{ name: "react", versions: ">=19" }, { name: "django" }]);
-    expect(ignoreRulesSchema.safeParse([{ name: "re*ct" }]).success).toBe(false);
-    expect(ignoreRulesSchema.safeParse([{ name: "a", versions: "not a range" }]).success).toBe(false);
-    expect(ignoreRulesSchema.safeParse([{ name: "a", extra: 1 }]).success).toBe(false);
-    expect(ignoreRulesSchema.safeParse(Array.from({ length: 51 }, () => ({ name: "a" }))).success).toBe(false);
+    ).toStrictEqual([
+      { name: "react", versions: ">=19" },
+      { name: "django", versions: undefined },
+    ]);
+    expect(ignoreRulesSchema.safeParse([{ name: "re*ct" }]).success).toBeFalsy();
+    expect(ignoreRulesSchema.safeParse([{ name: "a", versions: "not a range" }]).success).toBeFalsy();
+    expect(ignoreRulesSchema.safeParse([{ name: "a", extra: 1 }]).success).toBeFalsy();
+    expect(ignoreRulesSchema.safeParse(Array.from({ length: 51 }, () => ({ name: "a" }))).success).toBeFalsy();
   });
 });
 
-describe("groupUpdates", () => {
+describe(groupUpdates, () => {
   const updates = [
     { ecosystem: "NPM" as const, name: "react", manifestPath: "apps/web/package.json", level: "MAJOR" as const },
     { ecosystem: "NPM" as const, name: "react", manifestPath: "package.json", level: "MAJOR" as const },
@@ -345,13 +352,13 @@ describe("groupUpdates", () => {
 
   it("SINGLE", () => {
     const groups = groupUpdates(updates, "SINGLE");
-    expect(groups.map((g) => [g.groupKey, g.updates.length])).toEqual([["all", 5]]);
-    expect(groups[0]!.updates.map((u) => u.name)).toEqual(["@types/node", "axios", "django", "react", "react"]);
+    expect(groups.map((g) => [g.groupKey, g.updates.length])).toStrictEqual([["all", 5]]);
+    expect(groups[0]?.updates.map((u) => u.name)).toStrictEqual(["@types/node", "axios", "django", "react", "react"]);
   });
 
   it("SEPARATE_MAJORS with majors last and PR slots", () => {
     const groups = groupUpdates(updates, "SEPARATE_MAJORS", 2);
-    expect(groups.map((g) => [g.groupKey, g.updates.length, g.isMajor, g.hasPrSlot])).toEqual([
+    expect(groups.map((g) => [g.groupKey, g.updates.length, g.isMajor, g.hasPrSlot])).toStrictEqual([
       ["all", 2, false, true],
       ["major-axios", 1, true, true],
       ["major-react", 2, true, false],
@@ -360,34 +367,38 @@ describe("groupUpdates", () => {
 
   it("PER_DEPENDENCY", () => {
     const groups = groupUpdates(updates, "PER_DEPENDENCY");
-    expect(groups.map((g) => g.groupKey)).toEqual(["npm-types-node", "pypi-django", "npm-axios", "npm-react"]);
+    expect(groups.map((g) => g.groupKey)).toStrictEqual(["npm-types-node", "pypi-django", "npm-axios", "npm-react"]);
   });
 
   it("slugifies and validates group keys at boundaries", () => {
-    expect(slugifyGroupName("@types/node")).toBe("types-node");
-    expect(slugifyGroupName("Zope.Interface")).toBe("zope-interface");
-    expect(slugifyGroupName("@@@")).toBe("dep");
-    expect(slugifyGroupName("a".repeat(100))).toHaveLength(60);
+    expect([
+      slugifyGroupName("@types/node"),
+      slugifyGroupName("Zope.Interface"),
+      slugifyGroupName("@@@"),
+      slugifyGroupName("a".repeat(100)).length,
+    ]).toStrictEqual(["types-node", "zope-interface", "dep", 60]);
 
-    expect(isValidGroupKey("a")).toBe(true);
-    expect(isValidGroupKey("9")).toBe(true);
-    expect(isValidGroupKey("a".repeat(80))).toBe(true);
-    expect(isValidGroupKey("a".repeat(81))).toBe(false);
-    expect(isValidGroupKey("")).toBe(false);
-    expect(isValidGroupKey("-a")).toBe(false);
-    expect(isValidGroupKey("a-")).toBe(false);
-    expect(isValidGroupKey("A")).toBe(false);
-    expect(isValidGroupKey("a/b")).toBe(false);
+    expect([
+      isValidGroupKey("a"),
+      isValidGroupKey("9"),
+      isValidGroupKey("a".repeat(80)),
+      isValidGroupKey("a".repeat(81)),
+      isValidGroupKey(""),
+      isValidGroupKey("-a"),
+      isValidGroupKey("a-"),
+      isValidGroupKey("A"),
+      isValidGroupKey("a/b"),
+    ]).toStrictEqual([true, true, true, false, false, false, false, false, false]);
   });
 });
 
-describe("groupCapability", () => {
+describe(groupCapability, () => {
   it("allows manifest-only updates", () => {
     expect(
       groupCapability([{ path: "requirements.txt", packageManager: "PIP", lockfilePath: null }], {
         lockfileRegeneration: false,
       }),
-    ).toEqual({ canCreatePr: true, needsLockfile: false, lockfiles: [], reason: null });
+    ).toStrictEqual({ canCreatePr: true, needsLockfile: false, lockfiles: [], reason: null });
   });
 
   it("needs the sandbox for lockfiles", () => {
@@ -413,8 +424,8 @@ describe("groupCapability", () => {
       { path: "requirements.in", packageManager: "PIP_TOOLS" as const, lockfilePath: "requirements.txt" },
     ]) {
       const capability = groupCapability([manifest], { lockfileRegeneration: true });
-      expect([manifest.packageManager, capability.canCreatePr]).toEqual([manifest.packageManager, false]);
-      expect(capability.reason).toMatch(/check only|binary/);
+      expect([manifest.packageManager, capability.canCreatePr]).toStrictEqual([manifest.packageManager, false]);
+      expect(capability.reason).toMatch(/check only|binary/u);
     }
   });
 });

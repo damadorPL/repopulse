@@ -2,13 +2,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { createUrlSearchSyncState, reconcileUrlSearchQuery, type UrlSearchSyncState } from "@/lib/url-search";
+import { createUrlSearchSyncState, reconcileUrlSearchQuery } from "@/lib/url-search";
+import type { UrlSearchSyncState } from "@/lib/url-search";
 
 /**
  * Keeps a search input synchronized with URL query changes made externally (back/forward,
  * "Clear" links) while ignoring in-flight navigations triggered by the input itself.
  */
-export function useUrlSearchSync(urlQuery: string) {
+export const useUrlSearchSync = (urlQuery: string) => {
   const [syncState, setSyncState] = useState<UrlSearchSyncState>(() => createUrlSearchSyncState(urlQuery));
   const [value, setValue] = useState(urlQuery);
   const [resetNonce, setResetNonce] = useState(0);
@@ -33,29 +34,36 @@ export function useUrlSearchSync(urlQuery: string) {
     }
   }, [resetNonce]);
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timerRef.current);
+    },
+    [],
+  );
 
-  function recordPush(rawQuery: string): string {
+  const recordPush = (rawQuery: string): string => {
     const trimmed = rawQuery.trim();
     setSyncState((prev) => {
       const expected = prev.pendingPushes.at(-1) ?? prev.lastUrlQuery;
-      if (trimmed === expected) return prev;
+      if (trimmed === expected) {
+        return prev;
+      }
       return {
         lastUrlQuery: prev.lastUrlQuery,
         pendingPushes: [...prev.pendingPushes, trimmed],
       };
     });
     return trimmed;
-  }
+  };
 
-  function schedulePush(delayMs: number, fn: () => void) {
+  const schedulePush = (delayMs: number, fn: () => void) => {
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(fn, delayMs);
-  }
+  };
 
-  function cancelPush() {
+  const cancelPush = () => {
     clearTimeout(timerRef.current);
-  }
+  };
 
   return { value, setValue, recordPush, schedulePush, cancelPush };
-}
+};

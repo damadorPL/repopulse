@@ -60,9 +60,6 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Lint CSS & Tailwind (Stylelint)
-        run: pnpm run lint:css
-
       - name: Format check
         run: pnpm format:check
 

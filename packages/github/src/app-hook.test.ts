@@ -21,21 +21,27 @@ interface Call {
   body: unknown;
 }
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
+const json = (body: unknown, status = 200) =>
+  Response.json(body, {
     status,
     headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999" },
   });
-}
 
-function fakeFetch(handler: (call: Call) => Response) {
+const urlOf = (input: string | URL | Request): URL => {
+  if (typeof input === "string") {
+    return new URL(input);
+  }
+  return input instanceof URL ? input : new URL(input.url);
+};
+
+const fakeFetch = (handler: (call: Call) => Response) => {
   const calls: Call[] = [];
   const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const url = urlOf(input);
     const headers: Record<string, string> = {};
-    new Headers(init?.headers).forEach((value, key) => {
+    for (const [key, value] of new Headers(init?.headers).entries()) {
       headers[key] = value;
-    });
+    }
     const call: Call = {
       method: init?.method ?? "GET",
       url,
@@ -46,9 +52,9 @@ function fakeFetch(handler: (call: Call) => Response) {
     return handler(call);
   });
   return { fetch: fetch as unknown as typeof globalThis.fetch, calls };
-}
+};
 
-describe("updateAppWebhookConfig", () => {
+describe(updateAppWebhookConfig, () => {
   it("PATCHes /app/hook/config with the App JWT, url, json content type and secret", async () => {
     const { fetch, calls } = fakeFetch(() =>
       json({
@@ -64,16 +70,22 @@ describe("updateAppWebhookConfig", () => {
       { fetch },
     );
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.method).toBe("PATCH");
-    expect(calls[0]?.url.pathname).toBe("/app/hook/config");
-    expect(calls[0]?.headers.authorization).toMatch(/^bearer /i);
-    expect(calls[0]?.body).toEqual({
-      url: "https://pulse.example.com/api/github-app/webhook",
-      content_type: "json",
-      insecure_ssl: "0",
-      secret: SECRET,
+    expect({
+      method: calls[0]?.method,
+      pathname: calls[0]?.url.pathname,
+      body: calls[0]?.body,
+    }).toStrictEqual({
+      method: "PATCH",
+      pathname: "/app/hook/config",
+      body: {
+        url: "https://pulse.example.com/api/github-app/webhook",
+        content_type: "json",
+        insecure_ssl: "0",
+        secret: SECRET,
+      },
     });
-    expect(config).toEqual({
+    expect(calls[0]?.headers.authorization).toMatch(/^bearer /iu);
+    expect(config).toStrictEqual({
       url: "https://pulse.example.com/api/github-app/webhook",
       contentType: "json",
       hasSecret: true,
@@ -96,14 +108,14 @@ describe("updateAppWebhookConfig", () => {
   it("rejects malformed or non-https URLs and short secrets before any request", async () => {
     const { fetch } = fakeFetch(() => json({}));
     await expect(updateAppWebhookConfig(AUTH, { url: "not a url", contentType: "json" }, { fetch })).rejects.toThrow(
-      /valid URL/,
+      /valid URL/u,
     );
     await expect(
       updateAppWebhookConfig(AUTH, { url: "http://x.example/hook", contentType: "json" }, { fetch }),
-    ).rejects.toThrow(/https/);
+    ).rejects.toThrow(/https/u);
     await expect(
       updateAppWebhookConfig(AUTH, { url: "https://x.example/hook", secret: "short", contentType: "json" }, { fetch }),
-    ).rejects.toThrow(/16/);
+    ).rejects.toThrow(/16/u);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -113,16 +125,16 @@ describe("updateAppWebhookConfig", () => {
       AUTH,
       { url: "https://x.example/hook", secret: SECRET, contentType: "json" },
       { fetch },
-    ).catch((e: unknown) => e);
+    ).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(GitHubAppAuthError);
     expect((error as Error).message).not.toContain(SECRET);
   });
 });
 
-describe("getAppWebhookConfig", () => {
-  it("maps an unconfigured hook, unknown content_type, insecure_ssl '1', and 401/rate-limit errors", async () => {
+describe(getAppWebhookConfig, () => {
+  it("maps an unconfigured hook, unknown content_type and insecure_ssl '1'", async () => {
     const { fetch, calls } = fakeFetch(() => json({ url: "", content_type: "form", insecure_ssl: 0 }));
-    await expect(getAppWebhookConfig(AUTH, { fetch })).resolves.toEqual({
+    await expect(getAppWebhookConfig(AUTH, { fetch })).resolves.toStrictEqual({
       url: null,
       contentType: "form",
       hasSecret: false,
@@ -134,13 +146,15 @@ describe("getAppWebhookConfig", () => {
     const { fetch: oddFetch } = fakeFetch(() =>
       json({ url: "https://x.io/h", content_type: "xml", insecure_ssl: "1", secret: "***" }),
     );
-    await expect(getAppWebhookConfig(AUTH, { fetch: oddFetch })).resolves.toEqual({
+    await expect(getAppWebhookConfig(AUTH, { fetch: oddFetch })).resolves.toStrictEqual({
       url: "https://x.io/h",
       contentType: null,
       hasSecret: true,
       insecureSsl: true,
     });
+  });
 
+  it("maps 401 and rate-limit errors", async () => {
     const { fetch: unauthFetch } = fakeFetch(() => json({ message: "Bad credentials" }, 401));
     await expect(getAppWebhookConfig(AUTH, { fetch: unauthFetch })).rejects.toBeInstanceOf(GitHubAppAuthError);
 
@@ -149,15 +163,15 @@ describe("getAppWebhookConfig", () => {
   });
 });
 
-describe("verifyWebhookSignature", () => {
+describe(verifyWebhookSignature, () => {
   const body = JSON.stringify({ zen: "Keep it logically awesome.", hook_id: 1 });
   const valid = `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
 
   it("accepts GitHub's signature for the raw body (string, Buffer, or padded with whitespace)", () => {
-    expect(verifyWebhookSignature(body, valid, SECRET)).toBe(true);
-    expect(verifyWebhookSignature(body, `  ${valid} \n`, SECRET)).toBe(true);
-    expect(verifyWebhookSignature(Buffer.from(body), valid, SECRET)).toBe(true);
-    expect(verifyWebhookSignature(body, valid.toUpperCase().replace("SHA256=", "sha256="), SECRET)).toBe(true);
+    expect(verifyWebhookSignature(body, valid, SECRET)).toBeTruthy();
+    expect(verifyWebhookSignature(body, `  ${valid} \n`, SECRET)).toBeTruthy();
+    expect(verifyWebhookSignature(Buffer.from(body), valid, SECRET)).toBeTruthy();
+    expect(verifyWebhookSignature(body, valid.toUpperCase().replace("SHA256=", "sha256="), SECRET)).toBeTruthy();
     expect(signWebhookPayload(body, SECRET)).toBe(valid);
   });
 
@@ -169,18 +183,20 @@ describe("verifyWebhookSignature", () => {
         "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17",
         "It's a Secret to Everybody",
       ),
-    ).toBe(true);
+    ).toBeTruthy();
   });
 
-  it("rejects a wrong secret, a changed body, and malformed or missing headers", () => {
-    expect(verifyWebhookSignature(body, valid, "another-secret-value")).toBe(false);
-    expect(verifyWebhookSignature(`${body} `, valid, SECRET)).toBe(false);
-    expect(verifyWebhookSignature(body, null, SECRET)).toBe(false);
-    expect(verifyWebhookSignature(body, "", SECRET)).toBe(false);
-    expect(verifyWebhookSignature(body, valid.replace("sha256=", "sha1="), SECRET)).toBe(false);
-    expect(verifyWebhookSignature(body, `sha256=${"z".repeat(64)}`, SECRET)).toBe(false);
-    expect(verifyWebhookSignature(body, valid.slice(0, -2), SECRET)).toBe(false);
-    expect(verifyWebhookSignature(body, `${valid}00`, SECRET)).toBe(false);
-    expect(verifyWebhookSignature(body, valid, "")).toBe(false);
+  it.each([
+    ["wrong secret", body, valid, "another-secret-value"],
+    ["changed body", `${body} `, valid, SECRET],
+    ["null header", body, null, SECRET],
+    ["empty header", body, "", SECRET],
+    ["sha1 prefix", body, valid.replace("sha256=", "sha1="), SECRET],
+    ["non-hex digest", body, `sha256=${"z".repeat(64)}`, SECRET],
+    ["short digest", body, valid.slice(0, -2), SECRET],
+    ["long digest", body, `${valid}00`, SECRET],
+    ["empty secret", body, valid, ""],
+  ])("rejects %s", (_label, payload, signature, secret) => {
+    expect(verifyWebhookSignature(payload, signature, secret)).toBeFalsy();
   });
 });

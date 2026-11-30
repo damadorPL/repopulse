@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { feedFiltersKey, feedHref, parseFeedFilters, parseReleaseParam } from "./feed-filters";
 
-describe("parseFeedFilters", () => {
+describe(parseFeedFilters, () => {
   it("defaults to all releases, newest first", () => {
-    expect(parseFeedFilters({})).toEqual({
+    expect(parseFeedFilters({})).toStrictEqual({
       tagSlug: undefined,
       repositoryId: undefined,
       onlyUnread: false,
@@ -18,7 +18,7 @@ describe("parseFeedFilters", () => {
     const filters = parseFeedFilters(
       new URLSearchParams("tag=self-hosted&repo=clx123&unread=1&semver=major&q=%20breaking%20&sort=oldest"),
     );
-    expect(filters).toEqual({
+    expect(filters).toStrictEqual({
       tagSlug: "self-hosted",
       repositoryId: "clx123",
       onlyUnread: true,
@@ -34,7 +34,7 @@ describe("parseFeedFilters", () => {
     expect(filters.repositoryId).toBeUndefined();
     expect(filters.semverType).toBeUndefined();
     expect(filters.sort).toBe("newest");
-    expect(filters.onlyUnread).toBe(false);
+    expect(filters.onlyUnread).toBeFalsy();
   });
 
   it("uses the first value of repeated params and caps the search length", () => {
@@ -44,7 +44,7 @@ describe("parseFeedFilters", () => {
   });
 });
 
-describe("feedHref", () => {
+describe(feedHref, () => {
   it("omits defaults", () => {
     expect(feedHref()).toBe("/");
     expect(feedHref({ onlyUnread: false, sort: "newest" })).toBe("/");
@@ -60,7 +60,7 @@ describe("feedHref", () => {
     });
     const href = feedHref(filters, "rel_1");
     const params = new URLSearchParams(href.slice(2));
-    expect(parseFeedFilters(params)).toEqual(filters);
+    expect(parseFeedFilters(params)).toStrictEqual(filters);
     expect(parseReleaseParam(params)).toBe("rel_1");
   });
 

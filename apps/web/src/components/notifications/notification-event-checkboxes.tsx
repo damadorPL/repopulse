@@ -8,14 +8,14 @@ import {
   NOTIFICATION_EVENT_HINTS,
   NOTIFICATION_EVENT_LABELS,
   NOTIFICATION_EVENTS,
-  type NotificationEventValue,
 } from "@/lib/notification-events";
+import type { NotificationEventValue } from "@/lib/notification-events";
 
 /**
  * "Notify about" checkboxes of a notification rule. A tag-scoped rule supports only
  * releases (dependency projects have no tags), so the other two are disabled and shown unchecked.
  */
-export function NotificationEventCheckboxes({
+export const NotificationEventCheckboxes = ({
   idPrefix,
   value,
   onChange,
@@ -27,10 +27,10 @@ export function NotificationEventCheckboxes({
   onChange: (next: NotificationEventValue[]) => void;
   tagScoped: boolean;
   disabled?: boolean;
-}) {
-  function toggle(event: NotificationEventValue, checked: boolean) {
+}) => {
+  const toggle = (event: NotificationEventValue, checked: boolean) => {
     onChange(normalizeEvents(checked ? [...value, event] : value.filter((e) => e !== event)));
-  }
+  };
 
   return (
     <fieldset className="grid gap-2" disabled={disabled}>
@@ -44,7 +44,9 @@ export function NotificationEventCheckboxes({
               className="mt-0.5"
               checked={allowed && value.includes(event)}
               disabled={disabled || !allowed}
-              onCheckedChange={(checked) => toggle(event, checked === true)}
+              onCheckedChange={(checked) => {
+                toggle(event, checked === true);
+              }}
             />
             <span className={allowed ? "grid gap-0.5" : "grid gap-0.5 opacity-60"}>
               {NOTIFICATION_EVENT_LABELS[event]}
@@ -64,4 +66,4 @@ export function NotificationEventCheckboxes({
       ) : null}
     </fieldset>
   );
-}
+};

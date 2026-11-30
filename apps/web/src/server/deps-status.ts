@@ -1,7 +1,8 @@
 import { cache } from "react";
 
 import { INSTANCE_SETTINGS_ID, loadDepsEnabled, prisma } from "@repopulse/db";
-import { DEPS_WORKER_HEARTBEAT_KEY, type DepsWorkerHeartbeat } from "@repopulse/deps/limits";
+import { DEPS_WORKER_HEARTBEAT_KEY } from "@repopulse/deps/limits";
+import type { DepsWorkerHeartbeat } from "@repopulse/deps/limits";
 
 import { readDepsEnabledCached } from "@/server/deps-enabled-cache";
 import { getRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/realtime";
@@ -12,12 +13,13 @@ import { getRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/realt
  */
 
 /** Admin → Dependencies switch. Cached 15 s in-memory + memoized per request. */
-export const isDepsEnabled = cache(async (): Promise<boolean> => readDepsEnabledCached(() => loadDepsEnabled(prisma)));
+export const isDepsEnabled = cache(
+  async (): Promise<boolean> => await readDepsEnabledCached(async () => await loadDepsEnabled(prisma)),
+);
 
 /** The user's projects with at least one `OUTDATED` update (the sidebar badge). */
-export async function countOutdatedDependencyProjects(userId: string): Promise<number> {
-  return prisma.dependencyProject.count({ where: { userId, updates: { some: { status: "OUTDATED" } } } });
-}
+export const countOutdatedDependencyProjects = async (userId: string): Promise<number> =>
+  await prisma.dependencyProject.count({ where: { userId, updates: { some: { status: "OUTDATED" } } } });
 
 export interface DepsSidebarInfo {
   /** `false` hides the "Dependencies" link. */
@@ -39,19 +41,23 @@ export type DepsWorkerStatus =
   /** Redis is not configured or did not answer, so the status is unknown. */
   | { state: "unknown" };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 /** Validates the heartbeat JSON; anything malformed counts as missing. */
-export function parseDepsWorkerHeartbeat(raw: string | null): DepsWorkerStatus {
-  if (!raw) return { state: "missing" };
+export const parseDepsWorkerHeartbeat = (raw: string | null): DepsWorkerStatus => {
+  if (raw === null || raw === "") {
+    return { state: "missing" };
+  }
   try {
     const value: unknown = JSON.parse(raw);
-    if (!isRecord(value)) return { state: "missing" };
+    if (!isRecord(value)) {
+      return { state: "missing" };
+    }
     const at = typeof value.at === "string" ? new Date(value.at) : null;
-    if (!at || Number.isNaN(at.getTime())) return { state: "missing" };
-    const sandbox = value.sandbox;
+    if (!at || Number.isNaN(at.getTime())) {
+      return { state: "missing" };
+    }
+    const { sandbox } = value;
     const sandboxTools =
       typeof sandbox === "object" && sandbox !== null && "tools" in sandbox ? sandbox.tools : undefined;
     const tools =
@@ -64,29 +70,29 @@ export function parseDepsWorkerHeartbeat(raw: string | null): DepsWorkerStatus {
   } catch {
     return { state: "missing" };
   }
-}
+};
 
 /**
  * Whether lockfile regeneration is available: `deps-worker` is running (fresh heartbeat) and its last probe of the
  * sandbox succeeded. Without it, groups that need a lockfile can't get an update PR (the worker would refuse them).
  */
-export function lockfileRegenerationAvailable(status: DepsWorkerStatus): boolean {
-  return status.state === "running" && status.sandbox !== null;
-}
+export const lockfileRegenerationAvailable = (status: DepsWorkerStatus): boolean =>
+  status.state === "running" && status.sandbox !== null;
 
 /** {@link lockfileRegenerationAvailable} for the current heartbeat (Redis down or no heartbeat → `false`). */
-export async function readLockfileRegenerationAvailable(): Promise<boolean> {
-  return lockfileRegenerationAvailable(await readDepsWorkerStatus());
-}
+export const readLockfileRegenerationAvailable = async (): Promise<boolean> =>
+  lockfileRegenerationAvailable(await readDepsWorkerStatus());
 
-export async function readDepsWorkerStatus(): Promise<DepsWorkerStatus> {
-  if (!isRealtimeConfigured()) return { state: "unknown" };
+export const readDepsWorkerStatus = async (): Promise<DepsWorkerStatus> => {
+  if (!isRealtimeConfigured()) {
+    return { state: "unknown" };
+  }
   try {
     return parseDepsWorkerHeartbeat(await withRedisTimeout(getRedis().get(DEPS_WORKER_HEARTBEAT_KEY)));
   } catch {
     return { state: "unknown" };
   }
-}
+};
 
 export interface DepsAdminView {
   enabled: boolean;
@@ -100,7 +106,7 @@ export interface DepsAdminView {
 }
 
 /** Admin → Dependencies: instance-wide numbers (super admin only, so no user scope). */
-export async function getDepsAdminView(): Promise<DepsAdminView> {
+export const getDepsAdminView = async (): Promise<DepsAdminView> => {
   const [settings, worker, projects, users, outdatedProjects, openPullRequests] = await Promise.all([
     prisma.instanceSettings.findUnique({
       where: { id: INSTANCE_SETTINGS_ID },
@@ -117,9 +123,11 @@ export async function getDepsAdminView(): Promise<DepsAdminView> {
     prisma.dependencyProject.count({ where: { updates: { some: { status: "OUTDATED" } } } }),
     prisma.dependencyPullRequest.count({ where: { state: "OPEN" } }),
   ]);
-  const appConfigured = Boolean(
-    settings?.githubAppId && settings.githubAppSlug && settings.githubAppPrivateKeyEncrypted,
-  );
+  const appConfigured =
+    settings !== null &&
+    settings.githubAppId !== null &&
+    Boolean(settings.githubAppSlug) &&
+    Boolean(settings.githubAppPrivateKeyEncrypted);
   return {
     enabled: settings?.depsEnabled ?? false,
     worker,
@@ -129,4 +137,4 @@ export async function getDepsAdminView(): Promise<DepsAdminView> {
     outdatedProjects,
     openPullRequests,
   };
-}
+};

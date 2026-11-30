@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 import {
   createRedisConnection,
   createReleaseBackfillQueue,
@@ -5,12 +7,8 @@ import {
   createSchedulerQueue,
   publishUserEvent,
   userEventsChannel,
-  type RealtimeEvent,
-  type Redis,
-  type ReleaseBackfillQueue,
-  type RepoPollQueue,
-  type SchedulerQueue,
 } from "@repopulse/queue";
+import type { RealtimeEvent, Redis, ReleaseBackfillQueue, RepoPollQueue, SchedulerQueue } from "@repopulse/queue";
 
 /**
  * Server-side Redis access for apps/web: the `repo-poll` producer used by "Sync now", the
@@ -21,7 +19,7 @@ import {
  */
 
 /** Upper bound for a single Redis round trip from a request handler. */
-const REDIS_REQUEST_TIMEOUT_MS = 5_000;
+const REDIS_REQUEST_TIMEOUT_MS = 5000;
 
 export type UserEventListener = (raw: string) => void;
 
@@ -38,9 +36,7 @@ export class RealtimeUnavailableError extends Error {
   }
 }
 
-export function isRealtimeConfigured(): boolean {
-  return Boolean(process.env.REDIS_URL);
-}
+export const isRealtimeConfigured = (): boolean => Boolean(process.env.REDIS_URL);
 
 // Cached on globalThis: Next.js dev HMR re-evaluates modules and would leak connections.
 declare global {
@@ -58,108 +54,151 @@ const globalForRealtime = globalThis;
  * instead of queueing or buffering offline commands, so `maxRetriesPerRequest: 1` and
  * `enableOfflineQueue: false` are set here.
  */
-export function getRedis(): Redis {
-  if (!isRealtimeConfigured())
+export const getRedis = (): Redis => {
+  if (!isRealtimeConfigured()) {
     throw new RealtimeUnavailableError("Background sync is not configured (REDIS_URL is not set).");
+  }
   if (!globalForRealtime.repopulseRedis) {
     const redis = createRedisConnection({
       connectionName: "repopulse-web",
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
-      connectTimeout: 5_000,
+      connectTimeout: 5000,
     });
-    redis.on("error", (err) => console.error(`[realtime] redis error: ${err.message}`));
+    redis.on("error", (err) => {
+      console.error(`[realtime] redis error: ${err.message}`);
+    });
     globalForRealtime.repopulseRedis = redis;
   }
   return globalForRealtime.repopulseRedis;
-}
+};
 
-export function getRepoPollQueue(): RepoPollQueue {
-  globalForRealtime.repopulseRepoPollQueue ??= createRepoPollQueue(getRedis(), (err) =>
-    console.error(`[realtime] repo-poll queue error: ${err.message}`),
-  );
+const logRepoPollQueueError = (queueError: Error): void => {
+  console.error(`[realtime] repo-poll queue error: ${queueError.message}`);
+};
+
+const logReleaseBackfillQueueError = (queueError: Error): void => {
+  console.error(`[realtime] release-backfill queue error: ${queueError.message}`);
+};
+
+const logSchedulerQueueError = (queueError: Error): void => {
+  console.error(`[realtime] repo-scheduler queue error: ${queueError.message}`);
+};
+
+export const getRepoPollQueue = (): RepoPollQueue => {
+  globalForRealtime.repopulseRepoPollQueue ??= createRepoPollQueue(getRedis(), logRepoPollQueueError);
   return globalForRealtime.repopulseRepoPollQueue;
-}
+};
 
-export function getReleaseBackfillQueue(): ReleaseBackfillQueue {
-  globalForRealtime.repopulseReleaseBackfillQueue ??= createReleaseBackfillQueue(getRedis(), (err) =>
-    console.error(`[realtime] release-backfill queue error: ${err.message}`),
+export const getReleaseBackfillQueue = (): ReleaseBackfillQueue => {
+  globalForRealtime.repopulseReleaseBackfillQueue ??= createReleaseBackfillQueue(
+    getRedis(),
+    logReleaseBackfillQueueError,
   );
   return globalForRealtime.repopulseReleaseBackfillQueue;
-}
+};
 
-export function getSchedulerQueue(): SchedulerQueue {
-  globalForRealtime.repopulseSchedulerQueue ??= createSchedulerQueue(getRedis(), (err) =>
-    console.error(`[realtime] repo-scheduler queue error: ${err.message}`),
-  );
+export const getSchedulerQueue = (): SchedulerQueue => {
+  globalForRealtime.repopulseSchedulerQueue ??= createSchedulerQueue(getRedis(), logSchedulerQueueError);
   return globalForRealtime.repopulseSchedulerQueue;
-}
+};
+
+const REDIS_TIMEOUT_ABORTED = Symbol("redis-timeout-aborted");
+
+const waitForRedisTimeout = async (signal: AbortSignal): Promise<typeof REDIS_TIMEOUT_ABORTED> => {
+  try {
+    await delay(REDIS_REQUEST_TIMEOUT_MS, undefined, { signal });
+  } catch (error) {
+    if (signal.aborted) {
+      return REDIS_TIMEOUT_ABORTED;
+    }
+    throw error;
+  }
+  throw new RealtimeUnavailableError();
+};
 
 /** Rejects with {@link RealtimeUnavailableError} if Redis does not answer in time. */
-export async function withRedisTimeout<T>(operation: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new RealtimeUnavailableError()), REDIS_REQUEST_TIMEOUT_MS);
-  });
+export const withRedisTimeout = async <T>(operation: Promise<T>): Promise<T> => {
+  const controller = new AbortController();
   try {
-    return await Promise.race([operation, timeout]);
+    const result = await Promise.race([operation, waitForRedisTimeout(controller.signal)]);
+    if (result === REDIS_TIMEOUT_ABORTED) {
+      throw new RealtimeUnavailableError();
+    }
+    return result;
   } catch (error) {
-    if (error instanceof RealtimeUnavailableError) throw error;
+    if (error instanceof RealtimeUnavailableError) {
+      throw error;
+    }
     console.error("[realtime] redis operation failed", error);
     throw new RealtimeUnavailableError();
   } finally {
-    clearTimeout(timer);
+    controller.abort();
   }
-}
+};
 
 /** Best-effort publish to `user:{userId}:events`; a missed live update is not an error. */
-export async function publishToUser(userId: string, event: RealtimeEvent): Promise<void> {
+export const publishToUser = async (userId: string, event: RealtimeEvent): Promise<void> => {
   try {
     await withRedisTimeout(publishUserEvent(getRedis(), userId, event));
   } catch (error) {
     console.warn(`[realtime] could not publish ${event.type} to user ${userId}`, error);
   }
-}
+};
 
-function getSubscriberState(): SubscriberState {
+const getSubscriberState = (): SubscriberState => {
   if (!isRealtimeConfigured()) {
     throw new RealtimeUnavailableError("Live updates are not configured (REDIS_URL is not set).");
   }
   if (!globalForRealtime.repopulseSubscriberState) {
-    const redis = createRedisConnection({ connectionName: "repopulse-web-sse", connectTimeout: 5_000 });
+    const redis = createRedisConnection({ connectionName: "repopulse-web-sse", connectTimeout: 5000 });
     const channels = new Map<string, Set<UserEventListener>>();
     const pendingSubscribes = new Map<string, Promise<unknown>>();
 
-    redis.on("error", (err: Error) => console.error(`[sse] redis subscriber error: ${err.message}`));
+    redis.on("error", (err: Error) => {
+      console.error(`[sse] redis subscriber error: ${err.message}`);
+    });
     redis.on("message", (channel: string, raw: string) => {
       const listeners = channels.get(channel);
-      if (!listeners) return;
-      for (const listener of Array.from(listeners)) {
+      if (!listeners) {
+        return;
+      }
+      for (const listener of listeners) {
         try {
           listener(raw);
-        } catch (err) {
-          console.error("[sse] user event listener threw", err);
+        } catch (error) {
+          console.error("[sse] user event listener threw", error);
         }
       }
     });
+    const resubscribeActiveChannels = async (): Promise<void> => {
+      try {
+        await redis.subscribe(...channels.keys());
+      } catch (error) {
+        console.error("[sse] could not re-subscribe active channels after reconnect", error);
+      }
+    };
     redis.on("ready", () => {
-      if (channels.size === 0) return;
-      void redis.subscribe(...channels.keys()).catch((err: unknown) => {
-        console.error("[sse] could not re-subscribe active channels after reconnect", err);
-      });
+      if (channels.size === 0) {
+        return;
+      }
+      void resubscribeActiveChannels();
     });
 
     globalForRealtime.repopulseSubscriberState = { redis, channels, pendingSubscribes };
   }
   return globalForRealtime.repopulseSubscriberState;
-}
+};
 
 /**
  * Subscribes a listener to `user:{userId}:events` over a single process-wide multiplexed Redis
  * subscriber connection. Reference-counts channels (`0 -> 1` subscribes, `1 -> 0` unsubscribes)
  * and returns an idempotent async `unsubscribe` callback.
  */
-export async function subscribeUserEvents(userId: string, listener: UserEventListener): Promise<() => Promise<void>> {
+export const subscribeUserEvents = async (
+  userId: string,
+  listener: UserEventListener,
+): Promise<() => Promise<void>> => {
   const state = getSubscriberState();
   const channel = userEventsChannel(userId);
   let listeners = state.channels.get(channel);
@@ -177,7 +216,9 @@ export async function subscribeUserEvents(userId: string, listener: UserEventLis
       await pending;
     } catch (error) {
       listeners.delete(listener);
-      if (listeners.size === 0) state.channels.delete(channel);
+      if (listeners.size === 0) {
+        state.channels.delete(channel);
+      }
       throw error;
     } finally {
       if (state.pendingSubscribes.get(channel) === pending) {
@@ -191,7 +232,9 @@ export async function subscribeUserEvents(userId: string, listener: UserEventLis
         await pending;
       } catch (error) {
         listeners.delete(listener);
-        if (listeners.size === 0) state.channels.delete(channel);
+        if (listeners.size === 0) {
+          state.channels.delete(channel);
+        }
         throw error;
       }
     }
@@ -199,17 +242,23 @@ export async function subscribeUserEvents(userId: string, listener: UserEventLis
 
   let removed = false;
   return async () => {
-    if (removed) return;
+    if (removed) {
+      return;
+    }
     removed = true;
     const current = state.channels.get(channel);
-    if (!current) return;
+    if (!current) {
+      return;
+    }
     current.delete(listener);
-    if (current.size > 0) return;
+    if (current.size > 0) {
+      return;
+    }
     state.channels.delete(channel);
     try {
       await state.redis.unsubscribe(channel);
-    } catch (err) {
-      console.warn(`[sse] could not unsubscribe ${channel}`, err);
+    } catch (error) {
+      console.warn(`[sse] could not unsubscribe ${channel}`, error);
     }
   };
-}
+};

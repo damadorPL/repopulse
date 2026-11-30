@@ -9,7 +9,7 @@ vi.mock("@/server/actions/repositories", () => ({ listRepositoryPathsAction: vi.
 
 const noop = () => {};
 
-describe("WatchedPathsPicker", () => {
+describe(WatchedPathsPicker, () => {
   it("renders chips, an accessible combobox and the path counter", () => {
     const html = renderToStaticMarkup(
       <WatchedPathsPicker
@@ -23,7 +23,7 @@ describe("WatchedPathsPicker", () => {
     );
     expect(html).toContain('aria-label="Stop watching CHANGELOG.md"');
     expect(html).toContain('aria-label="Stop watching packages/cli"');
-    expect(html).toMatch(/<input[^>]*role="combobox"[^>]*id="paths"|<input[^>]*id="paths"[^>]*role="combobox"/);
+    expect(html).toMatch(/<input[^>]*role="combobox"[^>]*id="paths"|<input[^>]*id="paths"[^>]*role="combobox"/u);
     expect(html).toContain("2/10");
     expect(html).toContain("Enter the repository to browse its files.");
   });
@@ -46,25 +46,27 @@ describe("WatchedPathsPicker", () => {
   });
 });
 
-describe("isExpandedCombobox", () => {
+describe(isExpandedCombobox, () => {
   const element = (attributes: Record<string, string>) =>
     ({ getAttribute: (name: string) => attributes[name] ?? null }) as unknown as EventTarget;
 
   it("matches only an expanded combobox", () => {
-    expect(isExpandedCombobox(element({ role: "combobox", "aria-expanded": "true" }))).toBe(true);
-    expect(isExpandedCombobox(element({ role: "combobox", "aria-expanded": "false" }))).toBe(false);
-    expect(isExpandedCombobox(element({ role: "button", "aria-expanded": "true" }))).toBe(false);
-    expect(isExpandedCombobox(null)).toBe(false);
+    expect(isExpandedCombobox(element({ role: "combobox", "aria-expanded": "true" }))).toBeTruthy();
+    expect(isExpandedCombobox(element({ role: "combobox", "aria-expanded": "false" }))).toBeFalsy();
+    expect(isExpandedCombobox(element({ role: "button", "aria-expanded": "true" }))).toBeFalsy();
+    expect(isExpandedCombobox(null)).toBeFalsy();
   });
 });
 
-describe("rootLabel", () => {
-  it("extracts the repository name from slugs and GitHub URLs", () => {
-    expect(rootLabel(null)).toBe("root");
-    expect(rootLabel("acme/widget")).toBe("widget");
-    expect(rootLabel("https://github.com/acme/widget")).toBe("widget");
-    expect(rootLabel("https://www.github.com/acme/widget/releases")).toBe("widget");
-    expect(rootLabel("github.com/acme/widget")).toBe("widget");
-    expect(rootLabel("git@github.com:acme/widget")).toBe("widget");
+describe(rootLabel, () => {
+  it.each<[string | null, string]>([
+    [null, "root"],
+    ["acme/widget", "widget"],
+    ["https://github.com/acme/widget", "widget"],
+    ["https://www.github.com/acme/widget/releases", "widget"],
+    ["github.com/acme/widget", "widget"],
+    ["git@github.com:acme/widget", "widget"],
+  ])("extracts %s -> %s", (input, expected) => {
+    expect(rootLabel(input)).toBe(expected);
   });
 });

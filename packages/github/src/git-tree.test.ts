@@ -4,19 +4,21 @@ import { createOctokit } from "./client.js";
 import { fetchGitTree, mapGitTreeEntries } from "./git-tree.js";
 import { GitHubRateLimitError, GitHubRepositoryNotFoundError } from "./poller.js";
 
-function json(body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) {
-  return new Response(JSON.stringify(body), {
+const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
+  Response.json(body, {
     status: init.status ?? 200,
     headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
   });
-}
 
-function mockFetch(handler: (url: URL) => Response) {
-  return vi.fn(async (input: string | URL | Request) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    return handler(new URL(decodeURIComponent(url.href)));
-  });
-}
+const urlOf = (input: string | URL | Request): URL => {
+  if (typeof input === "string") {
+    return new URL(input);
+  }
+  return input instanceof URL ? input : new URL(input.url);
+};
+
+const mockFetch = (handler: (url: URL) => Response) =>
+  vi.fn(async (input: string | URL | Request) => handler(new URL(decodeURIComponent(urlOf(input).href))));
 
 const REPO = {
   id: 42,
@@ -40,9 +42,9 @@ const TREE = {
   ],
 };
 
-describe("mapGitTreeEntries", () => {
+describe(mapGitTreeEntries, () => {
   it("keeps SHAs and blob sizes, sorted by path", () => {
-    expect(mapGitTreeEntries(TREE)).toEqual({
+    expect(mapGitTreeEntries(TREE)).toStrictEqual({
       entries: [
         { path: "apps", type: "tree", sha: "t1", size: null },
         { path: "apps/web/package.json", type: "blob", sha: "b2", size: 80 },
@@ -55,8 +57,8 @@ describe("mapGitTreeEntries", () => {
 
   it("caps at maxEntries keeping the shallowest entries and folders before files at the same depth", () => {
     const capped = mapGitTreeEntries(TREE, 2);
-    expect(capped.truncated).toBe(true);
-    expect(capped.entries.map((e) => e.path)).toEqual(["apps", "package.json"]);
+    expect(capped.truncated).toBeTruthy();
+    expect(capped.entries.map((e) => e.path)).toStrictEqual(["apps", "package.json"]);
 
     const tieBreak = mapGitTreeEntries(
       {
@@ -68,16 +70,19 @@ describe("mapGitTreeEntries", () => {
       },
       2,
     );
-    expect(tieBreak.entries.map((e) => e.path)).toEqual(["a.txt", "dir"]);
+    expect(tieBreak.entries.map((e) => e.path)).toStrictEqual(["a.txt", "dir"]);
   });
 });
 
-describe("fetchGitTree", () => {
+describe(fetchGitTree, () => {
   it("returns metadata, the head commit and the tree", async () => {
     const fetch = mockFetch((url) => {
-      if (url.pathname === "/repositories/42") return json(REPO);
-      if (url.pathname === "/repos/acme/widget/git/ref/heads/main")
+      if (url.pathname === "/repositories/42") {
+        return json(REPO);
+      }
+      if (url.pathname === "/repos/acme/widget/git/ref/heads/main") {
         return json({ ref: "refs/heads/main", object: { sha: "head1" } });
+      }
       if (url.pathname === "/repos/acme/widget/git/trees/head1") {
         expect(url.searchParams.get("recursive")).toBe("1");
         return json(TREE);
@@ -90,7 +95,7 @@ describe("fetchGitTree", () => {
       repositoryId: 42,
       octokit: createOctokit({ fetch }),
     });
-    expect(snapshot.repository).toEqual({
+    expect(snapshot.repository).toStrictEqual({
       id: 42,
       owner: "acme",
       name: "widget",
@@ -131,9 +136,12 @@ describe("fetchGitTree", () => {
     });
 
     const tree409 = mockFetch((url) => {
-      if (url.pathname === "/repos/acme/widget") return json(REPO);
-      if (url.pathname === "/repos/acme/widget/git/ref/heads/main")
+      if (url.pathname === "/repos/acme/widget") {
+        return json(REPO);
+      }
+      if (url.pathname === "/repos/acme/widget/git/ref/heads/main") {
         return json({ ref: "refs/heads/main", object: { sha: "head1" } });
+      }
       return json({ message: "Git Repository is empty." }, { status: 409 });
     });
     await expect(
@@ -163,10 +171,15 @@ describe("fetchGitTree", () => {
 
   it("skips fetching the recursive tree when knownCommitSha matches the branch head", async () => {
     const fetch = mockFetch((url) => {
-      if (url.pathname === "/repos/acme/widget") return json(REPO);
-      if (url.pathname === "/repos/acme/widget/git/ref/heads/main")
+      if (url.pathname === "/repos/acme/widget") {
+        return json(REPO);
+      }
+      if (url.pathname === "/repos/acme/widget/git/ref/heads/main") {
         return json({ ref: "refs/heads/main", object: { sha: "head1" } });
-      if (url.pathname === "/repos/acme/widget/git/trees/head1") return json(TREE);
+      }
+      if (url.pathname === "/repos/acme/widget/git/trees/head1") {
+        return json(TREE);
+      }
       return json({ message: "Not Found" }, { status: 404 });
     });
     const octokit = createOctokit({ fetch });

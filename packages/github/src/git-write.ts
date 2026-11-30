@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 
 import type { Octokit } from "@octokit/rest";
 
-import { getRateLimitInfo, isGitHubHttpError, type ResponseHeaders } from "./client.js";
-import { GitHubRateLimitError, toRateLimitError } from "./poller.js";
+import { getRateLimitInfo, isGitHubHttpError } from "./client.js";
+import type { ResponseHeaders } from "./client.js";
+import { toRateLimitError } from "./poller.js";
+import { GitHubRateLimitError } from "./rate-limit-error.js";
 
-export { toRateLimitError };
+export { toRateLimitError } from "./poller.js";
 
 /**
  * Git Data API helpers for dependency update pull requests. Used by `deps-worker`
@@ -17,9 +19,7 @@ export { toRateLimitError };
 const GIT_WRITE_CONCURRENCY = 4;
 const READ_BLOBS_GRAPHQL_BATCH_SIZE = 25;
 
-function requestOptions(signal: AbortSignal | undefined) {
-  return signal ? { request: { signal } } : {};
-}
+const requestOptions = (signal: AbortSignal | undefined) => (signal ? { request: { signal } } : {});
 
 /** A ref create / update lost a race (409 / 422): someone pushed, or the branch appeared / vanished. */
 export class RefUpdateConflictError extends Error {
@@ -27,7 +27,8 @@ export class RefUpdateConflictError extends Error {
   readonly ref: string;
 
   constructor(ref: string, status: number, detail?: string) {
-    super(`Updating ${ref} conflicted with a concurrent change (HTTP ${status}${detail ? `: ${detail}` : ""}).`);
+    const suffix = detail !== undefined && detail !== "" ? `: ${detail}` : "";
+    super(`Updating ${ref} conflicted with a concurrent change (HTTP ${status}${suffix}).`);
     this.name = "RefUpdateConflictError";
     this.status = status;
     this.ref = ref;
@@ -35,49 +36,48 @@ export class RefUpdateConflictError extends Error {
 }
 
 /** Throws {@link toRateLimitError} for rate limits (like the poller), else re-throws the error unchanged. */
-export function rethrowRateLimit(error: unknown): never {
+export const rethrowRateLimit: (error: unknown) => never = (error) => {
   throw toRateLimitError(error) ?? error;
-}
+};
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-function errorMessage(error: unknown): string | undefined {
-  if (!isGitHubHttpError(error)) return undefined;
+const errorMessage = (error: unknown): string | undefined => {
+  if (!isGitHubHttpError(error)) {
+    return undefined;
+  }
   const response: unknown = error.response;
   const data = isRecord(response) ? response.data : undefined;
   const message = isRecord(data) ? data.message : undefined;
   return typeof message === "string" ? message.slice(0, 200) : undefined;
-}
+};
 
 /** Runs `fn` over `items` with at most `limit` promises in flight; results keep the input order. */
-async function mapLimit<T, R>(
+const mapLimit = async <T, R>(
   items: readonly T[],
   limit: number,
   fn: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
+): Promise<R[]> => {
   const results = Array.from<R>({ length: items.length });
   const entries = items.entries();
   const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-    for (let next = entries.next(); !next.done; next = entries.next()) {
+    for (let next = entries.next(); next.done !== true; next = entries.next()) {
       const [index, item] = next.value;
       results[index] = await fn(item, index);
     }
   });
   await Promise.all(workers);
   return results;
-}
+};
 
-function toBuffer(content: string | Uint8Array): Buffer {
-  return typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
-}
+const toBuffer = (content: string | Uint8Array): Buffer =>
+  typeof content === "string" ? Buffer.from(content, "utf-8") : Buffer.from(content);
 
 /** The Git object id of a blob: `sha1("blob <byte length>\0" + content)`. */
-export function gitBlobSha(content: string | Uint8Array): string {
+export const gitBlobSha = (content: string | Uint8Array): string => {
   const bytes = toBuffer(content);
   return createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
-}
+};
 
 // ─── Reading ───────────────────────────────────────────────────────────────
 
@@ -109,14 +109,55 @@ interface ResolvedBlob {
   oversize: boolean;
 }
 
-function isGraphqlRateLimited(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  if ((error as { name?: unknown }).name !== "GraphqlResponseError") return false;
-  const errors = (error as { errors?: Array<{ type?: string }> }).errors;
+const isGraphqlRateLimited = (error: unknown): boolean => {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  if ((error as { name?: unknown }).name !== "GraphqlResponseError") {
+    return false;
+  }
+  const { errors } = error as { errors?: { type?: string }[] };
   return Array.isArray(errors) && errors.some((e) => e.type === "RATE_LIMITED");
-}
+};
 
-async function readBlobsGraphql(
+const extractGraphqlHeaders = (error: unknown): ResponseHeaders | undefined => {
+  const rawHeaders = isRecord(error) && isRecord(error.headers) ? error.headers : undefined;
+  if (!rawHeaders) {
+    return undefined;
+  }
+  return Object.fromEntries(
+    Object.entries(rawHeaders).filter(
+      (entry): entry is [string, string | number | undefined] =>
+        typeof entry[1] === "string" || typeof entry[1] === "number" || entry[1] === undefined,
+    ),
+  );
+};
+
+const applyGraphqlBlobBatch = (
+  batch: readonly string[],
+  repoData: Record<string, GraphqlBlobNode | null>,
+  maxBytes: number,
+  resolvedBySha: Map<string, ResolvedBlob>,
+): void => {
+  for (const [i, sha] of batch.entries()) {
+    const node = repoData[`b${i}`];
+    if (!node || typeof node.byteSize !== "number") {
+      continue;
+    }
+    if (node.byteSize > maxBytes) {
+      resolvedBySha.set(sha, { size: node.byteSize, content: null, oversize: true });
+    } else if (node.isBinary === false && typeof node.text === "string") {
+      const oversize = Buffer.byteLength(node.text, "utf-8") > maxBytes;
+      resolvedBySha.set(sha, {
+        size: node.byteSize,
+        content: oversize ? null : node.text,
+        oversize,
+      });
+    }
+  }
+};
+
+const readBlobsGraphql = async (
   octokit: Octokit,
   owner: string,
   repo: string,
@@ -124,8 +165,10 @@ async function readBlobsGraphql(
   maxBytes: number,
   signal: AbortSignal | undefined,
   resolvedBySha: Map<string, ResolvedBlob>,
-): Promise<void> {
-  if (typeof octokit.graphql !== "function") return;
+): Promise<void> => {
+  if (typeof octokit.graphql !== "function") {
+    return;
+  }
   for (let offset = 0; offset < shas.length; offset += READ_BLOBS_GRAPHQL_BATCH_SIZE) {
     const batch = shas.slice(offset, offset + READ_BLOBS_GRAPHQL_BATCH_SIZE);
     const varDefs = ["$owner: String!", "$repo: String!", ...batch.map((_, i) => `$sha${i}: GitObjectID!`)].join(", ");
@@ -134,51 +177,37 @@ async function readBlobsGraphql(
       .join("\n");
     const query = `query ReadBlobs(${varDefs}) { repository(owner: $owner, name: $repo) { ${fields} } }`;
     const variables: Record<string, unknown> = { owner, repo };
-    for (let i = 0; i < batch.length; i++) variables[`sha${i}`] = batch[i];
-    if (signal) variables.request = { signal };
+    for (let i = 0; i < batch.length; i += 1) {
+      variables[`sha${i}`] = batch[i];
+    }
+    if (signal) {
+      variables.request = { signal };
+    }
 
     try {
       const data = await octokit.graphql<{ repository?: Record<string, GraphqlBlobNode | null> | null }>(
         query,
         variables,
       );
-      const repoData = data.repository;
-      if (!repoData) continue;
-      for (const [i, sha] of batch.entries()) {
-        const node = repoData[`b${i}`];
-        if (!node || typeof node.byteSize !== "number") continue;
-        if (node.byteSize > maxBytes) {
-          resolvedBySha.set(sha, { size: node.byteSize, content: null, oversize: true });
-        } else if (node.isBinary === false && typeof node.text === "string") {
-          const oversize = Buffer.byteLength(node.text, "utf8") > maxBytes;
-          resolvedBySha.set(sha, {
-            size: node.byteSize,
-            content: oversize ? null : node.text,
-            oversize,
-          });
-        }
+      if (data.repository) {
+        applyGraphqlBlobBatch(batch, data.repository, maxBytes, resolvedBySha);
       }
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (signal?.aborted === true) {
+        throw error;
+      }
       if (isGraphqlRateLimited(error)) {
-        const rawHeaders = isRecord(error) && isRecord(error.headers) ? error.headers : undefined;
-        const headers: ResponseHeaders | undefined = rawHeaders
-          ? Object.fromEntries(
-              Object.entries(rawHeaders).filter(
-                (entry): entry is [string, string | number | undefined] =>
-                  typeof entry[1] === "string" || typeof entry[1] === "number" || entry[1] === undefined,
-              ),
-            )
-          : undefined;
-        throw new GitHubRateLimitError(getRateLimitInfo(headers).resetAt);
+        throw new GitHubRateLimitError(getRateLimitInfo(extractGraphqlHeaders(error)).resetAt);
       }
       const rateLimited = toRateLimitError(error);
-      if (rateLimited) throw rateLimited;
+      if (rateLimited) {
+        throw rateLimited;
+      }
       // Fall back to REST for unauthenticated scans, mocked test servers without /graphql, or partial GraphQL failures.
       return;
     }
   }
-}
+};
 
 /**
  * Reads blobs for `entries` (UTF-8 text), batching via GraphQL (`25` blobs per query) when available
@@ -186,21 +215,25 @@ async function readBlobsGraphql(
  * when GraphQL is unavailable. Blobs over `maxBytes` are flagged `oversize` with `content: null`.
  * Results keep the input order.
  */
-export async function readBlobs(
+export const readBlobs = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   entries: readonly BlobRef[],
   options: { maxBytes: number; concurrency?: number; signal?: AbortSignal },
-): Promise<ReadBlobResult[]> {
-  if (entries.length === 0) return [];
+): Promise<ReadBlobResult[]> => {
+  if (entries.length === 0) {
+    return [];
+  }
   const resolvedBySha = new Map<string, ResolvedBlob>();
   const pendingShas: string[] = [];
   const seenPending = new Set<string>();
 
   for (const entry of entries) {
     const known = typeof entry.size === "number" ? entry.size : null;
-    if (known !== null && known > options.maxBytes) continue;
+    if (known !== null && known > options.maxBytes) {
+      continue;
+    }
     if (!seenPending.has(entry.sha)) {
       seenPending.add(entry.sha);
       pendingShas.push(entry.sha);
@@ -222,12 +255,12 @@ export async function readBlobs(
           });
           const data = response.data as { content?: string; encoding?: string; size?: number | null };
           const raw = data.content ?? "";
-          const bytes = data.encoding === "base64" ? Buffer.from(raw, "base64") : Buffer.from(raw, "utf8");
+          const bytes = data.encoding === "base64" ? Buffer.from(raw, "base64") : Buffer.from(raw, "utf-8");
           const size = typeof data.size === "number" ? data.size : bytes.byteLength;
           if (size > options.maxBytes || bytes.byteLength > options.maxBytes) {
             resolvedBySha.set(sha, { size, content: null, oversize: true });
           } else {
-            resolvedBySha.set(sha, { size, content: bytes.toString("utf8"), oversize: false });
+            resolvedBySha.set(sha, { size, content: bytes.toString("utf-8"), oversize: false });
           }
         } catch (error) {
           rethrowRateLimit(error);
@@ -244,16 +277,16 @@ export async function readBlobs(
     const resolved = resolvedBySha.get(entry.sha) ?? { size: known, content: null, oversize: false };
     return { path: entry.path, sha: entry.sha, ...resolved };
   });
-}
+};
 
 /** The commit SHA at the tip of `branch`, or `null` when the branch doesn't exist (or the repository is empty). */
-export async function getBranchHead(
+export const getBranchHead = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   branch: string,
   options: { signal?: AbortSignal } = {},
-): Promise<string | null> {
+): Promise<string | null> => {
   try {
     const response = await octokit.request("GET /repos/{owner}/{repo}/git/ref/{ref}", {
       owner,
@@ -263,13 +296,17 @@ export async function getBranchHead(
     });
     const data = response.data as { ref?: string; object?: { sha?: string } };
     // A missing ref can answer with a prefix match list on some API versions; only accept an exact ref.
-    if (data.ref !== undefined && data.ref !== `refs/heads/${branch}`) return null;
+    if (data.ref !== undefined && data.ref !== `refs/heads/${branch}`) {
+      return null;
+    }
     return data.object?.sha ?? null;
   } catch (error) {
-    if (isGitHubHttpError(error) && (error.status === 404 || error.status === 409)) return null;
+    if (isGitHubHttpError(error) && (error.status === 404 || error.status === 409)) {
+      return null;
+    }
     rethrowRateLimit(error);
   }
-}
+};
 
 export type BranchOwnership =
   | { status: "missing" }
@@ -280,34 +317,42 @@ export type BranchOwnership =
  * Whether the bot may rewrite `branch`: `owned` when its head is the commit we pushed last
  * (`expectedHeadSha`), `edited` when anyone pushed since, `missing` when it doesn't exist.
  */
-export async function inspectBranch(
+export const inspectBranch = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   branch: string,
   expectedHeadSha: string | null | undefined,
   options: { signal?: AbortSignal } = {},
-): Promise<BranchOwnership> {
+): Promise<BranchOwnership> => {
   const headSha = await getBranchHead(octokit, owner, repo, branch, options);
-  if (headSha === null) return { status: "missing" };
-  return expectedHeadSha && headSha === expectedHeadSha ? { status: "owned", headSha } : { status: "edited", headSha };
-}
+  if (headSha === null) {
+    return { status: "missing" };
+  }
+  return expectedHeadSha !== undefined &&
+    expectedHeadSha !== null &&
+    expectedHeadSha !== "" &&
+    headSha === expectedHeadSha
+    ? { status: "owned", headSha }
+    : { status: "edited", headSha };
+};
 
 /**
- * `true` when the branch exists and its head is `expectedHeadSha` (our last commit). A missing branch is `false`.
+ * `true` when the branch exists and its head is `expectedHeadSha` (our last commit). A missing branch is `false`. Exported for unit tests.
  *
- * @internal Exported for unit tests.
+ * @internal
  */
-export async function branchIsBotOwned(
+export const branchIsBotOwned = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   branch: string,
   expectedHeadSha: string | null | undefined,
   options: { signal?: AbortSignal } = {},
-): Promise<boolean> {
-  return (await inspectBranch(octokit, owner, repo, branch, expectedHeadSha, options)).status === "owned";
-}
+): Promise<boolean> => {
+  const branchState = await inspectBranch(octokit, owner, repo, branch, expectedHeadSha, options);
+  return branchState.status === "owned";
+};
 
 export interface FileContent {
   path: string;
@@ -321,28 +366,39 @@ interface TreeEntry {
 }
 
 /** Pure: every file's blob SHA equals the tree entry at its path (blobs only). */
-export function treeMatchesFiles(tree: readonly TreeEntry[], files: readonly FileContent[]): boolean {
+export const treeMatchesFiles = (tree: readonly TreeEntry[], files: readonly FileContent[]): boolean => {
   const byPath = new Map<string, string>();
   for (const entry of tree) {
-    if (entry.path && entry.type === "blob" && entry.sha) byPath.set(entry.path, entry.sha);
+    if (
+      entry.path !== undefined &&
+      entry.path !== "" &&
+      entry.type === "blob" &&
+      entry.sha !== undefined &&
+      entry.sha !== null &&
+      entry.sha !== ""
+    ) {
+      byPath.set(entry.path, entry.sha);
+    }
   }
   return files.every((file) => byPath.get(file.path) === gitBlobSha(file.content));
-}
+};
 
 /**
  * Whether the tree of `commitSha` (a branch head) already holds exactly `files` at their paths,
  * compared by blob SHA computed locally. One request (`GET git/trees/{sha}?recursive=1`). A truncated
  * tree that lacks a path answers `false` (the caller then just commits again).
  */
-export async function treeHasContent(
+export const treeHasContent = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   commitSha: string,
   files: readonly FileContent[],
   options: { signal?: AbortSignal } = {},
-): Promise<boolean> {
-  if (files.length === 0) return true;
+): Promise<boolean> => {
+  if (files.length === 0) {
+    return true;
+  }
   try {
     const response = await octokit.request("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
       owner,
@@ -353,10 +409,12 @@ export async function treeHasContent(
     });
     return treeMatchesFiles((response.data as { tree?: TreeEntry[] }).tree ?? [], files);
   } catch (error) {
-    if (isGitHubHttpError(error) && (error.status === 404 || error.status === 409)) return false;
+    if (isGitHubHttpError(error) && (error.status === 404 || error.status === 409)) {
+      return false;
+    }
     rethrowRateLimit(error);
   }
-}
+};
 
 // ─── Writing ───────────────────────────────────────────────────────────────
 
@@ -367,7 +425,7 @@ export interface CommitFilesParams {
   baseSha: string;
   /** Branch name without `refs/heads/`. */
   branch: string;
-  files: ReadonlyArray<FileContent & { mode?: "100644" | "100755" }>;
+  files: readonly (FileContent & { mode?: "100644" | "100755" })[];
   message: string;
   /** `true`: force-update the branch (created when missing). `false`: create it; an existing branch is a conflict. */
   force: boolean;
@@ -387,9 +445,11 @@ export interface CommitFilesResult {
  * author / committer, so the App's bot is the author) → create or force-update `refs/heads/<branch>`.
  * A 409 / 422 from the ref write throws {@link RefUpdateConflictError}.
  */
-export async function commitFiles(octokit: Octokit, params: CommitFilesParams): Promise<CommitFilesResult> {
+export const commitFiles = async (octokit: Octokit, params: CommitFilesParams): Promise<CommitFilesResult> => {
   const { owner, repo, baseSha, branch, files, message } = params;
-  if (files.length === 0) throw new Error("commitFiles needs at least one file.");
+  if (files.length === 0) {
+    throw new Error("commitFiles needs at least one file.");
+  }
   const ref = `heads/${branch}`;
   const request = requestOptions(params.signal);
 
@@ -404,7 +464,7 @@ export async function commitFiles(octokit: Octokit, params: CommitFilesParams): 
     });
     const baseTree = base.data.tree.sha;
 
-    const blobs = await mapLimit(files, GIT_WRITE_CONCURRENCY, async (file) => {
+    const treeEntries = await mapLimit(files, GIT_WRITE_CONCURRENCY, async (file) => {
       const response = await octokit.request("POST /repos/{owner}/{repo}/git/blobs", {
         owner,
         repo,
@@ -412,19 +472,19 @@ export async function commitFiles(octokit: Octokit, params: CommitFilesParams): 
         encoding: "base64",
         ...request,
       });
-      return response.data.sha;
+      return {
+        path: file.path,
+        mode: file.mode ?? ("100644" as const),
+        type: "blob" as const,
+        sha: response.data.sha,
+      };
     });
 
     const tree = await octokit.request("POST /repos/{owner}/{repo}/git/trees", {
       owner,
       repo,
       base_tree: baseTree,
-      tree: files.map((file, index) => ({
-        path: file.path,
-        mode: file.mode ?? "100644",
-        type: "blob" as const,
-        sha: blobs[index]!,
-      })),
+      tree: treeEntries,
       ...request,
     });
     treeSha = tree.data.sha;
@@ -445,16 +505,16 @@ export async function commitFiles(octokit: Octokit, params: CommitFilesParams): 
   await params.onPrepared?.(commitSha);
   await writeRef(octokit, owner, repo, ref, commitSha, params.force, params.signal);
   return { commitSha, treeSha };
-}
+};
 
-async function createRef(
+const createRef = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   ref: string,
   sha: string,
   signal: AbortSignal | undefined,
-): Promise<void> {
+): Promise<void> => {
   try {
     await octokit.request("POST /repos/{owner}/{repo}/git/refs", {
       owner,
@@ -469,9 +529,9 @@ async function createRef(
     }
     rethrowRateLimit(error);
   }
-}
+};
 
-async function writeRef(
+const writeRef = async (
   octokit: Octokit,
   owner: string,
   repo: string,
@@ -479,8 +539,11 @@ async function writeRef(
   sha: string,
   force: boolean,
   signal: AbortSignal | undefined,
-): Promise<void> {
-  if (!force) return createRef(octokit, owner, repo, ref, sha, signal);
+): Promise<void> => {
+  if (!force) {
+    await createRef(octokit, owner, repo, ref, sha, signal);
+    return;
+  }
   try {
     await octokit.request("PATCH /repos/{owner}/{repo}/git/refs/{ref}", {
       owner,
@@ -494,13 +557,15 @@ async function writeRef(
     if (isGitHubHttpError(error) && (error.status === 409 || error.status === 422)) {
       const detail = errorMessage(error);
       // The branch is gone (deleted after the PR closed): create it instead.
-      if (error.status === 422 && detail && /does not exist/i.test(detail))
-        return createRef(octokit, owner, repo, ref, sha, signal);
+      if (error.status === 422 && detail !== undefined && detail !== "" && /does not exist/iu.test(detail)) {
+        await createRef(octokit, owner, repo, ref, sha, signal);
+        return;
+      }
       throw new RefUpdateConflictError(`refs/${ref}`, error.status, detail);
     }
     rethrowRateLimit(error);
   }
-}
+};
 
 // ─── Pull requests ─────────────────────────────────────────────────────────
 
@@ -535,18 +600,21 @@ interface PullData {
   head: { sha: string; ref: string };
 }
 
-function toRef(data: PullData, created: boolean): PullRequestRef {
-  return { number: data.number, htmlUrl: data.html_url, state: data.state === "open" ? "open" : "closed", created };
-}
+const toRef = (data: PullData, created: boolean): PullRequestRef => ({
+  number: data.number,
+  htmlUrl: data.html_url,
+  state: data.state === "open" ? "open" : "closed",
+  created,
+});
 
-async function findOpenPullRequest(
+const findOpenPullRequest = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   head: string,
   base: string,
   signal: AbortSignal | undefined,
-): Promise<PullData | null> {
+): Promise<PullData | null> => {
   const response = await octokit.request("GET /repos/{owner}/{repo}/pulls", {
     owner,
     repo,
@@ -557,18 +625,18 @@ async function findOpenPullRequest(
     ...requestOptions(signal),
   });
   return (response.data as PullData[])[0] ?? null;
-}
+};
 
 /**
  * Opens or refreshes the PR for `head` → `base`: the `existingNumber` PR when it is still open,
  * else an open PR found by head branch, else a new one. Title and body are rewritten on update.
  */
-export async function upsertPullRequest(octokit: Octokit, params: UpsertPullRequestParams): Promise<PullRequestRef> {
+export const upsertPullRequest = async (octokit: Octokit, params: UpsertPullRequestParams): Promise<PullRequestRef> => {
   const { owner, repo, head, base, title, body, signal } = params;
   const request = requestOptions(signal);
   try {
     let existing: PullData | null = null;
-    if (params.existingNumber) {
+    if (params.existingNumber !== undefined && params.existingNumber !== null && params.existingNumber !== 0) {
       try {
         const response = await octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
           owner,
@@ -577,9 +645,13 @@ export async function upsertPullRequest(octokit: Octokit, params: UpsertPullRequ
           ...request,
         });
         const data = response.data as PullData;
-        if (data.state === "open" && data.head.ref === head) existing = data;
+        if (data.state === "open" && data.head.ref === head) {
+          existing = data;
+        }
       } catch (error) {
-        if (!(isGitHubHttpError(error) && error.status === 404)) throw error;
+        if (!(isGitHubHttpError(error) && error.status === 404)) {
+          throw error;
+        }
       }
     }
     existing ??= await findOpenPullRequest(octokit, owner, repo, head, base, signal);
@@ -628,20 +700,20 @@ export async function upsertPullRequest(octokit: Octokit, params: UpsertPullRequ
   } catch (error) {
     rethrowRateLimit(error);
   }
-}
+};
 
 /**
  * Comments (PR comments go through the issues endpoint, which `pull_requests: write` covers for
  * pull requests) and closes the PR. The branch is left in place.
  */
-export async function closePullRequest(
+export const closePullRequest = async (
   octokit: Octokit,
   params: { owner: string; repo: string; number: number; comment?: string | null; signal?: AbortSignal },
-): Promise<void> {
+): Promise<void> => {
   const { owner, repo, number } = params;
   const request = requestOptions(params.signal);
   try {
-    if (params.comment) {
+    if (params.comment !== undefined && params.comment !== null && params.comment !== "") {
       await octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
         owner,
         repo,
@@ -660,7 +732,7 @@ export async function closePullRequest(
   } catch (error) {
     rethrowRateLimit(error);
   }
-}
+};
 
 export interface PullRequestState {
   state: "open" | "closed";
@@ -670,13 +742,13 @@ export interface PullRequestState {
 }
 
 /** `GET /repos/{o}/{r}/pulls/{n}`. `null` when the PR (or access to the repository) is gone (404). */
-export async function getPullRequestState(
+export const getPullRequestState = async (
   octokit: Octokit,
   owner: string,
   repo: string,
   number: number,
   options: { signal?: AbortSignal } = {},
-): Promise<PullRequestState | null> {
+): Promise<PullRequestState | null> => {
   try {
     const response = await octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
       owner,
@@ -692,7 +764,9 @@ export async function getPullRequestState(
       headRef: data.head.ref,
     };
   } catch (error) {
-    if (isGitHubHttpError(error) && error.status === 404) return null;
+    if (isGitHubHttpError(error) && error.status === 404) {
+      return null;
+    }
     rethrowRateLimit(error);
   }
-}
+};

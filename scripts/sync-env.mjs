@@ -172,8 +172,8 @@ try {
     allowPositionals: true,
     strict: true,
   }));
-} catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 const checkOnly = values.check;
@@ -182,16 +182,18 @@ const files = explicitFiles.length
   ? explicitFiles.map((file) => path.resolve(file))
   : [path.join(root, ".env.example"), path.join(root, ".env")];
 
-const definesKey = (line, key) => new RegExp(`^\\s*(#\\s*)?${key}=`).test(line);
+const definesKey = (line, key) => new RegExp(`^\\s*(?:#\\s*)?${key}=`, "u").test(line);
 
 /** Returns the updated text, the keys that were added, and any obsolete settings found. */
-function sync(text, { example = false } = {}) {
+const sync = (text, { example = false } = {}) => {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r?\n/u);
   const added = [];
 
   for (const { key, after, lines: entryLines } of ADDITIONS) {
-    if (lines.some((line) => definesKey(line, key))) continue;
+    if (lines.some((line) => definesKey(line, key))) {
+      continue;
+    }
     const block = typeof entryLines === "function" ? entryLines({ example }) : entryLines;
     const anchor = lines.findLastIndex((line) => definesKey(line, after));
     if (anchor === -1) {
@@ -204,11 +206,11 @@ function sync(text, { example = false } = {}) {
     added.push(key);
   }
   const obsolete = OBSOLETE.flatMap(({ keys, note }) => {
-    const found = keys.filter((key) => lines.some((line) => new RegExp(`^\\s*${key}=\\S`).test(line)));
+    const found = keys.filter((key) => lines.some((line) => new RegExp(`^\\s*${key}=\\S`, "u").test(line)));
     return found.length ? [`${found.join(", ")} (${note})`] : [];
   });
   return { text: lines.join(eol), added, obsolete };
-}
+};
 
 let missingAnything = false;
 for (const file of files) {
@@ -224,8 +226,10 @@ for (const file of files) {
     continue;
   }
 
-  const { text, added, obsolete } = sync(readFileSync(file, "utf8"), { example: file.endsWith(".example") });
-  for (const line of obsolete) console.log(`! ${label}: no longer used: ${line}. You can delete these lines.`);
+  const { text, added, obsolete } = sync(readFileSync(file, "utf-8"), { example: file.endsWith(".example") });
+  for (const line of obsolete) {
+    console.log(`! ${label}: no longer used: ${line}. You can delete these lines.`);
+  }
   if (added.length === 0) {
     console.log(`✔ ${label}: up to date`);
     continue;
@@ -239,4 +243,6 @@ for (const file of files) {
   }
 }
 
-if (checkOnly && missingAnything) process.exitCode = 1;
+if (checkOnly && missingAnything) {
+  process.exitCode = 1;
+}

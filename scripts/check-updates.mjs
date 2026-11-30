@@ -22,8 +22,8 @@ try {
     },
     strict: true,
   }));
-} catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exit(1);
 }
 
@@ -44,7 +44,7 @@ const outputJson = values.json;
 const noFail = values["no-fail"];
 
 /** Find all files matching a filename in a directory, ignoring node_modules, dist, .next */
-function findFilesNamed(dir, filename) {
+const findFilesNamed = (dir, filename) => {
   const results = [];
   let entries;
   try {
@@ -70,7 +70,7 @@ function findFilesNamed(dir, filename) {
     }
   }
   return results;
-}
+};
 
 const packageJsonFiles = [
   path.join(root, "package.json"),
@@ -86,7 +86,7 @@ const dockerfilePaths = [
 // Map: pkgName -> Map<version, Set<consumer>>
 const externalPackages = new Map();
 
-function recordPackage(pkgName, version, consumer) {
+const recordPackage = (pkgName, version, consumer) => {
   if (!externalPackages.has(pkgName)) {
     externalPackages.set(pkgName, new Map());
   }
@@ -95,10 +95,12 @@ function recordPackage(pkgName, version, consumer) {
     versionMap.set(version, new Set());
   }
   versionMap.get(version).add(consumer);
-}
+};
 
-function recordPackageSpec(depName, versionSpec, consumer) {
-  if (versionSpec.startsWith("workspace:") || versionSpec.startsWith("catalog:")) return;
+const recordPackageSpec = (depName, versionSpec, consumer) => {
+  if (versionSpec.startsWith("workspace:") || versionSpec.startsWith("catalog:")) {
+    return;
+  }
 
   // Handle npm aliases like "typescript": "npm:@typescript/typescript6@6.0.2"
   let actualName = depName;
@@ -116,52 +118,58 @@ function recordPackageSpec(depName, versionSpec, consumer) {
   }
 
   recordPackage(actualName, actualVersion, consumer);
-}
+};
 
 const workspaceYamlPath = path.join(root, "pnpm-workspace.yaml");
 try {
-  const wsLines = readFileSync(workspaceYamlPath, "utf8").split(/\r?\n/);
+  const wsLines = readFileSync(workspaceYamlPath, "utf-8").split(/\r?\n/u);
   let inCatalog = false;
   for (const line of wsLines) {
-    if (/^catalog:\s*$/.test(line)) {
+    if (/^catalog:\s*$/u.test(line)) {
       inCatalog = true;
       continue;
     }
-    if (inCatalog && /^\S/.test(line)) {
+    if (inCatalog && /^\S/u.test(line)) {
       inCatalog = false;
       continue;
     }
-    if (!inCatalog) continue;
+    if (!inCatalog) {
+      continue;
+    }
     const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
     const colonIdx = trimmed.indexOf(":");
-    if (colonIdx <= 0) continue;
+    if (colonIdx <= 0) {
+      continue;
+    }
     const pkgName = trimmed
       .slice(0, colonIdx)
       .trim()
-      .replace(/^['"]|['"]$/g, "");
+      .replaceAll(/^['"]|['"]$/gu, "");
     const versionSpec = trimmed
       .slice(colonIdx + 1)
       .trim()
-      .replace(/^['"]|['"]$/g, "");
+      .replaceAll(/^['"]|['"]$/gu, "");
     if (pkgName && versionSpec) {
       recordPackageSpec(pkgName, versionSpec, "pnpm-workspace.yaml (catalog)");
     }
   }
-} catch (err) {
-  console.error(`Failed to parse ${workspaceYamlPath}: ${err.message}`);
+} catch (error) {
+  console.error(`Failed to parse ${workspaceYamlPath}: ${error.message}`);
 }
 
 for (const filePath of packageJsonFiles) {
   try {
-    const content = JSON.parse(readFileSync(filePath, "utf8"));
+    const content = JSON.parse(readFileSync(filePath, "utf-8"));
     const consumerName =
       typeof content.name === "string" && content.name.length > 0 ? content.name : path.relative(root, filePath);
 
     if (typeof content.packageManager === "string" && content.packageManager.includes("@")) {
       const atIdx = content.packageManager.lastIndexOf("@");
       const pmName = content.packageManager.slice(0, atIdx);
-      const pmVersion = content.packageManager.slice(atIdx + 1).split("+")[0];
+      const [pmVersion] = content.packageManager.slice(atIdx + 1).split("+");
       if (pmName && pmVersion) {
         recordPackage(pmName, pmVersion, `${consumerName} (packageManager)`);
       }
@@ -169,52 +177,60 @@ for (const filePath of packageJsonFiles) {
 
     for (const depType of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
       const deps = content[depType];
-      if (!deps || typeof deps !== "object") continue;
+      if (!deps || typeof deps !== "object") {
+        continue;
+      }
 
       for (const [depName, versionSpec] of Object.entries(deps)) {
         recordPackageSpec(depName, versionSpec, consumerName);
       }
     }
-  } catch (err) {
-    console.error(`Failed to parse ${filePath}: ${err.message}`);
+  } catch (error) {
+    console.error(`Failed to parse ${filePath}: ${error.message}`);
   }
 }
 
 for (const filePath of dockerfilePaths) {
   try {
-    const content = readFileSync(filePath, "utf8");
+    const content = readFileSync(filePath, "utf-8");
     const relPath = path.relative(root, filePath).replaceAll("\\", "/");
     // Match `npm install -g pkg@version ...` (single-line or backslash-continued)
-    const normalized = content.replace(/\\\r?\n/g, " ");
-    const installRegex = /\bnpm\s+(?:install|i)\s+[^\n]*?-g\s+([^\n&|;]+)/g;
+    const normalized = content.replaceAll(/\\\r?\n/gu, " ");
+    const installRegex = /\bnpm\s+(?:install|i)\s+[^\n]*?-g\s+(?<packages>[^\n&|;]+)/gu;
     for (const match of normalized.matchAll(installRegex)) {
-      const tokens = match[1].trim().split(/\s+/);
+      const tokens = (match.groups?.packages ?? "").trim().split(/\s+/u);
       for (const token of tokens) {
-        if (token.startsWith("-")) continue;
-        const clean = token.replace(/^["']|["']$/g, "");
+        if (token.startsWith("-")) {
+          continue;
+        }
+        const clean = token.replaceAll(/^["']|["']$/gu, "");
         const lastAt = clean.lastIndexOf("@");
-        if (lastAt <= 0) continue;
+        if (lastAt <= 0) {
+          continue;
+        }
         const pkgName = clean.slice(0, lastAt);
         const version = clean.slice(lastAt + 1);
         // Skip shell variable substitutions like ${NPM_VERSION} (checked by check-sandbox-updates.mjs)
-        if (!version || version.includes("$")) continue;
+        if (!version || version.includes("$")) {
+          continue;
+        }
         recordPackage(pkgName, version, relPath);
       }
     }
-  } catch (err) {
-    console.error(`Failed to read ${filePath}: ${err.message}`);
+  } catch (error) {
+    console.error(`Failed to read ${filePath}: ${error.message}`);
   }
 }
 
-function encodePkgName(name) {
+const encodePkgName = (name) => {
   if (name.startsWith("@")) {
     const [scope, pkg] = name.split("/");
     return `${scope}/${pkg}`;
   }
   return name;
-}
+};
 
-async function fetchLatestInfo(pkgName) {
+const fetchLatestInfo = async (pkgName) => {
   const url = `https://registry.npmjs.org/${encodePkgName(pkgName)}`;
   try {
     const res = await fetch(url, {
@@ -230,51 +246,70 @@ async function fetchLatestInfo(pkgName) {
 
     const data = await res.json();
     const distTags = data["dist-tags"] ?? {};
-    const latest = distTags.latest;
+    const { latest } = distTags;
 
     return {
       name: pkgName,
       latest,
       distTags,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       name: pkgName,
-      error: err.message,
+      error: error.message,
     };
   }
-}
+};
 
 // Concurrency pool to fetch package info quickly
-async function mapConcurrent(items, concurrency, fn) {
+const mapConcurrent = async (items, concurrency, fn) => {
   const results = [];
   let index = 0;
 
-  async function worker() {
+  const worker = async () => {
     while (index < items.length) {
-      const current = items[index++];
+      const current = items[index];
+      index += 1;
       results.push(await fn(current));
     }
-  }
+  };
 
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    await worker();
+  });
   await Promise.all(workers);
   return results;
-}
+};
+
+const compareStrings = (a, b) => {
+  if (a < b) {
+    return -1;
+  }
+  if (a > b) {
+    return 1;
+  }
+  return 0;
+};
 
 if (!outputJson) {
   console.log(`Checking ${externalPackages.size} unique packages across workspace...\n`);
 }
 
-const packageNames = Array.from(externalPackages.keys()).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+const packageNames = [...externalPackages.keys()].toSorted(compareStrings);
 const registryResults = await mapConcurrent(packageNames, 10, fetchLatestInfo);
 
 const report = [];
 
 for (const res of registryResults) {
   const versionMap = externalPackages.get(res.name);
-  const currentVersions = Array.from(versionMap.keys());
-  const dependents = Array.from(new Set(Array.from(versionMap.values()).flatMap((s) => Array.from(s))));
+  const currentVersions = [...versionMap.keys()];
+  const dependentSet = new Set();
+  for (const consumers of versionMap.values()) {
+    for (const consumer of consumers) {
+      dependentSet.add(consumer);
+    }
+  }
+  const dependents = [...dependentSet];
 
   if (res.error) {
     report.push({
@@ -289,9 +324,13 @@ for (const res of registryResults) {
   }
 
   const isUpToDate = currentVersions.every((v) => {
-    if (v === res.latest) return true;
+    if (v === res.latest) {
+      return true;
+    }
     // Check if current version matches another dist-tag (e.g. beta, rc)
-    if (res.distTags && Object.values(res.distTags).includes(v)) return true;
+    if (res.distTags && Object.values(res.distTags).includes(v)) {
+      return true;
+    }
     return false;
   });
 

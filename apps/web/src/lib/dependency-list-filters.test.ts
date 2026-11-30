@@ -7,24 +7,22 @@ import {
   dependencyProjectHref,
   filterUpdateRows,
   parseDependencyListFilters,
-  type DependencyListRow,
 } from "./dependency-list-filters";
+import type { DependencyListRow } from "./dependency-list-filters";
 
 const counts = (major = 0, minor = 0, patch = 0) => ({ major, minor, patch, other: 0 });
 
-function row(
+const row = (
   fullName: string,
   outdated = counts(),
   lastScannedAt: Date | null = null,
   packageManagers: string[] = [],
-): DependencyListRow {
-  return { fullName, outdated, lastScannedAt, packageManagers };
-}
+): DependencyListRow => ({ fullName, outdated, lastScannedAt, packageManagers });
 
 describe("parseDependencyListFilters / href", () => {
   it("parses and normalizes", () => {
-    expect(parseDependencyListFilters({ q: "  web ", sort: "outdated" })).toEqual({ q: "web", sort: "outdated" });
-    expect(parseDependencyListFilters(new URLSearchParams("sort=bogus"))).toEqual({ q: undefined, sort: "name" });
+    expect(parseDependencyListFilters({ q: "  web ", sort: "outdated" })).toStrictEqual({ q: "web", sort: "outdated" });
+    expect(parseDependencyListFilters(new URLSearchParams("sort=bogus"))).toStrictEqual({ q: undefined, sort: "name" });
   });
 
   it("round-trips through the URL, omitting defaults", () => {
@@ -36,7 +34,7 @@ describe("parseDependencyListFilters / href", () => {
   });
 });
 
-describe("applyDependencyListFilters", () => {
+describe(applyDependencyListFilters, () => {
   const rows = [
     row("b/web", counts(0, 3), new Date("2026-01-02"), ["PNPM"]),
     row("a/api", counts(1, 0), new Date("2026-01-01"), ["UV"]),
@@ -44,22 +42,24 @@ describe("applyDependencyListFilters", () => {
   ];
 
   it("searches every word in name and package managers", () => {
-    expect(applyDependencyListFilters(rows, { q: "uv", sort: "name" }).map((r) => r.fullName)).toEqual(["a/api"]);
-    expect(applyDependencyListFilters(rows, { q: "web pnpm", sort: "name" }).map((r) => r.fullName)).toEqual(["b/web"]);
+    expect(applyDependencyListFilters(rows, { q: "uv", sort: "name" }).map((r) => r.fullName)).toStrictEqual(["a/api"]);
+    expect(applyDependencyListFilters(rows, { q: "web pnpm", sort: "name" }).map((r) => r.fullName)).toStrictEqual([
+      "b/web",
+    ]);
   });
 
   it("sorts by name, outdated (majors first) and last check (never last)", () => {
-    expect(applyDependencyListFilters(rows, { sort: "name" }).map((r) => r.fullName)).toEqual([
+    expect(applyDependencyListFilters(rows, { sort: "name" }).map((r) => r.fullName)).toStrictEqual([
       "a/api",
       "b/web",
       "c/cli",
     ]);
-    expect(applyDependencyListFilters(rows, { sort: "outdated" }).map((r) => r.fullName)).toEqual([
+    expect(applyDependencyListFilters(rows, { sort: "outdated" }).map((r) => r.fullName)).toStrictEqual([
       "a/api",
       "c/cli",
       "b/web",
     ]);
-    expect(applyDependencyListFilters(rows, { sort: "checked" }).map((r) => r.fullName)).toEqual([
+    expect(applyDependencyListFilters(rows, { sort: "checked" }).map((r) => r.fullName)).toStrictEqual([
       "b/web",
       "a/api",
       "c/cli",
@@ -67,7 +67,7 @@ describe("applyDependencyListFilters", () => {
   });
 });
 
-describe("filterUpdateRows", () => {
+describe(filterUpdateRows, () => {
   const updates = [
     { name: "react", kind: "PROD" as const, ecosystem: "NPM" as const, status: "OUTDATED" as const, level: "MAJOR" },
     { name: "vitest", kind: "DEV" as const, ecosystem: "NPM" as const, status: "TOO_NEW" as const, level: "MINOR" },
@@ -76,8 +76,8 @@ describe("filterUpdateRows", () => {
 
   it("combines level, kind, ecosystem, status and name filters", () => {
     expect(filterUpdateRows(updates, {})).toHaveLength(3);
-    expect(filterUpdateRows(updates, { level: "OTHER" }).map((u) => u.name)).toEqual(["django"]);
-    expect(filterUpdateRows(updates, { kind: "PROD", ecosystem: "NPM" }).map((u) => u.name)).toEqual(["react"]);
-    expect(filterUpdateRows(updates, { status: "OUTDATED", q: "DJ" }).map((u) => u.name)).toEqual(["django"]);
+    expect(filterUpdateRows(updates, { level: "OTHER" }).map((u) => u.name)).toStrictEqual(["django"]);
+    expect(filterUpdateRows(updates, { kind: "PROD", ecosystem: "NPM" }).map((u) => u.name)).toStrictEqual(["react"]);
+    expect(filterUpdateRows(updates, { status: "OUTDATED", q: "DJ" }).map((u) => u.name)).toStrictEqual(["django"]);
   });
 });

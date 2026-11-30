@@ -18,13 +18,13 @@ const STATUS_BADGE: Record<InviteView["status"], { label: string; className: str
   expired: { label: "Expired", className: "bg-muted text-muted-foreground" },
 };
 
-export function InviteItem({ invite }: { invite: InviteView }) {
+export const InviteItem = ({ invite }: { invite: InviteView }) => {
   const [pending, startTransition] = useTransition();
   const badge = STATUS_BADGE[invite.status];
   const isPending = invite.status === "pending";
   const action = isPending ? "Revoke" : "Remove";
 
-  function remove() {
+  const remove = () => {
     startTransition(async () => {
       const result = await deleteInviteAction({ inviteId: invite.id });
       if (!result.ok) {
@@ -33,7 +33,7 @@ export function InviteItem({ invite }: { invite: InviteView }) {
       }
       toast.success(isPending ? "Invite link revoked" : "Invite removed");
     });
-  }
+  };
 
   return (
     <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 p-4", !isPending && "bg-muted/20")}>
@@ -74,11 +74,11 @@ export function InviteItem({ invite }: { invite: InviteView }) {
         className="ml-auto text-muted-foreground hover:text-destructive"
         onClick={remove}
         disabled={pending}
-        aria-label={`${action} invite${invite.note ? ` “${invite.note}”` : ""}`}
+        aria-label={`${action} invite${invite.note !== null && invite.note !== "" ? ` “${invite.note}”` : ""}`}
       >
         {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <TrashIcon />}
         {action}
       </Button>
     </li>
   );
-}
+};

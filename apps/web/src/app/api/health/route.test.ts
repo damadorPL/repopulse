@@ -9,17 +9,17 @@ vi.mock("next/server", () => ({ connection: vi.fn().mockResolvedValue(undefined)
 
 const { GET } = await import("./route");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.spyOn(console, "error").mockImplementation(() => {});
-});
-
 describe("GET /api/health", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
   it("returns 200 ok when the database query succeeds", async () => {
     prisma.$queryRaw.mockResolvedValueOnce([{ "?column?": 1 }]);
     const response = await GET();
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
+    await expect(response.json()).resolves.toStrictEqual({
       status: "ok",
       timestamp: expect.any(String),
     });
@@ -29,7 +29,7 @@ describe("GET /api/health", () => {
     prisma.$queryRaw.mockRejectedValueOnce(new Error("Connection refused"));
     const response = await GET();
     expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual({
+    await expect(response.json()).resolves.toStrictEqual({
       status: "error",
       message: "database unavailable",
       timestamp: expect.any(String),
@@ -39,12 +39,13 @@ describe("GET /api/health", () => {
   it("returns 503 when the database query times out after 3000ms", async () => {
     vi.useFakeTimers();
     try {
-      prisma.$queryRaw.mockReturnValueOnce(new Promise(() => {}));
+      const { promise: pendingQuery } = Promise.withResolvers<unknown>();
+      prisma.$queryRaw.mockReturnValueOnce(pendingQuery);
       const responsePromise = GET();
-      await vi.advanceTimersByTimeAsync(3_000);
+      await vi.advanceTimersByTimeAsync(3000);
       const response = await responsePromise;
       expect(response.status).toBe(503);
-      await expect(response.json()).resolves.toEqual({
+      await expect(response.json()).resolves.toStrictEqual({
         status: "error",
         message: "database unavailable",
         timestamp: expect.any(String),

@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint -c ../../.oxlintrc.json ."
+    "lint": "pnpm --dir ../.. exec oxlint apps/deps-worker"
   },
   "dependencies": {
     "@repopulse/db": "workspace:*",

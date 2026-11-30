@@ -14,9 +14,9 @@ export interface RegistryCacheEntry {
 }
 
 export interface RegistryCache {
-  get(key: string): Promise<RegistryCacheEntry | null>;
+  get: (key: string) => Promise<RegistryCacheEntry | null>;
   /** `retentionMs`: how long to keep the entry (longer than the TTL, so stale entries can be revalidated). */
-  set(key: string, entry: RegistryCacheEntry, retentionMs: number): Promise<void>;
+  set: (key: string, entry: RegistryCacheEntry, retentionMs: number) => Promise<void>;
 }
 
 /** How long the cache keeps an entry: stale entries past the TTL are still revalidated with their ETag. */
@@ -34,23 +34,25 @@ const DEFAULT_MEMORY_CACHE_MAX_ENTRIES = 1000;
 export type RegistryCacheNamespace = "npm" | "npm-time" | "pypi" | "pypi-meta";
 
 /** `deps:reg:<namespace>:<name>`. */
-export function registryCacheKey(namespace: RegistryCacheNamespace, name: string): string {
-  return `deps:reg:${namespace}:${name}`;
-}
+export const registryCacheKey = (namespace: RegistryCacheNamespace, name: string): string =>
+  `deps:reg:${namespace}:${name}`;
 
 /** In-memory bounded LRU cache (Map), honouring retention and evicting least-recently-used entries. */
-export function createMemoryRegistryCache(
+export const createMemoryRegistryCache = (
   now: () => number = Date.now,
   maxEntries: number = DEFAULT_MEMORY_CACHE_MAX_ENTRIES,
-): RegistryCache & { size(): number } {
+): RegistryCache & { size: () => number } => {
   if (!Number.isInteger(maxEntries) || maxEntries < 1) {
     throw new RangeError("maxEntries must be a positive integer");
   }
   const entries = new Map<string, { entry: RegistryCacheEntry; expiresAt: number }>();
   return {
+    // oxlint-disable-next-line eslint/require-await -- synchronous in-memory implementation of async RegistryCache
     async get(key) {
       const found = entries.get(key);
-      if (!found) return null;
+      if (!found) {
+        return null;
+      }
       if (found.expiresAt <= now()) {
         entries.delete(key);
         return null;
@@ -59,18 +61,23 @@ export function createMemoryRegistryCache(
       entries.set(key, found);
       return found.entry;
     },
+    // oxlint-disable-next-line eslint/require-await -- synchronous in-memory implementation of async RegistryCache
     async set(key, entry, retentionMs) {
-      if (entries.has(key)) entries.delete(key);
+      if (entries.has(key)) {
+        entries.delete(key);
+      }
       entries.set(key, { entry, expiresAt: now() + retentionMs });
       while (entries.size > maxEntries) {
         const oldest = entries.keys().next().value;
-        if (oldest === undefined) break;
+        if (oldest === undefined) {
+          break;
+        }
         entries.delete(oldest);
       }
     },
     size: () => entries.size,
   };
-}
+};
 
 /** A 429 / 5xx / network failure: the scan job should be retried with backoff, keeping the previous results. */
 export class RegistryUnavailableError extends Error {
@@ -88,9 +95,8 @@ export class RegistryUnavailableError extends Error {
   }
 }
 
-export function isRegistryUnavailableError(error: unknown): error is RegistryUnavailableError {
-  return error instanceof RegistryUnavailableError;
-}
+export const isRegistryUnavailableError = (error: unknown): error is RegistryUnavailableError =>
+  error instanceof RegistryUnavailableError;
 
 export interface RegistryFetchOptions {
   /** Injected `fetch` (global `fetch` in production). */
@@ -114,25 +120,28 @@ const inFlightByScope = new WeakMap<object, Map<string, Promise<CachedGetResult>
 const signalIds = new WeakMap<AbortSignal, number>();
 let nextSignalId = 1;
 
-function getSignalId(signal: AbortSignal | undefined): number {
-  if (!signal) return 0;
+const getSignalId = (signal: AbortSignal | undefined): number => {
+  if (!signal) {
+    return 0;
+  }
   let id = signalIds.get(signal);
   if (id === undefined) {
-    id = nextSignalId++;
+    id = nextSignalId;
+    nextSignalId += 1;
     signalIds.set(signal, id);
   }
   return id;
-}
+};
 
-async function cancelResponseBody(response: Response): Promise<void> {
+const cancelResponseBody = async (response: Response): Promise<void> => {
   try {
     await response.body?.cancel();
   } catch {
     // Ignore already-closed or locked body streams.
   }
-}
+};
 
-async function readResponseTextWithLimit(response: Response, maxBytes: number): Promise<string> {
+const readResponseTextWithLimit = async (response: Response, maxBytes: number): Promise<string> => {
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null) {
     const declared = Number(contentLength);
@@ -144,7 +153,7 @@ async function readResponseTextWithLimit(response: Response, maxBytes: number): 
 
   if (!response.body) {
     const text = await response.text();
-    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    if (Buffer.byteLength(text, "utf-8") > maxBytes) {
       throw new Error(`response exceeded ${maxBytes} byte limit`);
     }
     return text;
@@ -156,10 +165,16 @@ async function readResponseTextWithLimit(response: Response, maxBytes: number): 
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        break;
+      }
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
-        await reader.cancel().catch(() => {});
+        try {
+          await reader.cancel();
+        } catch {
+          // Ignore already-closed or locked stream on cancel.
+        }
         throw new Error(`response exceeded ${maxBytes} byte limit`);
       }
       chunks.push(value);
@@ -167,18 +182,117 @@ async function readResponseTextWithLimit(response: Response, maxBytes: number): 
   } finally {
     reader.releaseLock();
   }
-  return Buffer.concat(chunks, totalBytes).toString("utf8");
-}
+  return Buffer.concat(chunks, totalBytes).toString("utf-8");
+};
 
-function retryAfterMs(header: string | null, now: number): number | null {
-  if (!header) return null;
+const retryAfterMs = (header: string | null, now: number): number | null => {
+  if (header === null || header === "") {
+    return null;
+  }
   const seconds = Number(header);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
   const date = Date.parse(header);
   return Number.isNaN(date) ? null : Math.max(0, date - now);
-}
+};
 
 export type CachedGetResult = { found: true; body: string; fromCache: boolean } | { found: false; status: number };
+
+const readAndDeriveResponse = async (
+  response: Response,
+  registry: "npm" | "pypi",
+  url: string,
+  maxBytes: number,
+  options: RegistryFetchOptions,
+  derive?: (body: string) => string,
+): Promise<string> => {
+  let raw: string;
+  try {
+    raw = await readResponseTextWithLimit(response, maxBytes);
+  } catch (error) {
+    if (options.signal?.aborted === true) {
+      throw error;
+    }
+    throw new RegistryUnavailableError(
+      registry,
+      response.status,
+      `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+  try {
+    return derive ? derive(raw) : raw;
+  } catch (error) {
+    throw new RegistryUnavailableError(
+      registry,
+      response.status,
+      `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+};
+
+const executeCachedFetch = async (params: {
+  registry: "npm" | "pypi";
+  url: string;
+  accept: string;
+  key: string;
+  options: RegistryFetchOptions;
+  derive?: (body: string) => string;
+  cached: RegistryCacheEntry | null;
+  now: () => number;
+  timeoutMs: number;
+  maxBytes: number;
+}): Promise<CachedGetResult> => {
+  const { registry, url, accept, key, options, cached, now, timeoutMs, maxBytes } = params;
+  const headers: Record<string, string> = { Accept: accept, "User-Agent": options.userAgent ?? REGISTRY_USER_AGENT };
+  if (cached?.etag !== undefined && cached.etag !== "") {
+    headers["If-None-Match"] = cached.etag;
+  }
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+
+  let response: Response;
+  try {
+    response = await options.fetch(url, { headers, signal });
+  } catch (error) {
+    if (options.signal?.aborted === true) {
+      throw error;
+    }
+    throw new RegistryUnavailableError(
+      registry,
+      null,
+      `${registry} registry unreachable for ${url}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  if (response.status === 304 && cached) {
+    await cancelResponseBody(response);
+    await options.cache?.set(key, { ...cached, storedAt: now() }, REGISTRY_CACHE_RETENTION_MS);
+    return { found: true, body: cached.body, fromCache: true };
+  }
+  if (response.status === 429 || response.status >= 500) {
+    await cancelResponseBody(response);
+    throw new RegistryUnavailableError(
+      registry,
+      response.status,
+      `${registry} registry responded ${response.status} for ${url}`,
+      retryAfterMs(response.headers.get("retry-after"), now()),
+    );
+  }
+  if (!response.ok) {
+    await cancelResponseBody(response);
+    return { found: false, status: response.status };
+  }
+
+  const body = await readAndDeriveResponse(response, registry, url, maxBytes, options, params.derive);
+  const etag = response.headers.get("etag");
+  await options.cache?.set(
+    key,
+    { ...(etag !== null && etag !== "" ? { etag } : {}), body, storedAt: now() },
+    REGISTRY_CACHE_RETENTION_MS,
+  );
+  return { found: true, body, fromCache: false };
+};
 
 /**
  * Conditional GET through the cache: a fresh entry is returned as is; a stale one is revalidated with
@@ -187,14 +301,14 @@ export type CachedGetResult = { found: true; body: string; fromCache: boolean } 
  * 404 / 410 / other 4xx → `{ found: false }`; 429, 5xx, oversized bodies and network/timeout errors
  * throw {@link RegistryUnavailableError}.
  */
-export async function cachedGet(params: {
+export const cachedGet = async (params: {
   registry: "npm" | "pypi";
   url: string;
   accept: string;
   key: string;
   options: RegistryFetchOptions;
   derive?: (body: string) => string;
-}): Promise<CachedGetResult> {
+}): Promise<CachedGetResult> => {
   const { registry, url, accept, key, options } = params;
   const now = options.now ?? Date.now;
   const ttl = options.ttlMs ?? REGISTRY_CACHE_TTL_MS;
@@ -208,73 +322,27 @@ export async function cachedGet(params: {
   }
 
   const cached = options.cache ? await options.cache.get(key) : null;
-  if (cached && now() - cached.storedAt < ttl) return { found: true, body: cached.body, fromCache: true };
+  if (cached && now() - cached.storedAt < ttl) {
+    return { found: true, body: cached.body, fromCache: true };
+  }
 
-  const execute = async (): Promise<CachedGetResult> => {
-    const headers: Record<string, string> = { Accept: accept, "User-Agent": options.userAgent ?? REGISTRY_USER_AGENT };
-    if (cached?.etag) headers["If-None-Match"] = cached.etag;
-    const timeoutSignal = AbortSignal.timeout(timeoutMs);
-    const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+  const run = async (): Promise<CachedGetResult> =>
+    await executeCachedFetch({
+      registry,
+      url,
+      accept,
+      key,
+      options,
+      ...(params.derive ? { derive: params.derive } : {}),
+      cached,
+      now,
+      timeoutMs,
+      maxBytes,
+    });
 
-    let response: Response;
-    try {
-      response = await options.fetch(url, { headers, signal });
-    } catch (error) {
-      if (options.signal?.aborted) throw error;
-      throw new RegistryUnavailableError(
-        registry,
-        null,
-        `${registry} registry unreachable for ${url}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-
-    if (response.status === 304 && cached) {
-      await cancelResponseBody(response);
-      await options.cache?.set(key, { ...cached, storedAt: now() }, REGISTRY_CACHE_RETENTION_MS);
-      return { found: true, body: cached.body, fromCache: true };
-    }
-    if (response.status === 429 || response.status >= 500) {
-      await cancelResponseBody(response);
-      throw new RegistryUnavailableError(
-        registry,
-        response.status,
-        `${registry} registry responded ${response.status} for ${url}`,
-        retryAfterMs(response.headers.get("retry-after"), now()),
-      );
-    }
-    if (!response.ok) {
-      await cancelResponseBody(response);
-      return { found: false, status: response.status };
-    }
-
-    let raw: string;
-    try {
-      raw = await readResponseTextWithLimit(response, maxBytes);
-    } catch (error) {
-      if (options.signal?.aborted) throw error;
-      throw new RegistryUnavailableError(
-        registry,
-        response.status,
-        `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
-      );
-    }
-
-    let body: string;
-    try {
-      body = params.derive ? params.derive(raw) : raw;
-    } catch (error) {
-      throw new RegistryUnavailableError(
-        registry,
-        response.status,
-        `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
-      );
-    }
-    const etag = response.headers.get("etag");
-    await options.cache?.set(key, { ...(etag ? { etag } : {}), body, storedAt: now() }, REGISTRY_CACHE_RETENTION_MS);
-    return { found: true, body, fromCache: false };
-  };
-
-  if (options.signal?.aborted) return execute();
+  if (options.signal?.aborted === true) {
+    return await run();
+  }
 
   const scope: object = options.cache ?? options.fetch;
   let inFlight = inFlightByScope.get(scope);
@@ -284,44 +352,53 @@ export async function cachedGet(params: {
   }
   const flightKey = `${getSignalId(options.signal)}\0${key}\0${url}\0${accept}\0${ttl}`;
   const existing = inFlight.get(flightKey);
-  if (existing) return existing;
+  if (existing) {
+    return await existing;
+  }
 
-  const promise = execute().finally(() => {
+  const promise = run().finally(() => {
     inFlight.delete(flightKey);
   });
   inFlight.set(flightKey, promise);
-  return promise;
-}
+  return await promise;
+};
 
 /** Limits concurrent async work (default {@link REGISTRY_CONCURRENCY} in flight). */
-export function createLimiter(concurrency: number = REGISTRY_CONCURRENCY): <T>(task: () => Promise<T>) => Promise<T> {
-  if (!Number.isInteger(concurrency) || concurrency < 1) throw new RangeError("concurrency must be a positive integer");
+export const createLimiter = (
+  concurrency: number = REGISTRY_CONCURRENCY,
+): (<T>(task: () => Promise<T>) => Promise<T>) => {
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new RangeError("concurrency must be a positive integer");
+  }
   let active = 0;
-  const queue: Array<() => void> = [];
-  const next = (): void => {
-    active--;
+  const queue: (() => void)[] = [];
+  const releaseSlot = (): void => {
+    active -= 1;
     queue.shift()?.();
   };
   return async <T>(task: () => Promise<T>): Promise<T> => {
-    if (active >= concurrency)
-      await new Promise<void>((resolve) => {
-        queue.push(resolve);
+    if (active >= concurrency) {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      queue.push(() => {
+        resolve(null);
       });
-    active++;
+      await promise;
+    }
+    active += 1;
     try {
       return await task();
     } finally {
-      next();
+      releaseSlot();
     }
   };
-}
+};
 
 /** `Promise.all(items.map(fn))` with at most `concurrency` calls in flight; results keep the input order. */
-export async function mapWithConcurrency<T, R>(
+export const mapWithConcurrency = async <T, R>(
   items: readonly T[],
   fn: (item: T, index: number) => Promise<R>,
   concurrency: number = REGISTRY_CONCURRENCY,
-): Promise<R[]> {
+): Promise<R[]> => {
   const limit = createLimiter(concurrency);
-  return Promise.all(items.map((item, index) => limit(() => fn(item, index))));
-}
+  return await Promise.all(items.map(async (item, index) => await limit(async () => await fn(item, index))));
+};

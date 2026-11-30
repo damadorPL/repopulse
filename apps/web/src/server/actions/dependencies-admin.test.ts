@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-class UnauthorizedError extends Error {}
-class ForbiddenError extends Error {}
+const makeErrorClass = (name: string) =>
+  class extends Error {
+    override name = name;
+  };
+
+const UnauthorizedError = makeErrorClass("UnauthorizedError");
+const ForbiddenError = makeErrorClass("ForbiddenError");
 
 const currentUser = { id: "u1", isSuperAdmin: true };
 const prisma = { instanceSettings: { upsert: vi.fn() } };
@@ -14,30 +19,33 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@repopulse/db", () => ({ prisma, INSTANCE_SETTINGS_ID: 1 }));
 vi.mock("@repopulse/github", () => ({
-  GitHubRateLimitError: class extends Error {},
-  GitHubRepositoryNotFoundError: class extends Error {},
-  InvalidRepositoryInputError: class extends Error {},
+  GitHubRateLimitError: makeErrorClass("GitHubRateLimitError"),
+  GitHubRepositoryNotFoundError: makeErrorClass("GitHubRepositoryNotFoundError"),
+  InvalidRepositoryInputError: makeErrorClass("InvalidRepositoryInputError"),
 }));
 
 const { readDepsEnabledCached } = await import("@/server/deps-enabled-cache");
 const { setDepsEnabledAction } = await import("./dependencies-admin");
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  currentUser.isSuperAdmin = true;
-});
-
 describe("setDepsEnabledAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentUser.isSuperAdmin = true;
+  });
+
   it("turns the module on and off and invalidates the depsEnabled cache", async () => {
-    await expect(readDepsEnabledCached(async () => false)).resolves.toBe(false);
-    await expect(setDepsEnabledAction({ enabled: true })).resolves.toEqual({ ok: true, data: { enabled: true } });
-    await expect(readDepsEnabledCached(async () => true)).resolves.toBe(true);
+    await expect(readDepsEnabledCached(async () => false)).resolves.toBeFalsy();
+    await expect(setDepsEnabledAction({ enabled: true })).resolves.toStrictEqual({ ok: true, data: { enabled: true } });
+    await expect(readDepsEnabledCached(async () => true)).resolves.toBeTruthy();
     expect(prisma.instanceSettings.upsert).toHaveBeenCalledWith({
       where: { id: 1 },
       create: { id: 1, depsEnabled: true },
       update: { depsEnabled: true },
     });
-    await expect(setDepsEnabledAction({ enabled: false })).resolves.toEqual({ ok: true, data: { enabled: false } });
+    await expect(setDepsEnabledAction({ enabled: false })).resolves.toStrictEqual({
+      ok: true,
+      data: { enabled: false },
+    });
   });
 
   it("is super admin only", async () => {

@@ -2,7 +2,8 @@
 
 import { ClockIcon, LoaderCircleIcon, RotateCcwIcon, SaveIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type SubmitEvent } from "react";
+import { useState, useTransition } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { savePollSettingsAction } from "@/server/actions/poll-settings";
 import type { PollSettingsView } from "@/server/poll-settings";
 
-const PRESETS: ReadonlyArray<{ minutes: number; label: string }> = [
+const PRESETS: readonly { minutes: number; label: string }[] = [
   { minutes: 15, label: "15 min" },
   { minutes: 30, label: "30 min" },
   { minutes: 60, label: "1 hour" },
@@ -24,15 +25,15 @@ const PRESETS: ReadonlyArray<{ minutes: number; label: string }> = [
 
 const numberFormat = new Intl.NumberFormat("en");
 
-function formatDuration(minutes: number): string {
+const formatDuration = (minutes: number): string => {
   if (minutes % 60 === 0) {
     const hours = minutes / 60;
     return `${hours} ${hours === 1 ? "hour" : "hours"}`;
   }
   return `${numberFormat.format(minutes)} minutes`;
-}
+};
 
-export function PollSettingsForm({ settings }: { settings: PollSettingsView }) {
+export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) => {
   const router = useRouter();
   const [saved, setSaved] = useState(settings);
   const [draft, setDraft] = useState(() => (settings.overrideMinutes === null ? "" : String(settings.overrideMinutes)));
@@ -47,9 +48,11 @@ export function PollSettingsForm({ settings }: { settings: PollSettingsView }) {
       ? `POLL_INTERVAL_CRON (${saved.fallbackCron})`
       : `default ${formatDuration(saved.fallbackMinutes)} (${saved.fallbackCron})`;
 
-  function parseDraft(): { value: number | null } | { error: string } {
+  const parseDraft = (): { value: number | null } | { error: string } => {
     const trimmed = draft.trim();
-    if (trimmed === "") return { value: null };
+    if (trimmed === "") {
+      return { value: null };
+    }
     const parsed = Number(trimmed);
     if (!Number.isInteger(parsed) || parsed < saved.min || parsed > saved.max) {
       return {
@@ -57,9 +60,9 @@ export function PollSettingsForm({ settings }: { settings: PollSettingsView }) {
       };
     }
     return { value: parsed };
-  }
+  };
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     const parsed = parseDraft();
@@ -84,7 +87,7 @@ export function PollSettingsForm({ settings }: { settings: PollSettingsView }) {
       });
       router.refresh();
     });
-  }
+  };
 
   return (
     <section aria-labelledby="poll-interval-heading" className="rounded-lg border bg-card p-4 sm:p-5">
@@ -184,7 +187,7 @@ export function PollSettingsForm({ settings }: { settings: PollSettingsView }) {
           </div>
         </div>
 
-        {error ? (
+        {error !== null && error !== "" ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
@@ -213,4 +216,4 @@ export function PollSettingsForm({ settings }: { settings: PollSettingsView }) {
       </form>
     </section>
   );
-}
+};

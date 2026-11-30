@@ -3,7 +3,8 @@
 import { LoaderCircleIcon, RotateCcwIcon, SaveIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type SubmitEvent } from "react";
+import { useState, useTransition } from "react";
+import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
 import { RelativeTime } from "@/components/feed/relative-time";
@@ -14,11 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { repositorySettingsHref } from "@/lib/repo-list-filters";
 import { cn } from "@/lib/utils";
-import {
-  reapplyBackfillSettingsAction,
-  saveBackfillSettingsAction,
-  type BackfillSettingsInput,
-} from "@/server/actions/backfill-settings";
+import { reapplyBackfillSettingsAction, saveBackfillSettingsAction } from "@/server/actions/backfill-settings";
+import type { BackfillSettingsInput } from "@/server/actions/backfill-settings";
 import type { BackfillSettingView, ReapplyCandidate } from "@/server/backfill-settings";
 
 type Key = BackfillSettingView["key"];
@@ -56,7 +54,7 @@ const COPY: Record<Key, { label: string; unit: string; hint: string }> = {
   },
 };
 
-const GROUPS: ReadonlyArray<{ title: string; keys: Key[] }> = [
+const GROUPS: readonly { title: string; keys: Key[] }[] = [
   { title: "When a repository is added", keys: ["defaultTarget", "maxAgeDays"] },
   { title: "“Load older releases”", keys: ["deepStep", "deepCooldownMinutes"] },
   { title: "Limits", keys: ["hardCap", "minQuota"] },
@@ -69,7 +67,7 @@ const ALL_KEYS: readonly Key[] = GROUPS.flatMap((group) => group.keys);
 
 type Draft = Record<Key, string>;
 
-function toDraft(settings: BackfillSettingView[]): Draft {
+const toDraft = (settings: BackfillSettingView[]): Draft => {
   const draft: Draft = {
     defaultTarget: "",
     maxAgeDays: "",
@@ -82,19 +80,21 @@ function toDraft(settings: BackfillSettingView[]): Draft {
     draft[s.key] = s.override === null ? "" : String(s.override);
   }
   return draft;
-}
+};
 
-function resolveEffectiveTarget(rawTarget: string, fallback: number): number {
+const resolveEffectiveTarget = (rawTarget: string, fallback: number): number => {
   const trimmed = rawTarget.trim();
-  if (trimmed === "") return fallback;
+  if (trimmed === "") {
+    return fallback;
+  }
   const parsed = Number(trimmed);
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
-}
+};
 
-function parseBackfillDraft(
+const parseBackfillDraft = (
   draft: Draft,
   byKey: Map<Key, BackfillSettingView>,
-): { input: BackfillSettingsInput } | { error: string } {
+): { input: BackfillSettingsInput } | { error: string } => {
   const input: Record<Key, number | null> = {
     defaultTarget: null,
     maxAgeDays: null,
@@ -110,7 +110,11 @@ function parseBackfillDraft(
       continue;
     }
     const value = Number(raw);
-    const { min, max } = byKey.get(key)!;
+    const setting = byKey.get(key);
+    if (setting === undefined) {
+      continue;
+    }
+    const { min, max } = setting;
     if (!Number.isInteger(value) || value < min || value > max) {
       return {
         error: `${COPY[key].label}: enter a whole number from ${numberFormat.format(min)} to ${numberFormat.format(max)}, or leave it empty.`,
@@ -119,9 +123,9 @@ function parseBackfillDraft(
     input[key] = value;
   }
   return { input: input satisfies BackfillSettingsInput };
-}
+};
 
-function BackfillFieldRow({
+const BackfillFieldRow = ({
   setting,
   value,
   onChange,
@@ -131,7 +135,7 @@ function BackfillFieldRow({
   value: string;
   onChange: (value: string) => void;
   onReset: () => void;
-}) {
+}) => {
   const copy = COPY[setting.key];
   const id = `backfill-${setting.key}`;
   const fallbackLabel =
@@ -166,7 +170,9 @@ function BackfillFieldRow({
               step={1}
               value={value}
               placeholder={String(setting.fallback)}
-              onChange={(event) => onChange(event.target.value)}
+              onChange={(event) => {
+                onChange(event.target.value);
+              }}
               aria-describedby={`${id}-hint ${id}-fallback`}
               className="pr-19 tabular-nums"
             />
@@ -192,9 +198,9 @@ function BackfillFieldRow({
       </div>
     </div>
   );
-}
+};
 
-function ReapplyCandidateRow({ repo, effectiveTarget }: { repo: ReapplyCandidate; effectiveTarget: number }) {
+const ReapplyCandidateRow = ({ repo, effectiveTarget }: { repo: ReapplyCandidate; effectiveTarget: number }) => {
   const missing = Math.max(0, effectiveTarget - repo.releaseCount);
   return (
     <li className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-muted/30">
@@ -245,9 +251,9 @@ function ReapplyCandidateRow({ repo, effectiveTarget }: { repo: ReapplyCandidate
       </div>
     </li>
   );
-}
+};
 
-function ReapplySummaryHeader({
+const ReapplySummaryHeader = ({
   candidatesCount,
   candidateCount,
   effectiveTarget,
@@ -257,7 +263,7 @@ function ReapplySummaryHeader({
   candidateCount: number;
   effectiveTarget: number;
   totalMissing: number;
-}) {
+}) => {
   const countText =
     candidateCount === 0
       ? "No repository has older releases left to import right now."
@@ -288,15 +294,15 @@ function ReapplySummaryHeader({
       ) : null}
     </div>
   );
-}
+};
 
-function ReapplyCandidatesList({
+const ReapplyCandidatesList = ({
   candidates,
   effectiveTarget,
 }: {
   candidates: ReapplyCandidate[];
   effectiveTarget: number;
-}) {
+}) => {
   if (candidates.length === 0) {
     return (
       <div className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
@@ -321,9 +327,9 @@ function ReapplyCandidatesList({
       </ul>
     </div>
   );
-}
+};
 
-function ReapplySection({
+const ReapplySection = ({
   candidates,
   candidateCount,
   effectiveTarget,
@@ -337,12 +343,12 @@ function ReapplySection({
   totalMissing: number;
   dirty: boolean;
   saving: boolean;
-}) {
+}) => {
   const router = useRouter();
   const [confirmingReapply, setConfirmingReapply] = useState(false);
   const [reapplying, startReapplying] = useTransition();
 
-  function reapply() {
+  const reapply = () => {
     startReapplying(async () => {
       const result = await reapplyBackfillSettingsAction();
       setConfirmingReapply(false);
@@ -361,7 +367,7 @@ function ReapplySection({
       );
       router.refresh();
     });
-  }
+  };
 
   return (
     <section aria-labelledby="reapply-heading" className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
@@ -386,7 +392,9 @@ function ReapplySection({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setConfirmingReapply(false)}
+            onClick={() => {
+              setConfirmingReapply(false);
+            }}
             disabled={reapplying}
           >
             Cancel
@@ -401,7 +409,9 @@ function ReapplySection({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setConfirmingReapply(true)}
+          onClick={() => {
+            setConfirmingReapply(true);
+          }}
           disabled={candidateCount === 0 || dirty || saving}
           title={dirty ? "Save your changes first." : undefined}
         >
@@ -410,9 +420,9 @@ function ReapplySection({
       )}
     </section>
   );
-}
+};
 
-export function BackfillSettingsForm({
+export const BackfillSettingsForm = ({
   settings,
   candidates = EMPTY_CANDIDATES,
   reapplyCandidates,
@@ -420,7 +430,7 @@ export function BackfillSettingsForm({
   settings: BackfillSettingView[];
   candidates?: ReapplyCandidate[];
   reapplyCandidates?: number;
-}) {
+}) => {
   const router = useRouter();
   const [saved, setSaved] = useState(settings);
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings));
@@ -435,7 +445,7 @@ export function BackfillSettingsForm({
   const effectiveTarget = resolveEffectiveTarget(draft.defaultTarget, byKey.get("defaultTarget")?.value ?? 100);
   const totalMissing = candidates.reduce((sum, c) => sum + Math.max(0, effectiveTarget - c.releaseCount), 0);
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     const parsed = parseBackfillDraft(draft, byKey);
@@ -457,7 +467,7 @@ export function BackfillSettingsForm({
       });
       router.refresh();
     });
-  }
+  };
 
   return (
     <div className="space-y-6">
@@ -465,22 +475,30 @@ export function BackfillSettingsForm({
         {GROUPS.map((group) => (
           <fieldset key={group.title} className="grid gap-4">
             <legend className="mb-3 text-sm font-medium">{group.title}</legend>
-            {group.keys.map((key) => (
-              <BackfillFieldRow
-                key={key}
-                setting={byKey.get(key)!}
-                value={draft[key]}
-                onChange={(value) => {
-                  setDraft((current) => ({ ...current, [key]: value }));
-                  setError(null);
-                }}
-                onReset={() => setDraft((current) => ({ ...current, [key]: "" }))}
-              />
-            ))}
+            {group.keys.map((key) => {
+              const setting = byKey.get(key);
+              if (setting === undefined) {
+                return null;
+              }
+              return (
+                <BackfillFieldRow
+                  key={key}
+                  setting={setting}
+                  value={draft[key]}
+                  onChange={(value) => {
+                    setDraft((current) => ({ ...current, [key]: value }));
+                    setError(null);
+                  }}
+                  onReset={() => {
+                    setDraft((current) => ({ ...current, [key]: "" }));
+                  }}
+                />
+              );
+            })}
           </fieldset>
         ))}
 
-        {error ? (
+        {error !== null && error !== "" ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
@@ -488,7 +506,15 @@ export function BackfillSettingsForm({
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
           {dirty ? (
-            <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(savedDraft)} disabled={saving}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDraft(savedDraft);
+              }}
+              disabled={saving}
+            >
               Discard changes
             </Button>
           ) : null}
@@ -509,4 +535,4 @@ export function BackfillSettingsForm({
       />
     </div>
   );
-}
+};

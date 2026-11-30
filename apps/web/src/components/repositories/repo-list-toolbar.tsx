@@ -13,9 +13,8 @@ import {
   REPO_LIST_SORT_OPTIONS,
   REPO_LIST_STATUS_OPTIONS,
   repoListHref,
-  type RepoListFilters,
-  type RepoListStatus,
 } from "@/lib/repo-list-filters";
+import type { RepoListFilters, RepoListStatus } from "@/lib/repo-list-filters";
 import { useUrlSearchSync } from "@/lib/use-url-search-sync";
 import { cn } from "@/lib/utils";
 import type { TagPill } from "@/server/queries/feed";
@@ -23,17 +22,19 @@ import type { TagPill } from "@/server/queries/feed";
 const ALL_TAGS = "__all__";
 const SEARCH_DEBOUNCE_MS = 250;
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
+const isTypingTarget = (target: EventTarget | null): boolean => {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
-}
+};
 
 /**
  * Search, sort and quick filters of `/repositories`. The state lives in the URL
  * (`lib/repo-list-filters.ts`); the server filters and sorts, this only rewrites the URL. Search
  * is debounced; `/` focuses it.
  */
-export function RepoListToolbar({
+export const RepoListToolbar = ({
   filters,
   tags,
   shown,
@@ -43,7 +44,7 @@ export function RepoListToolbar({
   tags: TagPill[];
   shown: number;
   total: number;
-}) {
+}) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const urlQuery = filters.q ?? "";
@@ -51,40 +52,48 @@ export function RepoListToolbar({
   const inputRef = useRef<HTMLInputElement>(null);
   const active = hasActiveRepoListFilters(filters);
 
-  function navigate(next: Partial<RepoListFilters>) {
+  const navigate = (next: Partial<RepoListFilters>) => {
     // Flush the draft search when changing a filter, and cancel its old URL write
     // immediately, even if the new server-rendered filters have not arrived yet.
     cancelPush();
     const nextQuery = next.q ?? query;
     recordPush(nextQuery);
-    startTransition(() => router.replace(repoListHref({ ...filters, q: query, ...next }), { scroll: false }));
-  }
+    startTransition(() => {
+      router.replace(repoListHref({ ...filters, q: query, ...next }), { scroll: false });
+    });
+  };
 
-  function handleQueryChange(next: string) {
+  const handleQueryChange = (next: string) => {
     setQuery(next);
     if (next.trim() === urlQuery) {
       cancelPush();
       return;
     }
-    schedulePush(SEARCH_DEBOUNCE_MS, () => navigate({ q: next }));
-  }
+    schedulePush(SEARCH_DEBOUNCE_MS, () => {
+      navigate({ q: next });
+    });
+  };
 
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) {
+        return;
+      }
       event.preventDefault();
       inputRef.current?.focus();
-    }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
-  function toggleStatus(status: RepoListStatus) {
+  const toggleStatus = (status: RepoListStatus) => {
     const statuses = filters.statuses.includes(status)
       ? filters.statuses.filter((s) => s !== status)
       : [...filters.statuses, status];
     navigate({ statuses });
-  }
+  };
 
   return (
     <div className="space-y-2.5">
@@ -98,7 +107,9 @@ export function RepoListToolbar({
             ref={inputRef}
             type="search"
             value={query}
-            onChange={(event) => handleQueryChange(event.target.value)}
+            onChange={(event) => {
+              handleQueryChange(event.target.value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape" && query) {
                 event.preventDefault();
@@ -120,7 +131,9 @@ export function RepoListToolbar({
                 onClick={() => {
                   setQuery("");
                   cancelPush();
-                  if (urlQuery !== "") navigate({ q: "" });
+                  if (urlQuery !== "") {
+                    navigate({ q: "" });
+                  }
                   inputRef.current?.focus();
                 }}
                 className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
@@ -143,7 +156,9 @@ export function RepoListToolbar({
           value={filters.sort}
           onValueChange={(value) => {
             const match = REPO_LIST_SORT_OPTIONS.find((opt) => opt.value === value);
-            if (match) navigate({ sort: match.value });
+            if (match) {
+              navigate({ sort: match.value });
+            }
           }}
         >
           <SelectTrigger className="w-44" aria-label="Sort repositories">
@@ -161,7 +176,9 @@ export function RepoListToolbar({
         {tags.length > 0 ? (
           <Select
             value={filters.tagSlug ?? ALL_TAGS}
-            onValueChange={(value) => navigate({ tagSlug: value === ALL_TAGS ? undefined : value })}
+            onValueChange={(value) => {
+              navigate({ tagSlug: value === ALL_TAGS ? undefined : value });
+            }}
           >
             <SelectTrigger className="w-40" aria-label="Filter by tag">
               <SelectValue />
@@ -187,7 +204,9 @@ export function RepoListToolbar({
               key={option.value}
               type="button"
               aria-pressed={selected}
-              onClick={() => toggleStatus(option.value)}
+              onClick={() => {
+                toggleStatus(option.value);
+              }}
               className={cn(
                 "rounded-full border px-2.5 py-1 transition-colors",
                 selected ? "border-foreground/40 bg-secondary font-medium" : "text-muted-foreground hover:bg-accent",
@@ -216,4 +235,4 @@ export function RepoListToolbar({
       </div>
     </div>
   );
-}
+};

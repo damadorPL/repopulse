@@ -25,31 +25,46 @@ export class PayloadTooLargeError extends Error {
   }
 }
 
+const cancelQuietly = async (cancelable: { cancel: () => Promise<void> } | null | undefined): Promise<void> => {
+  if (!cancelable) {
+    return;
+  }
+  try {
+    await cancelable.cancel();
+  } catch {
+    // Stream may already be closed or errored.
+  }
+};
+
 /**
  * Reads a request body into a Buffer, counting bytes as they arrive: more than `limit` bytes cancels
  * the stream and throws {@link PayloadTooLargeError}, so an oversized body is never buffered whole.
  */
-export async function readBodyWithLimit(
+export const readBodyWithLimit = async (
   body: ReadableStream<Uint8Array> | null,
   limit = WEBHOOK_MAX_BODY_BYTES,
-): Promise<Buffer> {
-  if (!body) return Buffer.alloc(0);
+): Promise<Buffer> => {
+  if (!body) {
+    return Buffer.alloc(0);
+  }
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  async function readNext(): Promise<Buffer> {
+  const readNext = async (): Promise<Buffer> => {
     const { done, value } = await reader.read();
-    if (done) return Buffer.concat(chunks, total);
+    if (done) {
+      return Buffer.concat(chunks, total);
+    }
     total += value.byteLength;
     if (total > limit) {
-      await reader.cancel().catch(() => {});
+      await cancelQuietly(reader);
       throw new PayloadTooLargeError();
     }
     chunks.push(value);
-    return readNext();
-  }
-  return readNext();
-}
+    return await readNext();
+  };
+  return await readNext();
+};
 
 const LOCK_AND_MANIFEST_FILES: ReadonlySet<string> = new Set([
   "package.json",
@@ -69,14 +84,20 @@ const LOCK_AND_MANIFEST_FILES: ReadonlySet<string> = new Set([
  * A path whose change can change a dependency project's scan result: npm / Bun / Yarn / pnpm and
  * Python manifests, lockfiles and pip-tools sources. Mirrors what `@repopulse/deps` detects.
  */
-export function isDependencyFilePath(path: string): boolean {
+export const isDependencyFilePath = (path: string): boolean => {
   const segments = path.split("/");
   const file = segments.at(-1)?.toLowerCase() ?? "";
-  if (LOCK_AND_MANIFEST_FILES.has(file)) return true;
-  if (/^(?:requirements|constraints).*\.txt$/.test(file)) return true;
-  if (file.endsWith(".txt") && segments.at(-2)?.toLowerCase() === "requirements") return true;
+  if (LOCK_AND_MANIFEST_FILES.has(file)) {
+    return true;
+  }
+  if (/^(?:requirements|constraints).*\.txt$/u.test(file)) {
+    return true;
+  }
+  if (file.endsWith(".txt") && segments.at(-2)?.toLowerCase() === "requirements") {
+    return true;
+  }
   return file.endsWith(".in");
-}
+};
 
 interface PushCommit {
   added?: unknown;
@@ -84,35 +105,44 @@ interface PushCommit {
   removed?: unknown;
 }
 
-function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
 /**
  * The files a push changed, or `null` when GitHub's list may be incomplete (no commit list, an empty
  * one for a push that moved the branch, e.g. a force-push to an older commit, or a list at GitHub's cap).
  */
-export function changedPathsOfPush(payload: { commits?: unknown }): Set<string> | null {
-  const commits = payload.commits;
-  if (!Array.isArray(commits) || commits.length === 0 || commits.length >= PUSH_MAX_LISTED_COMMITS) return null;
+export const changedPathsOfPush = (payload: { commits?: unknown }): Set<string> | null => {
+  const { commits } = payload;
+  if (!Array.isArray(commits) || commits.length === 0 || commits.length >= PUSH_MAX_LISTED_COMMITS) {
+    return null;
+  }
   const paths = new Set<string>();
   for (const commit of commits as unknown[]) {
-    if (typeof commit !== "object" || commit === null) return null;
+    if (typeof commit !== "object" || commit === null) {
+      return null;
+    }
     const c = commit as PushCommit;
-    for (const path of [...stringList(c.added), ...stringList(c.modified), ...stringList(c.removed)]) paths.add(path);
+    for (const path of [...stringList(c.added), ...stringList(c.modified), ...stringList(c.removed)]) {
+      paths.add(path);
+    }
   }
   return paths;
-}
+};
 
 /** Whether a push touched a dependency file of a project (generic manifests / lockfiles, or its explicit paths). */
-function pushTouchesProject(changed: Set<string> | null, manifestPaths: readonly string[]): boolean {
-  if (changed === null) return true;
+const pushTouchesProject = (changed: Set<string> | null, manifestPaths: readonly string[]): boolean => {
+  if (changed === null) {
+    return true;
+  }
   const explicit = new Set(manifestPaths);
   for (const path of changed) {
-    if (isDependencyFilePath(path) || explicit.has(path)) return true;
+    if (isDependencyFilePath(path) || explicit.has(path)) {
+      return true;
+    }
   }
   return false;
-}
+};
 
 export interface WebhookAppSettings {
   /** Admin → Dependencies switch. */
@@ -128,13 +158,13 @@ export interface WebhookProject {
 
 export interface WebhookDeps {
   /** Throws `GitHubAppKeyUnreadableError` when the stored secret can't be decrypted. */
-  loadSettings(): Promise<WebhookAppSettings>;
+  loadSettings: () => Promise<WebhookAppSettings>;
   /** Every project (any user) of this GitHub repository whose stored default branch is `branch`. */
-  findProjectsOnBranch(githubRepoId: number, branch: string): Promise<WebhookProject[]>;
+  findProjectsOnBranch: (githubRepoId: number, branch: string) => Promise<WebhookProject[]>;
   /** The project that owns update PRs on this repository (`DependencyPrOwner`), if any. */
-  findPrOwnerProjectId(githubRepoId: number): Promise<string | null>;
+  findPrOwnerProjectId: (githubRepoId: number) => Promise<string | null>;
   /** Enqueues a `deps-scan` with `trigger: "webhook"` (deduplicated via `deduplication.id`). */
-  enqueueScan(projectId: string): Promise<void>;
+  enqueueScan: (projectId: string) => Promise<void>;
   /** Verifies `X-Hub-Signature-256` against the raw body; defaults to `@repopulse/github`'s verifier. */
   verifySignature?: typeof verifyWebhookSignature;
 }
@@ -152,29 +182,35 @@ export interface WebhookResult {
 
 const noContent = (): WebhookResult => ({ status: 204 });
 
-function positiveInt(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
-}
+const positiveInt = (value: unknown): number | null =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return isRecord(value) ? value : null;
-}
+const asRecord = (value: unknown): Record<string, unknown> | null => (isRecord(value) ? value : null);
 
 /** Project ids to rescan for a verified delivery (empty = nothing to do). */
-async function projectsToScan(event: string, payload: Record<string, unknown>, deps: WebhookDeps): Promise<string[]> {
+const projectsToScan = async (
+  event: string,
+  payload: Record<string, unknown>,
+  deps: WebhookDeps,
+): Promise<string[]> => {
   const repoId = positiveInt(asRecord(payload.repository)?.id);
-  if (repoId === null) return [];
+  if (repoId === null) {
+    return [];
+  }
 
   if (event === "push") {
-    const ref = payload.ref;
-    if (typeof ref !== "string" || !ref.startsWith("refs/heads/") || payload.deleted === true) return [];
+    const { ref } = payload;
+    if (typeof ref !== "string" || !ref.startsWith("refs/heads/") || payload.deleted === true) {
+      return [];
+    }
     const branch = ref.slice("refs/heads/".length);
     const projects = await deps.findProjectsOnBranch(repoId, branch);
-    if (projects.length === 0) return [];
+    if (projects.length === 0) {
+      return [];
+    }
     const changed = changedPathsOfPush(payload);
     return projects
       .filter((project) => pushTouchesProject(changed, project.manifestPaths))
@@ -182,25 +218,29 @@ async function projectsToScan(event: string, payload: Record<string, unknown>, d
   }
 
   if (event === "pull_request") {
-    if (payload.action !== "closed") return [];
+    if (payload.action !== "closed") {
+      return [];
+    }
     const headRef = asRecord(asRecord(payload.pull_request)?.head)?.ref;
-    if (typeof headRef !== "string" || !headRef.startsWith(DEPS_BRANCH_PREFIX)) return [];
+    if (typeof headRef !== "string" || !headRef.startsWith(DEPS_BRANCH_PREFIX)) {
+      return [];
+    }
     const projectId = await deps.findPrOwnerProjectId(repoId);
-    return projectId ? [projectId] : [];
+    return projectId !== null && projectId !== "" ? [projectId] : [];
   }
 
   return [];
-}
+};
 
 /**
  * Handles one delivery. Order: size cap (413), App and secret configured (404 / 503), signature
  * (401), module enabled, then the event. Never throws for bad input; infrastructure errors (database,
  * Redis) propagate to the route, which answers 503.
  */
-export async function handleGitHubAppWebhook(request: WebhookRequest, deps: WebhookDeps): Promise<WebhookResult> {
+export const handleGitHubAppWebhook = async (request: WebhookRequest, deps: WebhookDeps): Promise<WebhookResult> => {
   const declaredLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > WEBHOOK_MAX_BODY_BYTES) {
-    await request.body?.cancel().catch(() => {});
+    await cancelQuietly(request.body);
     return { status: 413, body: { error: "payload too large" } };
   }
 
@@ -208,33 +248,51 @@ export async function handleGitHubAppWebhook(request: WebhookRequest, deps: Webh
   try {
     rawBody = await readBodyWithLimit(request.body);
   } catch (error) {
-    if (error instanceof PayloadTooLargeError) return { status: 413, body: { error: "payload too large" } };
+    if (error instanceof PayloadTooLargeError) {
+      return { status: 413, body: { error: "payload too large" } };
+    }
     throw error;
   }
 
   const settings = await deps.loadSettings();
-  if (!settings.app) return { status: 404, body: { error: "no GitHub App is configured" } };
+  if (!settings.app) {
+    return { status: 404, body: { error: "no GitHub App is configured" } };
+  }
   const secret = settings.app.webhookSecret;
-  if (!secret) return { status: 503, body: { error: "no webhook secret is configured" } };
+  if (secret === null || secret === "") {
+    return { status: 503, body: { error: "no webhook secret is configured" } };
+  }
   const verifySignature = deps.verifySignature ?? verifyWebhookSignature;
   if (!verifySignature(rawBody, request.headers.get("x-hub-signature-256"), secret)) {
     return { status: 401, body: { error: "invalid signature" } };
   }
 
-  if (!settings.depsEnabled) return noContent();
+  if (!settings.depsEnabled) {
+    return noContent();
+  }
   const event = request.headers.get("x-github-event") ?? "";
-  if (event !== "push" && event !== "pull_request") return noContent();
+  if (event !== "push" && event !== "pull_request") {
+    return noContent();
+  }
 
   let payload: Record<string, unknown> | null;
   try {
-    payload = asRecord(JSON.parse(rawBody.toString("utf8")));
+    payload = asRecord(JSON.parse(rawBody.toString("utf-8")));
   } catch {
     return { status: 400, body: { error: "the payload is not JSON" } };
   }
-  if (!payload) return { status: 400, body: { error: "the payload is not a JSON object" } };
+  if (!payload) {
+    return { status: 400, body: { error: "the payload is not a JSON object" } };
+  }
 
   const projectIds = await projectsToScan(event, payload, deps);
-  if (projectIds.length === 0) return noContent();
-  await Promise.all(projectIds.map((id) => deps.enqueueScan(id)));
+  if (projectIds.length === 0) {
+    return noContent();
+  }
+  await Promise.all(
+    projectIds.map(async (id) => {
+      await deps.enqueueScan(id);
+    }),
+  );
   return { status: 202, body: { queued: projectIds.length } };
-}
+};

@@ -42,9 +42,9 @@ export interface FanOutSubscriber {
 
 export interface FanOutPlan {
   /** Unread `UserReleaseState` rows to create. */
-  states: Array<{ userId: string; releaseId: string }>;
+  states: { userId: string; releaseId: string }[];
   /** Releases each user now has unread, newest first (drives the SSE events). */
-  deliveries: Array<{ userId: string; releases: StoredRelease[] }>;
+  deliveries: { userId: string; releases: StoredRelease[] }[];
   /** Jobs for the `notification-dispatch` queue. */
   notifications: NotificationJobData[];
 }
@@ -55,11 +55,10 @@ export interface FanOutPlan {
  * the first poll of a repository also backfills older releases; those are kept for history but
  * never surface as unread or trigger notifications. With nothing stored yet, every insert is new.
  */
-export function selectFreshReleases(created: StoredRelease[], newestKnownAt: Date | null): StoredRelease[] {
-  return created
+export const selectFreshReleases = (created: StoredRelease[], newestKnownAt: Date | null): StoredRelease[] =>
+  created
     .filter((release) => newestKnownAt === null || release.publishedAt > newestKnownAt)
     .toSorted((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
-}
 
 /**
  * Whether a notification rule fires for a release on a subscription with `tagIds`.
@@ -67,40 +66,53 @@ export function selectFreshReleases(created: StoredRelease[], newestKnownAt: Dat
  * neither do `EMAIL_DIGEST` rules, which have no sender yet. A rule that only covers dependency
  * events never fires for releases.
  */
-export function ruleMatches(rule: FanOutRule, tagIds: readonly string[], release: StoredRelease): boolean {
-  if (rule.channel === "IN_APP" || rule.channel === "EMAIL_DIGEST") return false;
-  if (!rule.events.includes("RELEASES")) return false;
-  if (rule.tagId !== null && !tagIds.includes(rule.tagId)) return false;
-  if (rule.onlyMajorReleases && release.semverType !== "MAJOR") return false;
+export const ruleMatches = (rule: FanOutRule, tagIds: readonly string[], release: StoredRelease): boolean => {
+  if (rule.channel === "IN_APP" || rule.channel === "EMAIL_DIGEST") {
+    return false;
+  }
+  if (!rule.events.includes("RELEASES")) {
+    return false;
+  }
+  if (rule.tagId !== null && !tagIds.includes(rule.tagId)) {
+    return false;
+  }
+  if (rule.onlyMajorReleases && release.semverType !== "MAJOR") {
+    return false;
+  }
   return true;
-}
+};
 
 /**
  * Whether a release clears a subscription's notification level. Commits are stored as `OTHER`, so
  * `MINOR_AND_UP` and `MAJOR_ONLY` silence them; pre-releases count as below a minor release.
  */
-export function passesNotificationLevel(level: NotificationLevel | undefined, release: StoredRelease): boolean {
+export const passesNotificationLevel = (level: NotificationLevel | undefined, release: StoredRelease): boolean => {
   switch (level ?? "ALL") {
-    case "ALL":
+    case "ALL": {
       return true;
-    case "NONE":
+    }
+    case "NONE": {
       return false;
-    case "MAJOR_ONLY":
+    }
+    case "MAJOR_ONLY": {
       return !release.isPrerelease && release.semverType === "MAJOR";
-    case "MINOR_AND_UP":
+    }
+    case "MINOR_AND_UP": {
       return !release.isPrerelease && (release.semverType === "MAJOR" || release.semverType === "MINOR");
+    }
+    default: {
+      return false;
+    }
   }
-}
+};
 
 /** A snooze is active while `snoozedUntil` lies strictly in the future. */
-export function isSnoozed(snoozedUntil: Date | null | undefined, now: Date): boolean {
-  return snoozedUntil != null && snoozedUntil.getTime() > now.getTime();
-}
+export const isSnoozed = (snoozedUntil: Date | null | undefined, now: Date): boolean =>
+  snoozedUntil !== null && snoozedUntil !== undefined && snoozedUntil.getTime() > now.getTime();
 
 /** Whether the subscription may send external notifications for a release at all (before its rules run). */
-export function mayNotify(subscriber: FanOutSubscriber, release: StoredRelease, now: Date): boolean {
-  return !isSnoozed(subscriber.snoozedUntil, now) && passesNotificationLevel(subscriber.notificationLevel, release);
-}
+export const mayNotify = (subscriber: FanOutSubscriber, release: StoredRelease, now: Date): boolean =>
+  !isSnoozed(subscriber.snoozedUntil, now) && passesNotificationLevel(subscriber.notificationLevel, release);
 
 /**
  * Per subscriber: drop pre-releases unless the subscription opts in, cap at `limit` newest (a burst
@@ -108,22 +120,26 @@ export function mayNotify(subscriber: FanOutSubscriber, release: StoredRelease, 
  * crowd out a stable one), then plan unread rows, SSE deliveries and notification jobs. Notification
  * jobs are planned only when the subscription's snooze and notification level allow it ({@link mayNotify}).
  */
-export function planFanOut(
+export const planFanOut = (
   subscribers: FanOutSubscriber[],
   fresh: StoredRelease[],
   limit = INITIAL_RELEASES_LIMIT,
   now: Date = new Date(),
-): FanOutPlan {
+): FanOutPlan => {
   const plan: FanOutPlan = { states: [], deliveries: [], notifications: [] };
 
   for (const subscriber of subscribers) {
     const visible = fresh.filter((release) => subscriber.includePrereleases || !release.isPrerelease).slice(0, limit);
-    if (visible.length === 0) continue;
+    if (visible.length === 0) {
+      continue;
+    }
 
     plan.deliveries.push({ userId: subscriber.userId, releases: visible });
     for (const release of visible) {
       plan.states.push({ userId: subscriber.userId, releaseId: release.id });
-      if (!mayNotify(subscriber, release, now)) continue;
+      if (!mayNotify(subscriber, release, now)) {
+        continue;
+      }
       for (const rule of subscriber.rules) {
         if (ruleMatches(rule, subscriber.tagIds, release)) {
           plan.notifications.push({ ruleId: rule.id, releaseId: release.id, userId: subscriber.userId });
@@ -132,7 +148,7 @@ export function planFanOut(
     }
   }
   return plan;
-}
+};
 
 export const EMPTY_FAN_OUT_PLAN: FanOutPlan = { states: [], deliveries: [], notifications: [] };
 
@@ -140,11 +156,12 @@ export const EMPTY_FAN_OUT_PLAN: FanOutPlan = { states: [], deliveries: [], noti
  * Combines multiple fan-out plans (e.g. the release, tag, and path steps of one poll). A user's deliveries are merged
  * (newest first), so `SYNC_COMPLETED` and the SSE events see one list per user.
  */
-export function mergeFanOutPlans(...plans: FanOutPlan[]): FanOutPlan {
+export const mergeFanOutPlans = (...plans: FanOutPlan[]): FanOutPlan => {
   const deliveries = new Map<string, StoredRelease[]>();
   for (const plan of plans) {
-    for (const { userId, releases } of plan.deliveries)
+    for (const { userId, releases } of plan.deliveries) {
       deliveries.set(userId, [...(deliveries.get(userId) ?? []), ...releases]);
+    }
   }
   return {
     states: plans.flatMap((plan) => plan.states),
@@ -154,4 +171,4 @@ export function mergeFanOutPlans(...plans: FanOutPlan[]): FanOutPlan {
     })),
     notifications: plans.flatMap((plan) => plan.notifications),
   };
-}
+};

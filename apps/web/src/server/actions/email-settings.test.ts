@@ -2,9 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as SmtpSettingsModule from "@/server/smtp-settings";
 
-class UnauthorizedError extends Error {}
-class ForbiddenError extends Error {}
-class SmtpPasswordUnreadableError extends Error {}
+const makeErrorClass = (name: string) =>
+  class extends Error {
+    override name = name;
+  };
+
+const UnauthorizedError = makeErrorClass("UnauthorizedError");
+const ForbiddenError = makeErrorClass("ForbiddenError");
+const SmtpPasswordUnreadableError = makeErrorClass("SmtpPasswordUnreadableError");
 
 const currentUser = { id: "admin1", email: "admin@example.com", name: "Admin", isSuperAdmin: true };
 
@@ -30,9 +35,9 @@ vi.mock("@repopulse/db", () => ({
   encryptToken: (val: string) => `enc(${val})`,
 }));
 vi.mock("@repopulse/github", () => ({
-  GitHubRateLimitError: class extends Error {},
-  GitHubRepositoryNotFoundError: class extends Error {},
-  InvalidRepositoryInputError: class extends Error {},
+  GitHubRateLimitError: makeErrorClass("GitHubRateLimitError"),
+  GitHubRepositoryNotFoundError: makeErrorClass("GitHubRepositoryNotFoundError"),
+  InvalidRepositoryInputError: makeErrorClass("InvalidRepositoryInputError"),
 }));
 vi.mock("@repopulse/notifications", () => ({
   buildTestRelease: () => ({ release: {}, repository: {} }),
@@ -70,117 +75,126 @@ const viewStub = {
   enabled: true,
 };
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  currentUser.isSuperAdmin = true;
-  vi.mocked(getCurrentUserOrThrow).mockResolvedValue(currentUser as never);
-  getSmtpSettingsView.mockResolvedValue(viewStub);
-  getSmtpConfig.mockResolvedValue({ host: "smtp.example.com", port: 587, secure: false });
-  dispatchNotification.mockResolvedValue({ destination: "admin@example.com" });
-  isNotificationDeliveryError.mockReturnValue(false);
-});
-
-describe("super admin guard across email-settings actions", () => {
-  it("returns FORBIDDEN for regular users and UNAUTHORIZED when signed out", async () => {
-    currentUser.isSuperAdmin = false;
-    await expect(saveSmtpSettingsAction(baseInput)).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-    await expect(removeSmtpSettingsAction()).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-    await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-
-    vi.mocked(getCurrentUserOrThrow).mockRejectedValue(new UnauthorizedError("Not signed in"));
-    await expect(saveSmtpSettingsAction(baseInput)).resolves.toMatchObject({
-      ok: false,
-      error: { code: "UNAUTHORIZED" },
-    });
-    await expect(removeSmtpSettingsAction()).resolves.toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
-    await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
-  });
-});
-
-describe("saveSmtpSettingsAction", () => {
-  it("keeps existing password when password is empty and clearPassword is false", async () => {
-    await saveSmtpSettingsAction(baseInput);
-    const update = prisma.instanceSettings.upsert.mock.calls[0]![0].update;
-    expect(update).not.toHaveProperty("smtpPasswordEncrypted");
-  });
-
-  it("encrypts password when non-empty", async () => {
-    await saveSmtpSettingsAction({ ...baseInput, password: "secret-password" });
-    const update = prisma.instanceSettings.upsert.mock.calls[0]![0].update;
-    expect(update).toMatchObject({ smtpPasswordEncrypted: "enc(secret-password)" });
-  });
-
-  it("clears password when user is empty or clearPassword is true", async () => {
-    await saveSmtpSettingsAction({ ...baseInput, user: "", password: "ignored" });
-    expect(prisma.instanceSettings.upsert.mock.calls[0]![0].update).toMatchObject({
-      smtpUser: null,
-      smtpPasswordEncrypted: null,
-    });
-
-    await saveSmtpSettingsAction({ ...baseInput, clearPassword: true, password: "ignored" });
-    expect(prisma.instanceSettings.upsert.mock.calls[1]![0].update).toMatchObject({
-      smtpPasswordEncrypted: null,
-    });
-  });
-});
-
-describe("removeSmtpSettingsAction", () => {
-  it("resets all SMTP columns in instanceSettings", async () => {
-    const result = await removeSmtpSettingsAction();
-    expect(result).toEqual({ ok: true, data: viewStub });
-    expect(prisma.instanceSettings.upsert).toHaveBeenCalledWith({
-      where: { id: 1 },
-      create: {
-        id: 1,
-        smtpHost: null,
-        smtpPort: 587,
-        smtpSecure: null,
-        smtpUser: null,
-        smtpPasswordEncrypted: null,
-        smtpFrom: null,
-      },
-      update: {
-        smtpHost: null,
-        smtpPort: 587,
-        smtpSecure: null,
-        smtpUser: null,
-        smtpPasswordEncrypted: null,
-        smtpFrom: null,
-      },
-    });
-  });
-});
-
-describe("sendSmtpTestEmailAction", () => {
-  let now = 1_700_000_000_000;
-
+describe("email-settings actions", () => {
   beforeEach(() => {
-    now += 20_000;
-    vi.spyOn(Date, "now").mockImplementation(() => now);
+    vi.clearAllMocks();
+    currentUser.isSuperAdmin = true;
+    vi.mocked(getCurrentUserOrThrow).mockResolvedValue(currentUser as never);
+    getSmtpSettingsView.mockResolvedValue(viewStub);
+    getSmtpConfig.mockResolvedValue({ host: "smtp.example.com", port: 587, secure: false });
+    dispatchNotification.mockResolvedValue({ destination: "admin@example.com" });
+    isNotificationDeliveryError.mockReturnValue(false);
   });
 
-  it("enforces the 10-second cooldown and maps delivery errors to DELIVERY_FAILED", async () => {
-    getSmtpConfig.mockRejectedValueOnce(new SmtpPasswordUnreadableError("Cannot decrypt SMTP password"));
-    await expect(sendSmtpTestEmailAction({})).resolves.toEqual({
-      ok: false,
-      error: { code: "DELIVERY_FAILED", message: "Cannot decrypt SMTP password" },
+  describe("super admin guard across email-settings actions", () => {
+    it("returns FORBIDDEN for regular users", async () => {
+      currentUser.isSuperAdmin = false;
+      await expect(saveSmtpSettingsAction(baseInput)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      });
+      await expect(removeSmtpSettingsAction()).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+      await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
     });
 
-    const okResult = await sendSmtpTestEmailAction({ to: "test@example.com" });
-    expect(okResult).toEqual({ ok: true, data: { to: "admin@example.com" } });
+    it("returns UNAUTHORIZED when signed out", async () => {
+      vi.mocked(getCurrentUserOrThrow).mockRejectedValue(new UnauthorizedError("Not signed in"));
+      await expect(saveSmtpSettingsAction(baseInput)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "UNAUTHORIZED" },
+      });
+      await expect(removeSmtpSettingsAction()).resolves.toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
+      await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
+    });
+  });
 
-    // Cooldown hit within 10s
-    now += 3_000;
-    const rateLimited = await sendSmtpTestEmailAction({});
-    expect(rateLimited).toMatchObject({ ok: false, error: { code: "RATE_LIMITED" } });
+  describe("saveSmtpSettingsAction", () => {
+    it("keeps existing password when password is empty and clearPassword is false", async () => {
+      await saveSmtpSettingsAction(baseInput);
+      const [firstCall] = prisma.instanceSettings.upsert.mock.calls;
+      expect(firstCall?.[0].update).not.toHaveProperty("smtpPasswordEncrypted");
+    });
 
-    // Advance past cooldown and test NotificationDeliveryError mapping
-    now += 10_000;
-    isNotificationDeliveryError.mockReturnValueOnce(true);
-    dispatchNotification.mockRejectedValueOnce(new Error("SMTP connection refused"));
-    await expect(sendSmtpTestEmailAction({})).resolves.toEqual({
-      ok: false,
-      error: { code: "DELIVERY_FAILED", message: "SMTP connection refused" },
+    it("encrypts password when non-empty", async () => {
+      await saveSmtpSettingsAction({ ...baseInput, password: "secret-password" });
+      const [firstCall] = prisma.instanceSettings.upsert.mock.calls;
+      expect(firstCall?.[0].update).toMatchObject({ smtpPasswordEncrypted: "enc(secret-password)" });
+    });
+
+    it("clears password when user is empty or clearPassword is true", async () => {
+      await saveSmtpSettingsAction({ ...baseInput, user: "", password: "ignored" });
+      const [firstCall] = prisma.instanceSettings.upsert.mock.calls;
+      expect(firstCall?.[0].update).toMatchObject({
+        smtpUser: null,
+        smtpPasswordEncrypted: null,
+      });
+
+      await saveSmtpSettingsAction({ ...baseInput, clearPassword: true, password: "ignored" });
+      const [, secondCall] = prisma.instanceSettings.upsert.mock.calls;
+      expect(secondCall?.[0].update).toMatchObject({
+        smtpPasswordEncrypted: null,
+      });
+    });
+  });
+
+  describe("removeSmtpSettingsAction", () => {
+    it("resets all SMTP columns in instanceSettings", async () => {
+      const result = await removeSmtpSettingsAction();
+      expect(result).toStrictEqual({ ok: true, data: viewStub });
+      expect(prisma.instanceSettings.upsert).toHaveBeenCalledWith({
+        where: { id: 1 },
+        create: {
+          id: 1,
+          smtpHost: null,
+          smtpPort: 587,
+          smtpSecure: null,
+          smtpUser: null,
+          smtpPasswordEncrypted: null,
+          smtpFrom: null,
+        },
+        update: {
+          smtpHost: null,
+          smtpPort: 587,
+          smtpSecure: null,
+          smtpUser: null,
+          smtpPasswordEncrypted: null,
+          smtpFrom: null,
+        },
+      });
+    });
+  });
+
+  describe("sendSmtpTestEmailAction", () => {
+    let now = 1_700_000_000_000;
+
+    beforeEach(() => {
+      now += 20_000;
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+    });
+
+    it("enforces the 10-second cooldown and maps delivery errors to DELIVERY_FAILED", async () => {
+      getSmtpConfig.mockRejectedValueOnce(new SmtpPasswordUnreadableError("Cannot decrypt SMTP password"));
+      await expect(sendSmtpTestEmailAction({})).resolves.toStrictEqual({
+        ok: false,
+        error: { code: "DELIVERY_FAILED", message: "Cannot decrypt SMTP password" },
+      });
+
+      const okResult = await sendSmtpTestEmailAction({ to: "test@example.com" });
+      expect(okResult).toStrictEqual({ ok: true, data: { to: "admin@example.com" } });
+
+      // Cooldown hit within 10s
+      now += 3000;
+      const rateLimited = await sendSmtpTestEmailAction({});
+      expect(rateLimited).toMatchObject({ ok: false, error: { code: "RATE_LIMITED" } });
+
+      // Advance past cooldown and test NotificationDeliveryError mapping
+      now += 10_000;
+      isNotificationDeliveryError.mockReturnValueOnce(true);
+      dispatchNotification.mockRejectedValueOnce(new Error("SMTP connection refused"));
+      await expect(sendSmtpTestEmailAction({})).resolves.toStrictEqual({
+        ok: false,
+        error: { code: "DELIVERY_FAILED", message: "SMTP connection refused" },
+      });
     });
   });
 });

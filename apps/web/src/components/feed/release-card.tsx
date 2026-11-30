@@ -11,13 +11,17 @@ import { SemverBadge } from "./semver-badge";
 import { CommitSourceBadge, TagSourceBadge } from "./source-badge";
 import { TagPill } from "./tag-pill";
 
-function sourceNoun(source: FeedItem["source"]): string {
-  if (source === "TAG") return "tag";
-  if (source === "COMMIT") return "commit";
+const sourceNoun = (source: FeedItem["source"]): string => {
+  if (source === "TAG") {
+    return "tag";
+  }
+  if (source === "COMMIT") {
+    return "commit";
+  }
   return "release";
-}
+};
 
-function VersionComparisonBadge({ newerThanMine, isMyVersion }: { newerThanMine: boolean; isMyVersion: boolean }) {
+const VersionComparisonBadge = ({ newerThanMine, isMyVersion }: { newerThanMine: boolean; isMyVersion: boolean }) => {
   if (newerThanMine) {
     return (
       <span
@@ -40,9 +44,9 @@ function VersionComparisonBadge({ newerThanMine, isMyVersion }: { newerThanMine:
     );
   }
   return null;
-}
+};
 
-function ReleaseBadges({ item }: { item: FeedItem }) {
+const ReleaseBadges = ({ item }: { item: FeedItem }) => {
   const showPrereleaseFlag = item.isPrerelease && item.semverType !== "PRERELEASE";
 
   return (
@@ -54,9 +58,9 @@ function ReleaseBadges({ item }: { item: FeedItem }) {
       <VersionComparisonBadge newerThanMine={item.newerThanMine} isMyVersion={item.isMyVersion} />
     </div>
   );
-}
+};
 
-export function ReleaseCard({
+export const ReleaseCard = ({
   item,
   isRead,
   isActive,
@@ -66,77 +70,73 @@ export function ReleaseCard({
   isRead: boolean;
   isActive: boolean;
   onOpen: (item: FeedItem) => void;
-}) {
-  return (
-    <article
-      className={cn(
-        "group relative flex gap-3 rounded-lg border bg-card p-4 text-card-foreground transition-colors hover:bg-accent/40",
-        isActive && "border-ring/60 bg-accent/50",
-      )}
-    >
-      {/* Stretched button: the whole card opens the reader; inner links sit above it. */}
-      <button
-        type="button"
-        onClick={() => onOpen(item)}
-        className="absolute inset-0 z-0 rounded-lg outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        aria-label={`Read ${sourceNoun(item.source)} notes for ${item.repository.fullName} ${item.tagName}${isRead ? "" : " (unread)"}`}
-      />
+}) => (
+  <article
+    className={cn(
+      "group relative flex gap-3 rounded-lg border bg-card p-4 text-card-foreground transition-colors hover:bg-accent/40",
+      isActive && "border-ring/60 bg-accent/50",
+    )}
+  >
+    {/* Stretched button: the whole card opens the reader; inner links sit above it. */}
+    <button
+      type="button"
+      onClick={() => {
+        onOpen(item);
+      }}
+      className="absolute inset-0 z-0 rounded-lg outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      aria-label={`Read ${sourceNoun(item.source)} notes for ${item.repository.fullName} ${item.tagName}${isRead ? "" : " (unread)"}`}
+    />
 
-      <RepoAvatar
-        src={item.repository.avatarUrl}
-        name={item.repository.name}
-        className="pointer-events-none relative"
-      />
+    <RepoAvatar src={item.repository.avatarUrl} name={item.repository.name} className="pointer-events-none relative" />
 
-      <div className="pointer-events-none relative min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="truncate">
-            <span>{item.repository.owner}/</span>
-            <span className="font-medium text-foreground">{item.repository.name}</span>
-          </span>
-          <span aria-hidden>·</span>
-          <RelativeTime date={item.publishedAt} />
+    <div className="pointer-events-none relative min-w-0 flex-1">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="truncate">
+          <span>{item.repository.owner}/</span>
+          <span className="font-medium text-foreground">{item.repository.name}</span>
+        </span>
+        <span aria-hidden>·</span>
+        <RelativeTime date={item.publishedAt} />
+      </div>
+
+      <ReleaseBadges item={item} />
+
+      <h3
+        className={cn(
+          "mt-1.5 line-clamp-2 text-sm wrap-break-word",
+          isRead ? "font-normal text-foreground/80" : "font-semibold",
+        )}
+      >
+        {item.title}
+      </h3>
+
+      {item.tags.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {item.tags.map((tag) => (
+            <TagPill key={tag.id} name={tag.name} colorHex={tag.colorHex} />
+          ))}
         </div>
+      ) : null}
+    </div>
 
-        <ReleaseBadges item={item} />
-
-        <h3
-          className={cn(
-            "mt-1.5 line-clamp-2 text-sm wrap-break-word",
-            isRead ? "font-normal text-foreground/80" : "font-semibold",
-          )}
-        >
-          {item.title}
-        </h3>
-
-        {item.tags.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {item.tags.map((tag) => (
-              <TagPill key={tag.id} name={tag.name} colorHex={tag.colorHex} />
-            ))}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="relative flex flex-col items-end justify-between gap-2">
-        <span
-          className={cn(
-            "pointer-events-none mt-1 size-2.5 rounded-full bg-unread transition-opacity",
-            isRead && "opacity-0",
-          )}
-          aria-hidden
-          title={isRead ? undefined : "Unread"}
-        />
-        <a
-          href={item.htmlUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="z-10 rounded-sm p-1 text-muted-foreground opacity-60 outline-hidden transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <ExternalLinkIcon className="size-4" />
-          <span className="sr-only">Open {item.tagName} on GitHub</span>
-        </a>
-      </div>
-    </article>
-  );
-}
+    <div className="relative flex flex-col items-end justify-between gap-2">
+      <span
+        className={cn(
+          "pointer-events-none mt-1 size-2.5 rounded-full bg-unread transition-opacity",
+          isRead && "opacity-0",
+        )}
+        aria-hidden
+        title={isRead ? undefined : "Unread"}
+      />
+      <a
+        href={item.htmlUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="z-10 rounded-sm p-1 text-muted-foreground opacity-60 outline-hidden transition-opacity group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        <ExternalLinkIcon className="size-4" />
+        <span className="sr-only">Open {item.tagName} on GitHub</span>
+      </a>
+    </div>
+  </article>
+);
