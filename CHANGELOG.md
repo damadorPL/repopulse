@@ -3,6 +3,13 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [Unreleased]
+
+### Fixed
+
+- **GitHub OAuth sign-in (`apps/web/src/lib/auth.ts`, `apps/web/src/lib/github-profile.ts`)**: Coerced GitHub `profile.id` to a `string` when mapping profile fields so `overrideUserInfoOnSignIn` no longer passes an integer to Prisma's `User.githubId` string column (`500 Internal Server Error` on sign-in).
+- **Favicon 204 caching (`apps/web/src/app/favicon.ico/route.ts`)**: Marked `/favicon.ico` as `force-dynamic` so Next.js does not serve a statically cached 204 entry with a non-null body (`TypeError: Response constructor: Invalid response status code 204`).
+
 ## [0.9.8.13] — 2026-11-29 — Docker builds, web UX & static-analysis cleanup
 
 ### Changed

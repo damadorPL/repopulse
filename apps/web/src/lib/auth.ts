@@ -8,6 +8,7 @@ import { cache } from "react";
 
 import { encryptToken, prisma, type Prisma, type User as DbUser } from "@repopulse/db";
 
+import { mapGitHubProfileToUser } from "@/lib/github-profile";
 import { INVITE_COOKIE } from "@/lib/invites";
 import { admitNewGitHubUser } from "@/server/registration";
 
@@ -133,15 +134,7 @@ function createAuth() {
         scope: ["read:user", "user:email"],
         overrideUserInfoOnSignIn: true,
         mapProfileToUser(profile) {
-          const githubId = profile.id;
-          const githubLogin = typeof profile.login === "string" && profile.login.length > 0 ? profile.login : null;
-          return {
-            githubId,
-            githubLogin,
-            name: profile.name || profile.login || "",
-            email: profile.email ?? `${githubId}+${githubLogin ?? "user"}@users.noreply.github.com`,
-            image: profile.avatar_url || undefined,
-          };
+          return mapGitHubProfileToUser(profile);
         },
       },
     },
