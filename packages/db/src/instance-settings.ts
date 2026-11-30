@@ -121,6 +121,20 @@ export async function loadBackfillOverrides(
   return mapBackfillOverrides(row);
 }
 
+/** The polling schedule column of `InstanceSettings` (Admin → Polling & history). */
+const POLL_SETTINGS_SELECT = {
+  pollIntervalMinutes: true,
+} as const;
+
+/** Reads the admin poll interval override in minutes, or `null` when unset or missing. */
+export async function loadPollIntervalOverride(client: Pick<PrismaClient, "instanceSettings">): Promise<number | null> {
+  const row = await client.instanceSettings.findUnique({
+    where: { id: INSTANCE_SETTINGS_ID },
+    select: POLL_SETTINGS_SELECT,
+  });
+  return row?.pollIntervalMinutes ?? null;
+}
+
 /** The GitHub App columns of `InstanceSettings` (Admin → GitHub App). */
 export const GITHUB_APP_SETTINGS_SELECT = {
   githubAppId: true,
@@ -250,6 +264,7 @@ const ADMIN_OVERVIEW_SETTINGS_SELECT = {
   depsEnabled: true,
   ...SMTP_SETTINGS_SELECT,
   ...BACKFILL_SETTINGS_SELECT,
+  ...POLL_SETTINGS_SELECT,
   ...GITHUB_APP_SETTINGS_SELECT,
 } as const;
 
@@ -266,6 +281,7 @@ export interface AdminSettingsSnapshot {
     from: string | null;
   };
   backfillOverrides: BackfillSettingsOverrides;
+  pollIntervalMinutes: number | null;
   githubApp: {
     configured: boolean;
     appId: number | null;
@@ -308,6 +324,7 @@ export async function loadAdminSettingsSnapshot(
         from: null,
       },
       backfillOverrides: { ...NO_BACKFILL_OVERRIDES },
+      pollIntervalMinutes: null,
       githubApp: {
         configured: false,
         appId: null,
@@ -333,6 +350,7 @@ export async function loadAdminSettingsSnapshot(
       from: row.smtpFrom,
     },
     backfillOverrides: mapBackfillOverrides(row),
+    pollIntervalMinutes: row.pollIntervalMinutes,
     githubApp: {
       configured: isGitHubAppConfiguredRow(row),
       appId: row.githubAppId,

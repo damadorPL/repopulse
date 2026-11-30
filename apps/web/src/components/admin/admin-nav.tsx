@@ -11,7 +11,7 @@ const ADMIN_SECTIONS = [
   { href: "/admin", label: "Overview", icon: LayoutDashboardIcon, exact: true },
   { href: "/admin/access", label: "Access", icon: UsersIcon, exact: false },
   { href: "/admin/email", label: "Email (SMTP)", icon: MailIcon, exact: false },
-  { href: "/admin/history", label: "Release history", icon: RotateCcwClockIcon, exact: false },
+  { href: "/admin/history", label: "Polling & history", icon: RotateCcwClockIcon, exact: false },
   { href: "/admin/github-app", label: "GitHub App", icon: BotIcon, exact: false },
   { href: "/admin/dependencies", label: "Dependencies", icon: PackageIcon, exact: false },
 ] as const;

@@ -102,7 +102,8 @@ services:
       AUTH_GITHUB_ID: ${AUTH_GITHUB_ID}
       AUTH_GITHUB_SECRET: ${AUTH_GITHUB_SECRET}
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY}
-      # Release history defaults (must match the worker). The admin panel shows them and can override each one.
+      # Polling & release history defaults (must match the worker). The admin panel shows them and can override each one.
+      POLL_INTERVAL_CRON: ${POLL_INTERVAL_CRON:-*/30 * * * *}
       RELEASE_BACKFILL_DEFAULT_TARGET: ${RELEASE_BACKFILL_DEFAULT_TARGET:-100}
       RELEASE_BACKFILL_MAX_AGE_DAYS: ${RELEASE_BACKFILL_MAX_AGE_DAYS:-365}
       RELEASE_BACKFILL_HARD_CAP: ${RELEASE_BACKFILL_HARD_CAP:-1000}

@@ -2,12 +2,14 @@ import {
   createRedisConnection,
   createReleaseBackfillQueue,
   createRepoPollQueue,
+  createSchedulerQueue,
   publishUserEvent,
   userEventsChannel,
   type RealtimeEvent,
   type Redis,
   type ReleaseBackfillQueue,
   type RepoPollQueue,
+  type SchedulerQueue,
 } from "@repopulse/queue";
 
 /**
@@ -45,6 +47,7 @@ declare global {
   var repopulseRedis: Redis | undefined;
   var repopulseRepoPollQueue: RepoPollQueue | undefined;
   var repopulseReleaseBackfillQueue: ReleaseBackfillQueue | undefined;
+  var repopulseSchedulerQueue: SchedulerQueue | undefined;
   var repopulseSubscriberState: SubscriberState | undefined;
 }
 
@@ -83,6 +86,13 @@ export function getReleaseBackfillQueue(): ReleaseBackfillQueue {
     console.error(`[realtime] release-backfill queue error: ${err.message}`),
   );
   return globalForRealtime.repopulseReleaseBackfillQueue;
+}
+
+export function getSchedulerQueue(): SchedulerQueue {
+  globalForRealtime.repopulseSchedulerQueue ??= createSchedulerQueue(getRedis(), (err) =>
+    console.error(`[realtime] repo-scheduler queue error: ${err.message}`),
+  );
+  return globalForRealtime.repopulseSchedulerQueue;
 }
 
 /** Rejects with {@link RealtimeUnavailableError} if Redis does not answer in time. */

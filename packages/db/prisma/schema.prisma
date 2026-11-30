@@ -153,7 +153,8 @@ model Verification {
 }
 
 /// Instance-wide settings: a single row with `id = 1`; a missing row means the defaults.
-/// Raw-SQL CHECK constraints: `InstanceSettings_id_check`, `InstanceSettings_smtpPort_check`.
+/// Raw-SQL CHECK constraints: `InstanceSettings_id_check`, `InstanceSettings_smtpPort_check`,
+/// `InstanceSettings_pollIntervalMinutes_check`.
 model InstanceSettings {
   id                              Int      @id @default(1)
   /// `false` = invite-only: new accounts need an invite link (existing users can always sign in).
@@ -178,6 +179,9 @@ model InstanceSettings {
   backfillDeepStep                Int?
   /// Minimum minutes between two "Load older releases" requests for the same repository.
   backfillDeepCooldownMinutes     Int?
+  /// Default repository recheck interval in minutes (Admin → Polling & history).
+  /// `null` = `POLL_INTERVAL_CRON` environment variable, or the 30-minute built-in default.
+  pollIntervalMinutes             Int?
   /// The Dependencies module (Admin → Dependencies). Off until the super admin enables it.
   depsEnabled                     Boolean  @default(false)
   /// The RepoPulse GitHub App (Admin → GitHub App). Configured when id, slug and key are all set.

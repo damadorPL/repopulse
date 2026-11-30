@@ -39,6 +39,7 @@ function resetGlobalRealtime() {
   delete g.repopulseRedis;
   delete g.repopulseRepoPollQueue;
   delete g.repopulseReleaseBackfillQueue;
+  delete g.repopulseSchedulerQueue;
   delete g.repopulseSubscriberState;
 }
 

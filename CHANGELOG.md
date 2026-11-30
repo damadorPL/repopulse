@@ -5,7 +5,16 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Configurable default repository recheck interval (`packages/db`, `packages/queue`, `apps/worker`, `apps/web`, `docker-compose.coolify.yml`)**:
+  - Added `InstanceSettings.pollIntervalMinutes` (nullable, `5–1440` minutes) with migration `20261130202000_add_poll_interval_minutes` and `loadPollIntervalOverride` in `@repopulse/db`.
+  - Added shared polling schedule resolution (`resolvePollSchedule`, `repollAfterMsForInterval`, `pollScheduleRepeatOpts`, `pollScheduleKey`) in `@repopulse/queue`.
+  - Updated **Admin → Polling & history** (`/admin/history`) with `PollSettingsForm` (quick presets + custom minutes input + reset to `POLL_INTERVAL_CRON` / 30 min default) and `savePollSettingsAction`, updating the BullMQ `repo-scheduler` in Redis right away and syncing automatically on worker ticks without a restart.
+
 ### Fixed
+
+- **GitHub quota card rate-limit badge (`apps/web/src/components/admin/github-quota-card.tsx`)**: Display the live `quota.limit` returned by GitHub instead of hardcoded `5,000/hr` / `60/hr` labels.
 
 - **GitHub OAuth sign-in (`apps/web/src/lib/auth.ts`, `apps/web/src/lib/github-profile.ts`)**: Coerced GitHub `profile.id` to a `string` when mapping profile fields so `overrideUserInfoOnSignIn` no longer passes an integer to Prisma's `User.githubId` string column (`500 Internal Server Error` on sign-in).
 - **Favicon 204 caching (`apps/web/src/app/favicon.ico/route.ts`)**: Marked `/favicon.ico` as `force-dynamic` so Next.js does not serve a statically cached 204 entry with a non-null body (`TypeError: Response constructor: Invalid response status code 204`).

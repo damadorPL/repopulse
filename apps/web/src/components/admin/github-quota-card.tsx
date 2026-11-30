@@ -86,11 +86,11 @@ export function GitHubQuotaCard({ initialQuota, minQuota }: { initialQuota: GitH
         <div className="flex flex-wrap items-center gap-2">
           {quota.authenticated ? (
             <Badge variant="outline" className="text-xs">
-              {quota.login ? `@${quota.login}` : "Authenticated"} (5,000/hr)
+              {quota.login ? `@${quota.login}` : "Authenticated"} ({numberFormat.format(quota.limit)}/hr)
             </Badge>
           ) : (
             <Badge variant="secondary" className="text-xs">
-              Anonymous (60/hr)
+              Anonymous ({numberFormat.format(quota.limit)}/hr)
             </Badge>
           )}
 

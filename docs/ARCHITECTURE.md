@@ -77,7 +77,7 @@ Release tracking (`trackMode`) and "Files / folders" (`trackPaths`) are independ
 
 ### 2. Scheduled polling (worker)
 
-`repo-scheduler` runs on `POLL_INTERVAL_CRON` (default `*/30 * * * *`) plus once at startup, enqueueing one `repo-poll` job per due repository (deduplicated with `poll-{repositoryId}`). It also runs a daily `db-maintenance` job (`17 3 * * *`) that prunes expired `Session` / `Verification` rows, unused expired `Invite` rows (> 30 d), `DependencyBranchWriteIntent` rows (> 7 d), and read non-`COMMIT` `UserReleaseState` rows (> 90 d) in bounded `ctid` batches. `repo-poll` makes a conditional request (`If-None-Match: lastEtag`):
+`repo-scheduler` runs on `InstanceSettings.pollIntervalMinutes` (Admin → Polling & history) or `POLL_INTERVAL_CRON` (default `*/30 * * * *`) plus once at startup, enqueueing one `repo-poll` job per due repository (deduplicated with `poll-{repositoryId}`). It also runs a daily `db-maintenance` job (`17 3 * * *`) that prunes expired `Session` / `Verification` rows, unused expired `Invite` rows (> 30 d), `DependencyBranchWriteIntent` rows (> 7 d), and read non-`COMMIT` `UserReleaseState` rows (> 90 d) in bounded `ctid` batches. `repo-poll` makes a conditional request (`If-None-Match: lastEtag`):
 
 - `304` → only bookkeeping.
 - `200` → insert the new releases, then `planFanOut()`: unread rows for each subscriber (pre-releases only for subscriptions that opt in), SSE `NEW_RELEASE` events, and `notification-dispatch` jobs for matching rules.

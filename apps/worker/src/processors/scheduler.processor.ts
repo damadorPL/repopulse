@@ -31,18 +31,19 @@ function polledBefore(cutoff: Date): Prisma.RepositoryWhereInput {
 }
 
 /**
- * Due repositories: at least one subscriber, not currently being polled, and not polled in the
- * last 25 minutes. Repositories shared by many users appear once, so each is polled once per
- * interval no matter how many people track it.
+ * Due repositories: at least one subscriber, not currently being polled, and not polled within
+ * `repollAfterMs` (default 25 minutes). Repositories shared by many users appear once, so each is
+ * polled once per interval no matter how many people track it.
  */
-export function dueRepositoriesWhere(now: Date): Prisma.RepositoryWhereInput {
+export function dueRepositoriesWhere(now: Date, repollAfterMs = REPOLL_AFTER_MS): Prisma.RepositoryWhereInput {
   const ago = (ms: number) => new Date(now.getTime() - ms);
+  const errorRepollAfterMs = Math.max(ERROR_REPOLL_AFTER_MS, repollAfterMs);
   return {
     subscriptions: { some: {} },
     OR: [
-      { pollStatus: "IDLE", ...polledBefore(ago(REPOLL_AFTER_MS)) },
-      { pollStatus: "POLLING", updatedAt: { lt: ago(STALE_POLLING_MS) }, ...polledBefore(ago(REPOLL_AFTER_MS)) },
-      { pollStatus: "ERROR", ...polledBefore(ago(ERROR_REPOLL_AFTER_MS)) },
+      { pollStatus: "IDLE", ...polledBefore(ago(repollAfterMs)) },
+      { pollStatus: "POLLING", updatedAt: { lt: ago(STALE_POLLING_MS) }, ...polledBefore(ago(repollAfterMs)) },
+      { pollStatus: "ERROR", ...polledBefore(ago(errorRepollAfterMs)) },
     ],
   };
 }
@@ -60,6 +61,7 @@ export interface SchedulerDeps {
   prisma: PrismaClient;
   repoPollQueue: Pick<RepoPollQueue, "addBulk">;
   releaseBackfillQueue: Pick<ReleaseBackfillQueue, "addBulk">;
+  repollAfterMs?: number;
   now?: () => Date;
 }
 
@@ -99,7 +101,7 @@ async function sweepBackfills(deps: SchedulerDeps): Promise<number> {
  */
 export async function processSchedulerTick(deps: SchedulerDeps): Promise<{ due: number; backfills: number }> {
   const now = deps.now?.() ?? new Date();
-  const where = dueRepositoriesWhere(now);
+  const where = dueRepositoriesWhere(now, deps.repollAfterMs);
   let cursorId: string | undefined;
   let dueCount = 0;
 

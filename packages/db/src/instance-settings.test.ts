@@ -11,6 +11,7 @@ import {
   loadDepsEnabled,
   loadGitHubAppSettings,
   loadGitHubAppWebhookSettings,
+  loadPollIntervalOverride,
   loadSmtpSettings,
   NO_BACKFILL_OVERRIDES,
   SmtpPasswordUnreadableError,
@@ -89,6 +90,17 @@ describe("loadBackfillOverrides", () => {
       deepStep: 50,
       deepCooldownMinutes: 1,
     });
+  });
+});
+
+describe("loadPollIntervalOverride", () => {
+  it("returns null without a settings row or when unset", async () => {
+    await expect(loadPollIntervalOverride(client(null))).resolves.toBeNull();
+    await expect(loadPollIntervalOverride(client({ pollIntervalMinutes: null }))).resolves.toBeNull();
+  });
+
+  it("returns the configured minutes override", async () => {
+    await expect(loadPollIntervalOverride(client({ pollIntervalMinutes: 15 }))).resolves.toBe(15);
   });
 });
 
@@ -307,6 +319,7 @@ describe("loadAdminSettingsSnapshot", () => {
         from: null,
       },
       backfillOverrides: NO_BACKFILL_OVERRIDES,
+      pollIntervalMinutes: null,
       githubApp: {
         configured: false,
         appId: null,
@@ -337,6 +350,7 @@ describe("loadAdminSettingsSnapshot", () => {
         backfillMinQuota: 50,
         backfillDeepStep: 25,
         backfillDeepCooldownMinutes: 5,
+        pollIntervalMinutes: 15,
         githubAppId: 99,
         githubAppSlug: "rp-app",
         githubAppClientId: "Iv1",
@@ -365,6 +379,7 @@ describe("loadAdminSettingsSnapshot", () => {
         deepStep: 25,
         deepCooldownMinutes: 5,
       },
+      pollIntervalMinutes: 15,
       githubApp: {
         configured: true,
         appId: 99,
@@ -397,6 +412,7 @@ describe("loadAdminSettingsSnapshot", () => {
         backfillMinQuota: null,
         backfillDeepStep: null,
         backfillDeepCooldownMinutes: null,
+        pollIntervalMinutes: null,
         githubAppId: 99,
         githubAppSlug: "rp-app",
         githubAppClientId: null,

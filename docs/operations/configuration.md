@@ -27,7 +27,7 @@
 | `SERVICE_URL_WEB` | compose → `NEXTAUTH_URL`, `APP_BASE_URL` | — | Public URL **with the scheme**, set by Coolify. Set manually for local compose. Replaces `SERVICE_FQDN_WEB` (bare host) |
 | `AUTH_URL` / `NEXTAUTH_URL` / `BETTER_AUTH_URL` | `web` | — | Auth base URL (checked in that order; `APP_BASE_URL` also feeds Better Auth `trustedOrigins`). Compose sets `NEXTAUTH_URL` |
 | `TOKEN_ENCRYPTION_KEY` | `web`, `worker`, `deps-worker` | — | 64 hex chars. Encrypts GitHub tokens, SMTP password, and GitHub App key / webhook secret. **Changing it makes them unreadable** |
-| `POLL_INTERVAL_CRON` | `worker` | `*/30 * * * *` | Release scheduler cron |
+| `POLL_INTERVAL_CRON` | `worker` **and** `web` | `*/30 * * * *` | Release scheduler cron. Overridable in Admin → Polling & history |
 | `REPO_POLL_CONCURRENCY` | `worker` | `5` | |
 | `NOTIFICATION_CONCURRENCY` | `worker` | `10` | |
 | `RELEASE_BACKFILL_DEFAULT_TARGET` | `worker` **and** `web` | `100` | Releases kept per repository after automatic backfill. Overridable in Admin → Release history |

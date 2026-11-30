@@ -55,6 +55,18 @@ export {
   type DepsUpdateJobData,
   type DepsUpdateQueue,
 } from "./deps.js";
+export {
+  clampPollIntervalMinutes,
+  DEFAULT_POLL_INTERVAL_MINUTES,
+  inferCronIntervalMinutes,
+  POLL_INTERVAL_LIMITS,
+  pollScheduleKey,
+  pollScheduleRepeatOpts,
+  readPollIntervalCron,
+  repollAfterMsForInterval,
+  resolvePollSchedule,
+  type PollSchedule,
+} from "./poll.js";
 export { attachWorkerListeners, deduplicatedJobOptions, enqueueDeduplicated } from "./queues.js";
 export { rateLimitDelayMs } from "./rate-limit.js";
 export { createLogger, errorMessage, type ServiceLogger } from "./logger.js";

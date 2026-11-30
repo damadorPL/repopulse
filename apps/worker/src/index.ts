@@ -1,15 +1,25 @@
 import { Worker } from "bullmq";
 
-import { createCachedLoader, loadBackfillOverrides, loadSmtpSettings, prisma } from "@repopulse/db";
+import {
+  createCachedLoader,
+  loadBackfillOverrides,
+  loadPollIntervalOverride,
+  loadSmtpSettings,
+  prisma,
+} from "@repopulse/db";
 import { closeSmtpTransports } from "@repopulse/notifications";
 import {
   applyBackfillOverrides,
   attachWorkerListeners,
+  pollScheduleKey,
   QUEUE_NAMES,
   readBackfillConfig,
+  repollAfterMsForInterval,
+  resolvePollSchedule,
   type BackfillConfig,
   type JOB_NAMES,
   type NotificationJobData,
+  type PollSchedule,
   type Redis,
   type ReleaseBackfillJobData,
   type RepoPollJobData,
@@ -28,9 +38,9 @@ import {
   createQueues,
   MAINTENANCE_CRON,
   MAINTENANCE_SCHEDULER_ID,
-  pollIntervalCron,
   registerMaintenanceSchedule,
   registerSchedule,
+  syncPollSchedule,
   type Queues,
 } from "./queues/index.js";
 import { createWorkerRedis } from "./redis.js";
@@ -42,10 +52,11 @@ import { createWorkerRedis } from "./redis.js";
  */
 
 const loadBackfillOverridesCached = createCachedLoader(() => loadBackfillOverrides(prisma));
+const loadPollIntervalOverrideCached = createCachedLoader(() => loadPollIntervalOverride(prisma));
 const loadSmtpSettingsCached = createCachedLoader(() => loadSmtpSettings(prisma));
 
 /**
- * The environment settings with the super admin's overrides (Admin → Release history), cached
+ * The environment settings with the super admin's overrides (Admin → Polling & history), cached
  * briefly (15s) so changes apply without a restart while avoiding per-job DB reads.
  */
 async function currentBackfillConfig(base: BackfillConfig): Promise<BackfillConfig> {
@@ -54,6 +65,15 @@ async function currentBackfillConfig(base: BackfillConfig): Promise<BackfillConf
   } catch (err) {
     log.warn(`could not read the release history settings, using the environment: ${errorMessage(err)}`);
     return base;
+  }
+}
+
+async function currentPollSchedule(): Promise<PollSchedule> {
+  try {
+    return resolvePollSchedule(process.env, await loadPollIntervalOverrideCached());
+  } catch (err) {
+    log.warn(`could not read the polling interval setting, using the environment: ${errorMessage(err)}`);
+    return resolvePollSchedule(process.env, null);
   }
 }
 
@@ -73,6 +93,7 @@ let redis: Redis | undefined;
 let queues: Queues | undefined;
 let workers: ManagedWorker[] = [];
 let shuttingDown = false;
+let appliedScheduleKey: string | null = null;
 
 function positiveInt(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -155,14 +176,32 @@ function startWorkers(connection: Redis, q: Queues, backfillConfig: BackfillConf
     typeof JOB_NAMES.scan | typeof MAINTENANCE_SCHEDULER_ID
   >(
     QUEUE_NAMES.scheduler,
-    (job) =>
-      job.name === MAINTENANCE_SCHEDULER_ID
-        ? processMaintenanceTick({ prisma })
-        : processSchedulerTick({
-            prisma,
-            repoPollQueue: q.repoPollQueue,
-            releaseBackfillQueue: q.releaseBackfillQueue,
-          }),
+    async (job) => {
+      if (job.name === MAINTENANCE_SCHEDULER_ID) {
+        return processMaintenanceTick({ prisma });
+      }
+      const schedule = await currentPollSchedule();
+      const key = pollScheduleKey(schedule);
+      if (appliedScheduleKey !== null && key !== appliedScheduleKey) {
+        try {
+          await syncPollSchedule(q.schedulerQueue, schedule);
+          appliedScheduleKey = key;
+          log.info(
+            schedule.kind === "every"
+              ? `repo-scheduler updated to every ${schedule.intervalMinutes} min (Admin → Polling & history)`
+              : `repo-scheduler updated to cron "${schedule.pattern}"`,
+          );
+        } catch (err) {
+          log.warn(`could not update repo-scheduler schedule in Redis: ${errorMessage(err)}`);
+        }
+      }
+      return processSchedulerTick({
+        prisma,
+        repoPollQueue: q.repoPollQueue,
+        releaseBackfillQueue: q.releaseBackfillQueue,
+        repollAfterMs: repollAfterMsForInterval(schedule.intervalMinutes),
+      });
+    },
     { connection, concurrency: 1, name: `repopulse-worker:${QUEUE_NAMES.scheduler}` },
   );
 
@@ -250,9 +289,14 @@ async function main(): Promise<void> {
   queues = createQueues(redis);
   workers = startWorkers(redis, queues, backfillConfig);
 
-  const cron = pollIntervalCron();
-  await registerSchedule(queues.schedulerQueue, cron);
-  log.info(`repo-scheduler registered with cron "${cron}"`);
+  const schedule = await currentPollSchedule();
+  await registerSchedule(queues.schedulerQueue, schedule);
+  appliedScheduleKey = pollScheduleKey(schedule);
+  log.info(
+    schedule.kind === "every"
+      ? `repo-scheduler registered every ${schedule.intervalMinutes} min (Admin → Polling & history)`
+      : `repo-scheduler registered with cron "${schedule.pattern}"`,
+  );
   await registerMaintenanceSchedule(queues.schedulerQueue);
   log.info(`db-maintenance registered with cron "${MAINTENANCE_CRON}"`);
   log.info("ready");

@@ -11,7 +11,7 @@ import type { Metadata, Route } from "next";
 import Link from "next/link";
 
 import { loadAdminSettingsSnapshot, prisma } from "@repopulse/db";
-import { applyBackfillOverrides, readBackfillConfig } from "@repopulse/queue";
+import { applyBackfillOverrides, readBackfillConfig, resolvePollSchedule, type PollSchedule } from "@repopulse/queue";
 
 import { AppVersionLink } from "@/components/layout/app-version-link";
 import { getMemberCount } from "@/server/queries/access";
@@ -57,6 +57,18 @@ function SectionCard({
   );
 }
 
+function formatPollInterval(schedule: PollSchedule): string {
+  if (schedule.kind === "cron" && !schedule.inferredFromCron) {
+    return `cron ${schedule.pattern}`;
+  }
+  const minutes = schedule.intervalMinutes;
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return `every ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  return `every ${numberFormat.format(minutes)} min`;
+}
+
 export default async function AdminOverviewPage() {
   await requireSuperAdmin();
 
@@ -66,9 +78,11 @@ export default async function AdminOverviewPage() {
     getMemberCount(),
     prisma.repository.count({ where: { subscriptions: { some: {} } } }),
   ]);
-  const { publicRegistration, smtp, backfillOverrides, githubApp, depsEnabled } = settings;
+  const { publicRegistration, smtp, backfillOverrides, pollIntervalMinutes, githubApp, depsEnabled } = settings;
   const backfill = applyBackfillOverrides(readBackfillConfig(), backfillOverrides);
-  const customCount = Object.values(backfillOverrides).filter((v) => v !== null).length;
+  const pollSchedule = resolvePollSchedule(process.env, pollIntervalMinutes);
+  const customCount =
+    Object.values(backfillOverrides).filter((v) => v !== null).length + (pollIntervalMinutes !== null ? 1 : 0);
   const maxAge = backfill.maxAgeDays;
   const smtpEnabled = Boolean(smtp.host);
 
@@ -105,8 +119,8 @@ export default async function AdminOverviewPage() {
         <SectionCard
           href="/admin/history"
           icon={RotateCcwClockIcon}
-          title="Release history"
-          status={`${numberFormat.format(backfill.defaultTarget)} releases on add${maxAge > 0 ? `, up to ${numberFormat.format(maxAge)} days back` : ""} · cap ${numberFormat.format(backfill.hardCap)}`}
+          title="Polling & history"
+          status={`Rechecks ${formatPollInterval(pollSchedule)} · ${numberFormat.format(backfill.defaultTarget)} releases on add${maxAge > 0 ? `, up to ${numberFormat.format(maxAge)} days back` : ""}`}
           details={
             customCount > 0
               ? `${customCount} custom ${customCount === 1 ? "setting" : "settings"}; the rest from the environment or defaults.`

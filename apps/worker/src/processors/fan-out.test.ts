@@ -282,4 +282,34 @@ describe("dueRepositoriesWhere", () => {
       ],
     });
   });
+
+  it("respects custom repollAfterMs while keeping ERROR at least ERROR_REPOLL_AFTER_MS", () => {
+    const customMs = 12 * 60_000;
+    expect(dueRepositoriesWhere(now, customMs)).toEqual({
+      subscriptions: { some: {} },
+      OR: [
+        { pollStatus: "IDLE", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(customMs) } }] },
+        {
+          pollStatus: "POLLING",
+          updatedAt: { lt: ago(STALE_POLLING_MS) },
+          OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(customMs) } }],
+        },
+        { pollStatus: "ERROR", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(ERROR_REPOLL_AFTER_MS) } }] },
+      ],
+    });
+
+    const longMs = 12 * 60 * 60_000;
+    expect(dueRepositoriesWhere(now, longMs)).toEqual({
+      subscriptions: { some: {} },
+      OR: [
+        { pollStatus: "IDLE", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(longMs) } }] },
+        {
+          pollStatus: "POLLING",
+          updatedAt: { lt: ago(STALE_POLLING_MS) },
+          OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(longMs) } }],
+        },
+        { pollStatus: "ERROR", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(longMs) } }] },
+      ],
+    });
+  });
 });

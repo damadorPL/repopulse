@@ -104,6 +104,7 @@ export {
   loadGitHubAppSettings,
   loadGitHubAppWebhookSettings,
   loadBackfillOverrides,
+  loadPollIntervalOverride,
   NO_BACKFILL_OVERRIDES,
   SMTP_SETTINGS_SELECT,
   SmtpPasswordUnreadableError,

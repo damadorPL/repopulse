@@ -18,9 +18,9 @@ Queue definitions (`QUEUE_NAMES`: `repo-scheduler`, `repo-poll`, `release-backfi
 
 ### `scheduler.processor.ts` → `processSchedulerTick`
 
-- Due repository (`dueRepositoriesWhere`): has subscribers, not polled within `REPOLL_AFTER_MS` (25 min), and not `POLLING` (unless stale after 15 min). `ERROR` repositories are retried only every 6 h.
+- Due repository (`dueRepositoriesWhere`): has subscribers, not polled within `repollAfterMs` (`repollAfterMsForInterval(schedule.intervalMinutes)`, default `REPOLL_AFTER_MS` = 25 min), and not `POLLING` (unless stale after 15 min). `ERROR` repositories are retried only every `max(6 h, repollAfterMs)`.
 - Enqueues in batches of 500, then hands up to `BACKFILL_SWEEP_BATCH` (10) repositories that still need history to `release-backfill` (`backfillSweepWhere`: `NONE` first, plus `QUEUED`/`RUNNING` whose job may have been lost).
-- `registerSchedule` upserts the cron (`POLL_INTERVAL_CRON`) by a fixed id (`SCHEDULER_ID`) and runs one scan at startup. The `repo-scheduler` worker also handles the daily `db-maintenance` schedule (`registerMaintenanceSchedule`, routed by `job.name`).
+- `registerSchedule` / `syncPollSchedule` upserts the schedule (`InstanceSettings.pollIntervalMinutes` when set, otherwise `POLL_INTERVAL_CRON`) by a fixed id (`SCHEDULER_ID`) and runs one scan at startup. On each scan tick, the worker re-checks the 15 s cached override and calls `syncPollSchedule` if the schedule changed. The `repo-scheduler` worker also handles the daily `db-maintenance` schedule (`registerMaintenanceSchedule`, routed by `job.name`).
 
 ### `maintenance.processor.ts` → `processMaintenanceTick`
 
@@ -68,7 +68,7 @@ Queue definitions (`QUEUE_NAMES`: `repo-scheduler`, `repo-poll`, `release-backfi
 
 ## Lifecycle
 
-- Startup: health server (`:3001`) → `prisma.$connect()` (failure reported by `/health`, not a crash) → require `REDIS_URL` → `readBackfillConfig()` (fails fast on bad values) → workers → schedules (`registerSchedule` + `registerMaintenanceSchedule`). Each backfill job merges admin overrides (`applyBackfillOverrides(env, await loadBackfillOverrides(prisma))`, cached with a 15 s TTL in the worker process; env-only if read fails).
+- Startup: health server (`:3001`) → `prisma.$connect()` (failure reported by `/health`, not a crash) → require `REDIS_URL` → `readBackfillConfig()` (fails fast on bad values) → workers → schedules (`registerSchedule` using `InstanceSettings.pollIntervalMinutes` or `POLL_INTERVAL_CRON` + `registerMaintenanceSchedule`). Each backfill job merges admin overrides (`applyBackfillOverrides(env, await loadBackfillOverrides(prisma))`, cached with a 15 s TTL in the worker process; env-only if read fails); each scheduler tick checks `loadPollIntervalOverride` with the same 15 s cache and syncs BullMQ when changed.
 - `SIGTERM`/`SIGINT`: `worker.cancelAllJobs("shutdown")` aborts active fetches, `worker.close()` drains active jobs, then `closeSmtpTransports()`, queues, health server, Redis, and Prisma close, exiting 0. Force-exit timeout is 25 s (below Compose `stop_grace_period: 30s`).
 - `GET /health` → `200 { status: "ok", checks: { database, redis }, timestamp }` or `503`. Never leaks error details.
 - Logging: `createLogger(scope)` from `@repopulse/queue` (Pino JSON in production, `pino-pretty` in non-prod TTY).

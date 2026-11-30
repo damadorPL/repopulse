@@ -63,7 +63,7 @@ Defined in `@repopulse/queue` (`packages/queue/src/{names,deps,queues}.ts`).
 
 | Queue | Job name | Payload | Dedup / jobId | Concurrency | Options |
 | --- | --- | --- | --- | --- | --- |
-| `repo-scheduler` | `scan-due-repositories` | `{}` | repeatable `repo-scheduler-cron` (`POLL_INTERVAL_CRON`, default `*/30 * * * *`) + startup `repo-scheduler-cron-startup` | 1 | `removeOnComplete: true`, `removeOnFail: { count: 50 }` |
+| `repo-scheduler` | `scan-due-repositories` | `{}` | repeatable `repo-scheduler-cron` (`InstanceSettings.pollIntervalMinutes` or `POLL_INTERVAL_CRON`, default `*/30 * * * *`) + startup `repo-scheduler-cron-startup` | 1 | `removeOnComplete: true`, `removeOnFail: { count: 50 }` |
 | `repo-scheduler` | `db-maintenance` | `{}` | repeatable `db-maintenance` (`17 3 * * *`) | 1 | `removeOnComplete: true`, `removeOnFail: { count: 50 }` |
 | `repo-poll` | `poll-repository` | `{ repositoryId, trigger: "schedule" \| "manual", requestedByUserId? }` | dedup `poll-{repositoryId}` (`keepLastIfActive: true`) | `REPO_POLL_CONCURRENCY` (5), limiter 10/s | 3 attempts, exp. 30 s; priority manual `1` / scheduled `10`; `removeOnComplete: { count: 200 }`, `removeOnFail: { age: 7d, count: 200 }`, `keepLogs: 50` |
 | `release-backfill` | `backfill-releases` | `{ repositoryId, trigger: "add" \| "sweep" \| "deep" \| "retry" }` | dedup `backfill-{repositoryId}` (`keepLastIfActive: true`) | 2 | 3 attempts, exp. 60 s; priority requested `1` / automatic `10`; `removeOnComplete: { count: 200 }`, `removeOnFail: { age: 7d, count: 200 }`, `keepLogs: 50` |

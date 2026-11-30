@@ -32,6 +32,29 @@ describe("GitHubQuotaCard", () => {
     expect(html).toContain("500 requests used this hour");
     expect(html).toContain("Quota healthy");
     expect(html).toContain("@admin");
+    expect(html).toContain("(5,000/hr)");
+  });
+
+  it("renders dynamic rate limit for anonymous or custom-limit responses", () => {
+    const html = renderToStaticMarkup(
+      <GitHubQuotaCard
+        initialQuota={{
+          ok: true,
+          data: {
+            limit: 60,
+            remaining: 55,
+            used: 5,
+            resetAt: "2026-11-05T19:30:00.000Z",
+            authenticated: false,
+            login: null,
+          },
+        }}
+        minQuota={500}
+      />,
+    );
+
+    expect(html).toContain("Anonymous");
+    expect(html).toContain("(60/hr)");
   });
 
   it("renders warning badge when remaining quota is at or below minimum threshold", () => {

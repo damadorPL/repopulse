@@ -2,15 +2,17 @@ import type { Metadata } from "next";
 
 import { BackfillSettingsForm } from "@/components/admin/backfill-settings-form";
 import { GitHubQuotaCard } from "@/components/admin/github-quota-card";
+import { PollSettingsForm } from "@/components/admin/poll-settings-form";
 import { getBackfillSettingsView, getReapplyCandidates } from "@/server/backfill-settings";
+import { getPollSettingsView } from "@/server/poll-settings";
 import { getGitHubQuotaView } from "@/server/queries/github-quota";
 import { requireSuperAdmin } from "@/server/session";
 
-export const metadata: Metadata = { title: "Release history · Admin · RepoPulse" };
+export const metadata: Metadata = { title: "Polling & history · Admin · RepoPulse" };
 
 export default async function AdminHistoryPage() {
   const admin = await requireSuperAdmin();
-  const settings = await getBackfillSettingsView();
+  const [settings, pollSettings] = await Promise.all([getBackfillSettingsView(), getPollSettingsView()]);
   const byKey = new Map(settings.map((s) => [s.key, s.value]));
   const defaultTarget = byKey.get("defaultTarget") ?? 0;
   const minQuota = byKey.get("minQuota") ?? 0;
@@ -20,15 +22,17 @@ export default async function AdminHistoryPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">Release history</h2>
+        <h2 className="text-lg font-semibold tracking-tight">Polling &amp; history</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          How many older GitHub Releases RepoPulse imports per repository, automatically and through “Load older
-          releases”. Leave a field empty to use the environment variable or the built-in default. Changes apply to the
-          worker&apos;s next import, without a restart.
+          How often RepoPulse rechecks repositories and how many older GitHub Releases it imports, automatically and
+          through “Load older releases”. Leave a field empty to use the environment variable or the built-in default.
+          Changes apply without a restart.
         </p>
       </div>
 
       <GitHubQuotaCard initialQuota={quotaResult} minQuota={minQuota} />
+
+      <PollSettingsForm settings={pollSettings} />
 
       <BackfillSettingsForm settings={settings} candidates={candidates} />
 

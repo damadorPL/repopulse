@@ -5,12 +5,14 @@ import {
   createReleaseBackfillQueue,
   createRepoPollQueue,
   createSchedulerQueue,
-  DEFAULT_POLL_INTERVAL_CRON,
   deduplicatedJobOptions,
   JOB_NAMES,
+  pollScheduleRepeatOpts,
   QUEUE_NAMES,
+  readPollIntervalCron,
   SCHEDULER_ID,
   type NotificationQueue,
+  type PollSchedule,
   type ReleaseBackfillQueue,
   type RepoPollQueue,
   type SchedulerQueue,
@@ -53,21 +55,40 @@ export function closeQueues(queues: Queues): Promise<void[]> {
 }
 
 export function pollIntervalCron(): string {
-  const configured = process.env.POLL_INTERVAL_CRON?.trim();
-  return configured !== undefined && configured.length > 0 ? configured : DEFAULT_POLL_INTERVAL_CRON;
+  return readPollIntervalCron().pattern;
 }
 
 export const MAINTENANCE_SCHEDULER_ID = "db-maintenance";
 export const MAINTENANCE_CRON = "17 3 * * *";
 
 /**
- * Registers (or updates) the repeatable scan on `repo-scheduler`. Upserting by a fixed id keeps
- * exactly one schedule across restarts and replicas, and a changed POLL_INTERVAL_CRON replaces
- * the old pattern instead of adding a second one. A deduplicated one-off scan also runs right
- * away, so a fresh deploy does not wait a full interval for its first poll.
+ * Updates the repeatable scan on `repo-scheduler` to match `schedule`. Upserting by a fixed id
+ * replaces the previous repeat configuration across restarts and live admin edits.
  */
-export async function registerSchedule(schedulerQueue: SchedulerQueue, cron: string): Promise<void> {
-  await schedulerQueue.upsertJobScheduler(SCHEDULER_ID, { pattern: cron }, { name: JOB_NAMES.scan, data: {} });
+export async function syncPollSchedule(schedulerQueue: SchedulerQueue, schedule: PollSchedule): Promise<void> {
+  await schedulerQueue.upsertJobScheduler(SCHEDULER_ID, pollScheduleRepeatOpts(schedule), {
+    name: JOB_NAMES.scan,
+    data: {},
+  });
+}
+
+/**
+ * Registers (or updates) the repeatable scan on `repo-scheduler` and enqueues a deduplicated
+ * one-off startup scan so a fresh deploy does not wait a full interval for its first poll.
+ */
+export async function registerSchedule(
+  schedulerQueue: SchedulerQueue,
+  scheduleOrCron: string | PollSchedule,
+): Promise<void> {
+  if (typeof scheduleOrCron === "string") {
+    await schedulerQueue.upsertJobScheduler(
+      SCHEDULER_ID,
+      { pattern: scheduleOrCron },
+      { name: JOB_NAMES.scan, data: {} },
+    );
+  } else {
+    await syncPollSchedule(schedulerQueue, scheduleOrCron);
+  }
   await schedulerQueue.add(JOB_NAMES.scan, {}, deduplicatedJobOptions(`${SCHEDULER_ID}-startup`));
 }
 

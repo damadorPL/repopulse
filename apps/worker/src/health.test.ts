@@ -3,7 +3,7 @@ import { PassThrough } from "node:stream";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { checkRedis, pingRedis } from "@repopulse/queue";
+import { checkRedis, pingRedis, resolvePollSchedule } from "@repopulse/queue";
 
 import { checkDatabase, getHealthReport, resolveHealthPort, startHealthServer } from "./health.js";
 import { createLogger, errorMessage } from "./logger.js";
@@ -14,6 +14,7 @@ import {
   pollIntervalCron,
   registerMaintenanceSchedule,
   registerSchedule,
+  syncPollSchedule,
   type Queues,
 } from "./queues/index.js";
 
@@ -244,6 +245,28 @@ describe("queues helpers", () => {
       "scan-due-repositories",
       {},
       { deduplication: { id: "repo-scheduler-cron-startup", keepLastIfActive: true } },
+    );
+  });
+
+  it("registerSchedule and syncPollSchedule support PollSchedule every and cron variants", async () => {
+    const schedulerQueue = {
+      upsertJobScheduler: vi.fn(async () => undefined),
+      add: vi.fn(async () => undefined),
+    };
+    const everySchedule = resolvePollSchedule({}, 15);
+    await registerSchedule(schedulerQueue as never, everySchedule);
+    expect(schedulerQueue.upsertJobScheduler).toHaveBeenCalledWith(
+      "repo-scheduler-cron",
+      { every: 15 * 60_000 },
+      { name: "scan-due-repositories", data: {} },
+    );
+
+    const cronSchedule = resolvePollSchedule({ POLL_INTERVAL_CRON: "*/20 * * * *" }, null);
+    await syncPollSchedule(schedulerQueue as never, cronSchedule);
+    expect(schedulerQueue.upsertJobScheduler).toHaveBeenLastCalledWith(
+      "repo-scheduler-cron",
+      { pattern: "*/20 * * * *" },
+      { name: "scan-due-repositories", data: {} },
     );
   });
 
