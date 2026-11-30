@@ -44,7 +44,6 @@ describe("verify script", () => {
     });
     expect(defaultPlan.map((s) => s.id)).toStrictEqual([
       "guardrails",
-      "manifests",
       "packages-build",
       "typecheck",
       "lint",

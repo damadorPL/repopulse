@@ -15,7 +15,7 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 ### Changed
 
 - **Ultracite linting/formatting migration & codebase cleanup (`oxlint.config.ts`, `oxfmt.config.ts`, `apps/*`, `packages/*`, `scripts/*`)**:
-  - Migrated Oxlint and Oxfmt configurations to Ultracite presets (`ultracite/oxlint/*`, `ultracite/oxfmt`) with pinned toolchain versions, added `pnpm check` / `pnpm fix` scripts, updated workspace `lint` scripts and docs, and removed Stylelint (`lint:css` and `stylelint.config.mjs`).
+  - Migrated Oxlint and Oxfmt configurations to Ultracite presets (`ultracite/oxlint/*`, `ultracite/oxfmt`) with pinned toolchain versions, added `pnpm check` / `pnpm fix` scripts, updated workspace `lint` scripts and docs, and removed Stylelint (`lint:css`, `stylelint.config.mjs`) and Sherif (`lint:manifests`).
   - Resolved all surfaced Ultracite Oxlint and TypeScript strictness diagnostics across `apps/*`, `packages/*`, and `scripts/*` (including `func-style`, `strict-boolean-expressions`, `no-non-null-assertion`, `prefer-named-capture-group`, `require-unicode-regexp`, `max-classes-per-file`, `complexity`, and strict Vitest assertions).
 
 ### Fixed

@@ -23,7 +23,6 @@ const BATCH_SIZE = 100;
 export interface StagedLintBuckets {
   formatFiles: string[];
   lintFiles: string[];
-  hasManifestChange: boolean;
 }
 
 export type ExecRunner = (toolArgs: readonly string[], cwd: string) => number;
@@ -53,12 +52,11 @@ const isIgnoredPath = (relPath: string): boolean => {
   );
 };
 
-/** Partitions staged repository-relative paths into Oxfmt, Oxlint, and Sherif buckets. */
+/** Partitions staged repository-relative paths into Oxfmt and Oxlint buckets. */
 export const partitionStagedFiles = (paths: readonly string[]): StagedLintBuckets => {
   const formatFiles: string[] = [];
   const lintFiles: string[] = [];
   const seen = new Set<string>();
-  let hasManifestChange = false;
 
   for (const rawPath of paths) {
     const relPath = toPosixPath(rawPath).replace(/^\.\//u, "").trim();
@@ -66,9 +64,6 @@ export const partitionStagedFiles = (paths: readonly string[]): StagedLintBucket
       continue;
     }
     seen.add(relPath);
-    if (relPath === "package.json" || relPath.endsWith("/package.json")) {
-      hasManifestChange = true;
-    }
 
     const ext = path.extname(relPath).toLowerCase();
     if (FORMAT_EXTENSIONS.has(ext)) {
@@ -79,7 +74,7 @@ export const partitionStagedFiles = (paths: readonly string[]): StagedLintBucket
     }
   }
 
-  return { formatFiles, lintFiles, hasManifestChange };
+  return { formatFiles, lintFiles };
 };
 
 const getStagedFiles = (repoRoot: string): string[] => {
@@ -133,7 +128,7 @@ const runInBatches = (
   return 0;
 };
 
-/** Runs `oxfmt --check`, `oxlint`, and `sherif` on staged files, returning exit code `0` on success. */
+/** Runs `oxfmt --check` and `oxlint` on staged files, returning exit code `0` on success. */
 export const runPreCommitLint = (
   deps: {
     cwd?: string;
@@ -151,8 +146,8 @@ export const runPreCommitLint = (
       console.log(msg);
     });
 
-  const { formatFiles, lintFiles, hasManifestChange } = partitionStagedFiles(staged);
-  if (formatFiles.length === 0 && lintFiles.length === 0 && !hasManifestChange) {
+  const { formatFiles, lintFiles } = partitionStagedFiles(staged);
+  if (formatFiles.length === 0 && lintFiles.length === 0) {
     log("[pre-commit] No staged code or config files to format/lint.");
     return 0;
   }
@@ -170,14 +165,6 @@ export const runPreCommitLint = (
     const lintStatus = runInBatches(["oxlint"], lintFiles, cwd, runner);
     if (lintStatus !== 0) {
       return lintStatus;
-    }
-  }
-
-  if (hasManifestChange) {
-    log("[pre-commit] Checking workspace manifests (Sherif)...");
-    const manifestStatus = runner(["sherif", "--fail-on-warnings"], cwd);
-    if (manifestStatus !== 0) {
-      return manifestStatus;
     }
   }
 

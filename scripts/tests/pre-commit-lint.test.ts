@@ -33,7 +33,6 @@ describe("pre-commit-lint", () => {
         "scripts/verify.ts",
       ],
       lintFiles: ["apps/web/src/app/page.tsx", "oxlint.config.ts", "scripts/verify.ts"],
-      hasManifestChange: true,
     });
   });
 
@@ -72,24 +71,6 @@ describe("pre-commit-lint", () => {
     expect(webCalls).toStrictEqual([
       ["oxfmt", "--check", "apps/web/src/app/page.tsx", "apps/web/src/app/globals.css"],
       ["oxlint", "apps/web/src/app/page.tsx"],
-    ]);
-  });
-
-  it("runs sherif when package.json manifests are staged", () => {
-    const manifestCalls: (readonly string[])[] = [];
-    const manifestOk = runPreCommitLint({
-      cwd: "/repo",
-      getStaged: () => ["apps/web/package.json"],
-      runner: (args) => {
-        manifestCalls.push(args);
-        return 0;
-      },
-      log: () => {},
-    });
-    expect(manifestOk).toBe(0);
-    expect(manifestCalls).toStrictEqual([
-      ["oxfmt", "--check", "apps/web/package.json"],
-      ["sherif", "--fail-on-warnings"],
     ]);
   });
 

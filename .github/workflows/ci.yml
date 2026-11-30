@@ -45,9 +45,6 @@ jobs:
             pnpm run check:guardrails
           fi
 
-      - name: Lint workspace manifests (Sherif)
-        run: pnpm run lint:manifests
-
       - name: Generate Prisma client
         run: pnpm db:generate
 

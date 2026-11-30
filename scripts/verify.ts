@@ -4,7 +4,6 @@ import { pathToFileURL } from "node:url";
 
 export type VerifyStepId =
   | "guardrails"
-  | "manifests"
   | "packages-build"
   | "format-fix"
   | "typecheck"
@@ -41,7 +40,6 @@ export type CommandRunner = (pnpmArgs: readonly string[], cwd: string) => number
 
 export const DEFAULT_VERIFY_STEPS: readonly VerifyStep[] = [
   { id: "guardrails", label: "check:guardrails", pnpmArgs: ["run", "check:guardrails"] },
-  { id: "manifests", label: "lint:manifests", pnpmArgs: ["run", "lint:manifests"] },
   {
     id: "packages-build",
     label: "packages:build",
