@@ -10,11 +10,11 @@
 | --- | --- | --- | --- |
 | `postgres` | `postgres:19-alpine3.24` with tuned `postgres -c …` flags, volume `postgres_data:/var/lib/postgresql`, `shm_size: 256m`, `stop_grace_period: 60s` | State (tuned for SSD/OLTP, `pg_stat_statements`, slow-query/lock logging) | `pg_isready` (`start_period: 30s`) |
 | `redis` | `redis:8-alpine`, `--appendonly yes --maxmemory-policy noeviction --requirepass`, volume `redis_data` | BullMQ + Pub/Sub. **`noeviction` is required by BullMQ** | `redis-cli ping` |
-| `migrator` | `apps/worker/Dockerfile` target `migrator` | `prisma migrate deploy` + `bootstrap-app-role.js`, exits 0 (`restart: "no"`) | — |
-| `web` | `apps/web/Dockerfile` (standalone Next output, `node apps/web/server.js`, user `nextjs`, `HOSTNAME="::"`) | UI and SSE on 3000. `stop_grace_period: 20s` | `wget localhost:3000/api/health` |
-| `worker` | `apps/worker/Dockerfile` target `runner` (`node apps/worker/dist/index.js`) | Jobs, health on 3001. `stop_grace_period: 30s` | `wget localhost:3001/health` |
-| `deps-worker` | `apps/deps-worker/Dockerfile` target `runner` (`node apps/deps-worker/dist/index.js`, user `node`) | Dependency scans, PRs, notifications; health on 3002. Networks `default` + `deps_sandbox`. `stop_grace_period: 30s` | `wget localhost:3002/health` |
-| `deps-sandbox` | `apps/deps-sandbox/Dockerfile` (`node:26-trixie-slim`, Python 3.13, `tini`, uid `10001`) | Lockfile regeneration on 3003. Network `deps_sandbox` only. `stop_grace_period: 30s` | `fetch 127.0.0.1:3003/health` |
+| `migrator` | `deploy/alpine/Dockerfile` target `migrator` | `prisma migrate deploy` + `bootstrap-app-role.js`, exits 0 (`restart: "no"`) | — |
+| `web` | `deploy/alpine/Dockerfile` target `web` (standalone Next output, `node apps/web/server.js`, user `nextjs`, `HOSTNAME="::"`) | UI and SSE on 3000. `stop_grace_period: 20s` | `wget localhost:3000/api/health` |
+| `worker` | `deploy/alpine/Dockerfile` target `worker` (`node dist/index.js`) | Jobs, health on 3001. `stop_grace_period: 30s` | `wget localhost:3001/health` |
+| `deps-worker` | `deploy/alpine/Dockerfile` target `deps-worker` (`node dist/index.js`, user `node`) | Dependency scans, PRs, notifications; health on 3002. Networks `default` + `deps_sandbox`. `stop_grace_period: 30s` | `wget localhost:3002/health` |
+| `deps-sandbox` | `apps/deps-sandbox/Dockerfile` (`node:26-trixie-slim`, Python 3.13, `tini`, uid `10001`) | Lockfile regeneration on 3003. Network `deps_sandbox` only. `stop_grace_period: 30s` | Bash `/dev/tcp` `GET /health` |
 | `deps-egress` | `deploy/deps-egress/Dockerfile`: `ubuntu/squid:6.6-24.04_edge` pinned by digest with `squid.conf` baked in | Sandbox's only outbound route (port 3128). Networks `default` + `deps_sandbox` (alias `deps-egress`) | TCP `:3128` |
 
 Startup order: `postgres` healthy → `migrator` completed successfully; once `postgres` and `redis` are healthy and `migrator` has exited 0, `web`, `worker`, and `deps-worker` start. `deps-sandbox` and `deps-egress` have no database dependency and start right away.
@@ -45,9 +45,12 @@ Startup order: `postgres` healthy → `migrator` completed successfully; once `p
 
 ## Docker Images (How They Build)
 
-1. `pruner`: `turbo prune @repopulse/<app> --docker` in each app `Dockerfile`. `.dockerignore` excludes tests, test helpers, docs, and lint/tool configs so non-runtime edits do not invalidate build layers.
-2. `installer`: `pnpm install --frozen-lockfile --filter @repopulse/<app>...` (skipping root devDependencies like linters and test runners, while `allowBuilds` in `pnpm-workspace.yaml` allows Prisma install scripts) with BuildKit cache mounts for the pnpm store and Turborepo cache (`/app/.turbo/cache`, shared across Alpine services so `^db:generate` and `@repopulse/*` builds are reused), then `turbo run build --filter=@repopulse/<app>`. `apps/web/Dockerfile` sets `SKIP_TYPECHECK=1` so `next build` skips redundant `tsc` (already enforced by `pnpm verify` and CI).
-3. `runner`: minimal runtime. `web` copies `.next/standalone` and `.next/static` (`outputFileTracingRoot` at monorepo root); `worker`, `deps-worker`, and `deps-sandbox` prune devDependencies (`pnpm prune --prod --ignore-scripts --filter ...`) and strip `src/` and `*.test.ts`. `deps-sandbox` installs pinned tools (SHA-256 verified `uv`, per-platform npm packages for `pnpm`/`Bun` without install scripts), strips Corepack/Yarn, and runs as `sandbox` under `tini`.
+1. **Unified Alpine build (`deploy/alpine/Dockerfile`)** for `migrator`, `worker`, `deps-worker`, and `web`:
+   - `deps`: copies root manifests and workspace `package.json` files (`.dockerignore` excludes tests, test helpers, docs, and lint/tool configs) and runs a single `pnpm install --frozen-lockfile --trust-lockfile` scoped to `@repopulse/web...`, `@repopulse/worker...`, and `@repopulse/deps-worker...` (skipping root devDependencies like linters and test runners, while `allowBuilds` in `pnpm-workspace.yaml` allows Prisma install scripts). `PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false` prevents nested `turbo run build` steps from re-running workspace installs.
+   - `build-packages`: copies `packages/` and compiles all `@repopulse/*` packages once (including `^db:generate`) with a shared BuildKit Turborepo cache (`/app/.turbo/cache`).
+   - Per-target build stages: `build-migrator` bundles `@repopulse/db` via `pnpm deploy --legacy --offline --trust-lockfile` (including `prisma` CLI from `@repopulse/db` `devDependencies`); `build-worker` and `build-deps-worker` build and deploy `--prod --legacy --offline --trust-lockfile` (excluding `prisma` CLI from runtime images); `build-web` sets `SKIP_TYPECHECK=1` (already enforced by `pnpm verify` and CI) and `NODE_OPTIONS=--max-old-space-size=1536` for `next build` with a BuildKit Next.js cache mount.
+   - Runtime targets (`migrator`, `worker`, `deps-worker`, `web`): minimal `node:26-alpine` images copying `.next/standalone` + `.next/static` for `web` or `/prod/<app>` for `migrator` / workers.
+2. **`deps-sandbox` (`apps/deps-sandbox/Dockerfile`)**: uses `turbo prune @repopulse/deps-sandbox --docker` on `node:26-trixie-slim` with the same BuildKit `pnpm` store mount for both `pnpm install` and `pnpm deploy --prod --offline --trust-lockfile`, then installs pinned runtime tools (SHA-256 verified `uv`, per-platform npm packages for `pnpm`/`Bun` without install scripts), strips Corepack/Yarn, and runs as `sandbox` under `tini`.
 
 ## Dependencies services: network and hardening
 

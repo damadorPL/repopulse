@@ -36,7 +36,7 @@
 | `RELEASE_BACKFILL_MIN_QUOTA` | `worker` **and** `web` | `500` | Backfill pauses below this remaining GitHub quota. Overridable in Admin → Release history |
 | `ALLOW_INTERNAL_WEBHOOK_HOSTS` | `web`, `worker`, `deps-worker` | unset (= none) | `true`, or comma list of hostnames allowed to resolve to private addresses |
 | `APP_BASE_URL` | `web`, `worker`, `deps-worker` | `AUTH_URL` → `NEXTAUTH_URL` → `http://localhost:3000` | Links in notifications and PR bodies; GitHub App manifest URLs (callback, setup, webhook). Webhooks offered only for public `https://` URL. Bare host gets `https://` |
-| `HEALTH_PORT` | `worker` | `3001` | Set to `3001` and interpolated in `apps/worker/Dockerfile`'s `HEALTHCHECK`, but not forwarded in `docker-compose.coolify.yml` (whose `worker` healthcheck hardcodes `:3001`) |
+| `HEALTH_PORT` | `worker` | `3001` | Set to `3001` and interpolated in `deploy/alpine/Dockerfile`'s `worker` `HEALTHCHECK`, but not forwarded in `docker-compose.coolify.yml` (whose `worker` healthcheck hardcodes `:3001`) |
 | `DEPS_SANDBOX_TOKEN` | `deps-worker`, `deps-sandbox` | — | Bearer token, ≥ 16 chars, **identical in both**. `env:setup` / `env:sync` generate 32 random bytes (64 hex chars) for `.env`. In `docker-compose.coolify.yml`, both get Coolify's `SERVICE_PASSWORD_64_DEPSSANDBOX` (`.env.example` sets `${DEPS_SANDBOX_TOKEN}` for local compose) |
 | `DEPS_SANDBOX_URL` | `deps-worker` | `http://deps-sandbox:3003` | `http://127.0.0.1:3003` for `pnpm dev` |
 | `DEPS_SCAN_CRON` | `deps-worker` | `17 * * * *` | Hourly scheduler scan; each project's interval decides what is due |
@@ -44,7 +44,7 @@
 | `DEPS_HEALTH_PORT` | `deps-worker` | `3002` | |
 | `DEPS_SANDBOX_TIMEOUT_MS` | `deps-sandbox` | `300000` | Per lockfile job (1 s – 1 h) |
 | `DEPS_EGRESS_PROXY` | `deps-sandbox` | `http://deps-egress:3128` | Empty = no proxy (local dev only) |
-| `PORT`, `HOSTNAME` | `web` | `3000`, `"::"` | Set by `apps/web/Dockerfile` for standalone Next.js server (`::` enables dual-stack healthchecks) |
+| `PORT`, `HOSTNAME` | `web` | `3000`, `"::"` | Set by `deploy/alpine/Dockerfile` (`web` target) for standalone Next.js server (`::` enables dual-stack healthchecks) |
 | `PORT`, `HOST`, `DEPS_SANDBOX_TMP_DIR` | `deps-sandbox` | `3003`, all interfaces, OS temp dir | `PORT` and `DEPS_SANDBOX_TMP_DIR` (`/tmp` tmpfs) are set by `apps/deps-sandbox/Dockerfile`; `HOST` is local dev only (stripped by `docker-entrypoint.sh`) |
 | `LOG_LEVEL` | `worker`, `deps-worker`, `deps-sandbox` | `info` (`silent` in `test`) | Pino log level. Not forwarded in `docker-compose.coolify.yml` or allowlisted in containerized `deps-sandbox` (`docker-entrypoint.sh`) |
 | `NODE_ENV` | all | | `production` disables loading root `.env` |

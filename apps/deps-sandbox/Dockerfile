@@ -9,9 +9,12 @@
 #
 # Debian slim (glibc) rather than Alpine: the Bun and uv release binaries are glibc builds.
 
-# ---- Build stages: same shape as apps/worker/Dockerfile ----------------------------------------------------------
+# ---- Build stages: same pattern as deploy/alpine/Dockerfile -----------------------------------------------------
 FROM node:26-trixie-slim AS base
 RUN npm install -g --no-audit --no-fund pnpm@12.23.0 turbo@2.11.13
+ENV PNPM_CONFIG_TRUST_LOCKFILE=true \
+    PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false \
+    TURBO_TELEMETRY_DISABLED=1
 WORKDIR /app
 
 # Stage 1: prune the monorepo down to @repopulse/deps-sandbox and its workspace deps
@@ -25,11 +28,12 @@ COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
 # `--filter @repopulse/deps-sandbox...` skips root devDependencies (oxlint, vitest, etc.).
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
-    pnpm install --frozen-lockfile --filter @repopulse/deps-sandbox...
+    pnpm install --frozen-lockfile --trust-lockfile --filter @repopulse/deps-sandbox...
 COPY --from=pruner /app/out/full/ .
 RUN --mount=type=cache,id=turbo-debian,target=/app/.turbo/cache \
+    --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     turbo run build --filter=@repopulse/deps-sandbox \
- && pnpm --filter @repopulse/deps-sandbox deploy --prod --legacy /prod/deps-sandbox \
+ && pnpm --filter @repopulse/deps-sandbox deploy --prod --legacy --offline --trust-lockfile /prod/deps-sandbox \
  && cp -r apps/deps-sandbox/dist /prod/deps-sandbox/dist
 
 # ---- Runtime --------------------------------------------------------------------------------------------------------
@@ -111,8 +115,8 @@ COPY --chown=root:root apps/deps-sandbox/docker-entrypoint.sh /usr/local/bin/dep
 RUN sed -i 's/\r$//' /usr/local/bin/deps-sandbox-entrypoint && chmod 0555 /usr/local/bin/deps-sandbox-entrypoint
 USER sandbox
 EXPOSE 3003
-# `docker exec` (healthchecks) gets the container's full environment: drop it with `env -i` before node starts.
+# `docker exec` (healthchecks) gets the container's full environment: drop it with `env -i` before probing.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "node", "-e", "fetch('http://127.0.0.1:3003/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+  CMD ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3003 && printf 'GET /health HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n' >&3 && IFS= read -r status <&3 && case \"$status\" in *' 200 '*) exit 0;; *) exit 1;; esac"]
 ENTRYPOINT ["/usr/local/bin/deps-sandbox-entrypoint", "/usr/bin/tini", "--"]
 CMD ["node", "dist/server.js"]

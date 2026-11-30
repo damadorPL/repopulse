@@ -45,6 +45,7 @@ services:
       - -c
       - log_temp_files=0
     shm_size: 256m
+    mem_limit: 768m
     stop_grace_period: 60s
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-repopulse}
@@ -54,7 +55,7 @@ services:
       - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repopulse} -d ${POSTGRES_DB:-repopulse}"]
-      interval: 10s
+      interval: 30s
       timeout: 5s
       retries: 5
       start_period: 30s
@@ -62,20 +63,21 @@ services:
   redis:
     image: redis:8-alpine
     restart: unless-stopped
+    mem_limit: 256m
     # CRITICAL: maxmemory-policy noeviction is required for BullMQ stability
     command: redis-server --appendonly yes --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "${REDIS_PASSWORD}", "ping"]
-      interval: 10s
+      interval: 30s
       timeout: 5s
       retries: 5
 
   migrator:
     build:
       context: .
-      dockerfile: apps/worker/Dockerfile
+      dockerfile: deploy/alpine/Dockerfile
       target: migrator
     environment:
       DATABASE_URL: *database-url
@@ -89,8 +91,10 @@ services:
   web:
     build:
       context: .
-      dockerfile: apps/web/Dockerfile
+      dockerfile: deploy/alpine/Dockerfile
+      target: web
     restart: unless-stopped
+    mem_limit: 512m
     stop_grace_period: 20s
     environment:
       NODE_ENV: production
@@ -123,7 +127,7 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
@@ -131,9 +135,10 @@ services:
   worker:
     build:
       context: .
-      dockerfile: apps/worker/Dockerfile
-      target: runner
+      dockerfile: deploy/alpine/Dockerfile
+      target: worker
     restart: unless-stopped
+    mem_limit: 512m
     # Give in-flight jobs time to finish on Coolify rollouts (SIGTERM -> graceful close).
     stop_grace_period: 30s
     environment:
@@ -162,7 +167,7 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
@@ -170,9 +175,10 @@ services:
   deps-worker:
     build:
       context: .
-      dockerfile: apps/deps-worker/Dockerfile
-      target: runner
+      dockerfile: deploy/alpine/Dockerfile
+      target: deps-worker
     restart: unless-stopped
+    mem_limit: 512m
     # Give in-flight scans and update PRs time to finish on Coolify rollouts (SIGTERM -> graceful close).
     stop_grace_period: 30s
     environment:
@@ -205,7 +211,7 @@ services:
       - deps_sandbox
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:${DEPS_HEALTH_PORT:-3002}/health || exit 1"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
@@ -244,9 +250,9 @@ services:
           "/usr/bin/env",
           "-i",
           "PATH=/usr/local/bin:/usr/bin:/bin",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3003/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+          "/bin/bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/3003 && printf 'GET /health HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n' >&3 && IFS= read -r status <&3 && case \"$status\" in *' 200 '*) exit 0;; *) exit 1;; esac",
         ]
       interval: 30s
       timeout: 5s
@@ -261,6 +267,7 @@ services:
       context: ./deploy/deps-egress
       dockerfile: Dockerfile
     restart: unless-stopped
+    mem_limit: 128m
     networks:
       default:
       deps_sandbox:
@@ -268,7 +275,7 @@ services:
           - deps-egress
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3128"]
-      interval: 15s
+      interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
