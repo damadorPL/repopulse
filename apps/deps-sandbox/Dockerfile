@@ -28,12 +28,14 @@ COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
 # `--filter @repopulse/deps-sandbox...` skips root devDependencies (oxlint, vitest, etc.).
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     pnpm install --frozen-lockfile --trust-lockfile --filter @repopulse/deps-sandbox...
 COPY --from=pruner /app/out/full/ .
 RUN --mount=type=cache,id=turbo-debian,target=/app/.turbo/cache \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     turbo run build --filter=@repopulse/deps-sandbox \
- && pnpm --filter @repopulse/deps-sandbox deploy --prod --legacy --offline --trust-lockfile /prod/deps-sandbox \
+ && pnpm --filter @repopulse/deps-sandbox deploy --prod --legacy --prefer-offline --trust-lockfile /prod/deps-sandbox \
  && cp -r apps/deps-sandbox/dist /prod/deps-sandbox/dist
 
 # ---- Runtime --------------------------------------------------------------------------------------------------------

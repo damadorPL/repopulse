@@ -31,6 +31,7 @@ COPY apps/deps-sandbox/package.json apps/deps-sandbox/package.json
 # Install dependencies for web, worker, and deps-worker together (skipping root devDependencies
 # like oxlint and vitest, while keeping packages/db devDependencies such as prisma CLI for migrator).
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     pnpm install --frozen-lockfile --trust-lockfile \
       --filter @repopulse/web... \
       --filter @repopulse/worker... \
@@ -45,7 +46,8 @@ RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
 # ---- Stage 3a: prepare migrator bundle (includes prisma CLI from @repopulse/db devDependencies)
 FROM build-packages AS build-migrator
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
-    pnpm --filter @repopulse/db deploy --legacy --offline --trust-lockfile /prod/migrator \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm --filter @repopulse/db deploy --legacy --prefer-offline --trust-lockfile /prod/migrator \
  && cp packages/db/prisma.config.ts /prod/migrator/prisma.config.ts
 
 # ---- Stage 3b: build and deploy worker production bundle (no prisma CLI)
@@ -53,8 +55,9 @@ FROM build-packages AS build-worker
 COPY apps/worker/ apps/worker/
 RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     turbo run build --filter=@repopulse/worker \
- && pnpm --filter @repopulse/worker deploy --prod --legacy --offline --trust-lockfile /prod/worker \
+ && pnpm --filter @repopulse/worker deploy --prod --legacy --prefer-offline --trust-lockfile /prod/worker \
  && cp -r apps/worker/dist /prod/worker/dist
 
 # ---- Stage 3c: build and deploy deps-worker production bundle (no prisma CLI)
@@ -62,8 +65,9 @@ FROM build-packages AS build-deps-worker
 COPY apps/deps-worker/ apps/deps-worker/
 RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     turbo run build --filter=@repopulse/deps-worker \
- && pnpm --filter @repopulse/deps-worker deploy --prod --legacy --offline --trust-lockfile /prod/deps-worker \
+ && pnpm --filter @repopulse/deps-worker deploy --prod --legacy --prefer-offline --trust-lockfile /prod/deps-worker \
  && cp -r apps/deps-worker/dist /prod/deps-worker/dist
 
 # ---- Stage 3d: build web Next.js standalone bundle

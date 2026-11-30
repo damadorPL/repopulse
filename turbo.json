@@ -2,6 +2,7 @@
   "$schema": "https://turborepo.com/schema.json",
   "ui": "stream",
   "globalEnv": ["NODE_ENV"],
+  "globalPassThroughEnv": ["PNPM_CONFIG_TRUST_LOCKFILE", "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN"],
   "tasks": {
     "db:generate": {
       "inputs": ["prisma/schema.prisma", "prisma.config.ts"],
