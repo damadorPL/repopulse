@@ -5,5 +5,8 @@
 # Build context: deploy/deps-egress (see docker-compose.coolify.yml).
 FROM ubuntu/squid:6.6-24.04_edge@sha256:8a3baed477e2c282ab8aa5edad442f69873246964f225c5c2ae8364b6610963c
 COPY squid.conf /etc/squid/squid.conf
+COPY docker-entrypoint.sh /usr/local/bin/deps-egress-entrypoint
+RUN sed -i 's/\r$//' /usr/local/bin/deps-egress-entrypoint && chmod 0555 /usr/local/bin/deps-egress-entrypoint
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3128"]
+ENTRYPOINT ["/usr/local/bin/deps-egress-entrypoint"]

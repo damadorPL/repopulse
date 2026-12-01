@@ -17,7 +17,7 @@ WORKDIR /app
 
 # ---- Stage 1: install shared workspace dependencies once across all Alpine targets
 FROM base AS deps
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/db/package.json packages/db/package.json
 COPY packages/deps/package.json packages/deps/package.json
 COPY packages/github/package.json packages/github/package.json
@@ -39,45 +39,47 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 
 # ---- Stage 2: compile shared packages once (including `prisma generate`)
 FROM deps AS build-packages
+COPY turbo.json ./
 COPY packages/ packages/
-RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
+RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
     turbo run build --filter=./packages/*
 
-# ---- Stage 3a: prepare migrator bundle (includes prisma CLI from @repopulse/db devDependencies)
+# ---- Stage 3a: prepare migrator bundle (prod @repopulse/db + prisma CLI only, omitting vitest/typescript)
 FROM build-packages AS build-migrator
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
-    pnpm --filter @repopulse/db deploy --legacy --prefer-offline --trust-lockfile /prod/migrator \
+    node -e 'const fs=require("node:fs"),p="packages/db/package.json",pkg=JSON.parse(fs.readFileSync(p,"utf8"));pkg.devDependencies={prisma:pkg.devDependencies.prisma};fs.writeFileSync(p,JSON.stringify(pkg,null,2)+"\n");' \
+ && pnpm --filter @repopulse/db deploy --legacy --prefer-offline --trust-lockfile /prod/migrator \
  && cp packages/db/prisma.config.ts /prod/migrator/prisma.config.ts
 
 # ---- Stage 3b: build and deploy worker production bundle (no prisma CLI)
 FROM build-packages AS build-worker
 COPY apps/worker/ apps/worker/
-RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
+RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
-    turbo run build --filter=@repopulse/worker \
+    turbo run build --filter=@repopulse/worker --only \
  && pnpm --filter @repopulse/worker deploy --prod --legacy --prefer-offline --trust-lockfile /prod/worker \
  && cp -r apps/worker/dist /prod/worker/dist
 
 # ---- Stage 3c: build and deploy deps-worker production bundle (no prisma CLI)
 FROM build-packages AS build-deps-worker
 COPY apps/deps-worker/ apps/deps-worker/
-RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
+RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
-    turbo run build --filter=@repopulse/deps-worker \
+    turbo run build --filter=@repopulse/deps-worker --only \
  && pnpm --filter @repopulse/deps-worker deploy --prod --legacy --prefer-offline --trust-lockfile /prod/deps-worker \
  && cp -r apps/deps-worker/dist /prod/deps-worker/dist
 
 # ---- Stage 3d: build web Next.js standalone bundle
 FROM build-packages AS build-web
 ENV SKIP_TYPECHECK=1 \
-    NODE_OPTIONS=--max-old-space-size=1536
+    NODE_OPTIONS=--max-old-space-size=2048
 COPY apps/web/ apps/web/
-RUN --mount=type=cache,id=turbo-alpine,target=/app/.turbo/cache \
-    --mount=type=cache,id=nextjs,target=/app/apps/web/.next/cache \
-    turbo run build --filter=@repopulse/web
+RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
+    --mount=type=cache,id=repopulse-nextjs,target=/app/apps/web/.next/cache \
+    turbo run build --filter=@repopulse/web --only
 
 # ---- Shared minimal Alpine runtime base
 FROM node:26-alpine AS runtime-base

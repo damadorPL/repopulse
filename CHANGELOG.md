@@ -7,10 +7,17 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ### Changed
 
-- **Sandbox runtime (`apps/deps-sandbox`)**: Updated `uv` `0.13.10` → `0.13.11` (`apps/deps-sandbox/Dockerfile` with updated `amd64`/`arm64` SHA-256 checksums, `apps/deps-sandbox/src/commands.ts`, `docs/apps/deps-sandbox.md`).
+- **Docker build & deployment optimization (`deploy/alpine/Dockerfile`, `apps/deps-sandbox/Dockerfile`, `deploy/deps-egress/`, `docker-compose.coolify.yml`, `pnpm-workspace.yaml`)**:
+  - Scoped BuildKit cache mounts to `repopulse-nextjs`, `repopulse-turbo-alpine`, and `repopulse-turbo-debian` (with `sharing=locked` on Turbo caches) to prevent cross-project `.next/cache` pollution and concurrent Turbo cache rename races; added `--only` to app build stages so `@repopulse/db:build` is not re-executed after `build-packages`; moved `turbo.json` out of the `deps` layer; raised `build-web` V8 heap cap to `2048 MB`; and pruned `@repopulse/db` `devDependencies` down to `prisma` in `build-migrator` (omitting `vitest`/`typescript`).
+  - Restructured `apps/deps-sandbox/Dockerfile` to copy `uv` directly from `ghcr.io/astral-sh/uv:${UV_VERSION}` (removing `curl` install/purge), isolate `apt`/`npm`/`pnpm+Bun`/`uv`/`Poetry` layers so `uv` bumps reuse earlier layers, set `DEBIAN_FRONTEND=noninteractive`, and drop `--system` from UID `10001` creation.
+  - Added `start_period: 5s` and `start_interval: 1s` to the `redis` healthcheck in `docker-compose.coolify.yml` to eliminate the 30 s startup wait, and added `skills: false` / `ultracite: false` to `allowBuilds` in `pnpm-workspace.yaml`.
+- **Sandbox runtime (`apps/deps-sandbox`)**: Updated `uv` `0.13.10` → `0.13.11` (`apps/deps-sandbox/Dockerfile`, `apps/deps-sandbox/src/commands.ts`, `docs/apps/deps-sandbox.md`).
 
 ### Fixed
 
+- **Graceful container shutdowns (`apps/web`, `deploy/deps-egress`)**:
+  - Closed active `/api/events/stream` SSE connections on `SIGTERM`/`SIGINT` (`apps/web/src/app/api/events/stream/route.ts`) so `web` drains cleanly instead of hitting Docker's 30 s `SIGKILL` timeout when browser tabs are open.
+  - Added a signal-forwarding entrypoint (`deploy/deps-egress/docker-entrypoint.sh`) and lowered `shutdown_lifetime` to `1 second` in `deploy/deps-egress/squid.conf` so `deps-egress` stops in ~1–2 s instead of hitting `SIGKILL`.
 - **Admin → Dependencies service healthchecks (`apps/web`)**:
   - Added `getReadyRedis()` in `apps/web/src/server/realtime.ts` and used it in `readDepsWorkerStatus()` and `publishToUser()` so the first Redis read waits for `ioredis`'s initial connection handshake instead of failing immediately with `enableOfflineQueue: false` (`Status unknown` until revalidation).
   - Added `DepsServicesRefresh` (`apps/web/src/components/admin/deps-services-refresh.tsx`) on `/admin/dependencies` with a manual **Refresh** button and visibility-aware auto-refresh (every `5 s` while `deps-worker` is not reporting, `30 s` while running) so service healthchecks update without toggling **Dependency checks** off and on.

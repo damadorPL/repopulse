@@ -74,4 +74,25 @@ describe("GET /api/events/stream", () => {
       expect(unsubscribe).toHaveBeenCalledOnce();
     });
   });
+
+  it("closes active SSE streams and unsubscribes on SIGTERM", async () => {
+    const unsubscribe = vi.fn(async () => {});
+    subscribeUserEvents.mockResolvedValueOnce(unsubscribe);
+
+    const response = await GET(new Request("http://localhost/api/events/stream"));
+    expect(response.status).toBe(200);
+    if (response.body === null) {
+      throw new Error("Expected SSE response body");
+    }
+    const reader = response.body.getReader();
+    await reader.read();
+
+    process.emit("SIGTERM");
+
+    const endChunk = await reader.read();
+    expect(endChunk.done).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(unsubscribe).toHaveBeenCalledOnce();
+    });
+  });
 });

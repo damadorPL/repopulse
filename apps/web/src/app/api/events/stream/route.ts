@@ -9,6 +9,28 @@ const HEARTBEAT_MS = 25_000;
 const RETRY_MS = 5000;
 
 /**
+ * Active SSE stream cleanups. Closed on SIGTERM/SIGINT so Next.js standalone
+ * drains open keep-alive connections promptly instead of hitting Docker's SIGKILL timeout.
+ */
+const activeStreamCleanups = new Set<() => void>();
+let shutdownHookRegistered = false;
+
+const closeAllStreams = (): void => {
+  for (const cleanup of activeStreamCleanups) {
+    cleanup();
+  }
+};
+
+const ensureShutdownHook = (): void => {
+  if (shutdownHookRegistered) {
+    return;
+  }
+  shutdownHookRegistered = true;
+  process.once("SIGTERM", closeAllStreams);
+  process.once("SIGINT", closeAllStreams);
+};
+
+/**
  * GET /api/events/stream: Server-Sent Events for the signed-in user. Relays the worker's
  * Redis Pub/Sub channel `user:{userId}:events` as `data:` frames (one JSON `RealtimeEvent` each).
  */
@@ -28,6 +50,8 @@ export const GET = async (request: Request): Promise<Response> => {
     return new Response("Live updates are not configured", { status: 503 });
   }
 
+  ensureShutdownHook();
+
   const encoder = new TextEncoder();
   let cleanup: (() => void) | undefined;
 
@@ -41,6 +65,7 @@ export const GET = async (request: Request): Promise<Response> => {
           return;
         }
         closed = true;
+        activeStreamCleanups.delete(handleCleanup);
         clearInterval(heartbeat);
         request.signal.removeEventListener("abort", handleCleanup);
         const unsub = unsubscribe;
@@ -71,6 +96,7 @@ export const GET = async (request: Request): Promise<Response> => {
       }, HEARTBEAT_MS);
 
       cleanup = handleCleanup;
+      activeStreamCleanups.add(handleCleanup);
 
       // The client navigated away, closed the tab or lost the connection.
       request.signal.addEventListener("abort", handleCleanup, { once: true });
