@@ -5,7 +5,7 @@ import { DEPS_WORKER_HEARTBEAT_KEY } from "@repopulse/deps/limits";
 import type { DepsWorkerHeartbeat } from "@repopulse/deps/limits";
 
 import { readDepsEnabledCached } from "@/server/deps-enabled-cache";
-import { getRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/realtime";
+import { getReadyRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/realtime";
 
 /**
  * Server-only status of the Dependencies module: the admin switch, the sidebar count and
@@ -88,7 +88,13 @@ export const readDepsWorkerStatus = async (): Promise<DepsWorkerStatus> => {
     return { state: "unknown" };
   }
   try {
-    return parseDepsWorkerHeartbeat(await withRedisTimeout(getRedis().get(DEPS_WORKER_HEARTBEAT_KEY)));
+    const raw = await withRedisTimeout(
+      (async () => {
+        const redis = await getReadyRedis();
+        return await redis.get(DEPS_WORKER_HEARTBEAT_KEY);
+      })(),
+    );
+    return parseDepsWorkerHeartbeat(raw);
   } catch {
     return { state: "unknown" };
   }

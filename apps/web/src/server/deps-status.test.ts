@@ -8,13 +8,15 @@ const prisma = {
 };
 const loadDepsEnabled = vi.fn();
 const isGitHubAppConfigured = vi.fn();
+const isRealtimeConfigured = vi.fn(() => false);
+const getReadyRedis = vi.fn();
 
 vi.mock("@repopulse/db", () => ({ prisma, INSTANCE_SETTINGS_ID: 1, loadDepsEnabled }));
 vi.mock("@/server/queries/github-app", () => ({ isGitHubAppConfigured }));
 vi.mock("@/server/realtime", () => ({
-  getRedis: vi.fn(),
-  isRealtimeConfigured: () => false,
-  withRedisTimeout: vi.fn(),
+  getReadyRedis,
+  isRealtimeConfigured,
+  withRedisTimeout: async <T>(operation: Promise<T>) => await operation,
 }));
 
 const { invalidateDepsEnabledCache } = await import("@/server/deps-enabled-cache");
@@ -69,6 +71,32 @@ describe("deps-status", () => {
 
   describe("readDepsWorkerStatus", () => {
     it("is unknown without Redis", async () => {
+      isRealtimeConfigured.mockReturnValueOnce(false);
+      await expect(readDepsWorkerStatus()).resolves.toStrictEqual({ state: "unknown" });
+    });
+
+    it("reads the worker heartbeat through getReadyRedis", async () => {
+      isRealtimeConfigured.mockReturnValueOnce(true);
+      const get = vi.fn().mockResolvedValueOnce(
+        JSON.stringify({
+          at: "2026-11-03T10:00:00.000Z",
+          sandbox: { status: "ok", tools: { bun: "1.4.5", npm: "12.2.3" } },
+        }),
+      );
+      getReadyRedis.mockResolvedValueOnce({ get });
+
+      await expect(readDepsWorkerStatus()).resolves.toStrictEqual({
+        state: "running",
+        at: new Date("2026-11-03T10:00:00.000Z"),
+        sandbox: { status: "ok", tools: { bun: "1.4.5", npm: "12.2.3" } },
+      });
+      expect(get).toHaveBeenCalledWith("deps:worker:heartbeat");
+    });
+
+    it("returns unknown when getReadyRedis fails", async () => {
+      isRealtimeConfigured.mockReturnValueOnce(true);
+      getReadyRedis.mockRejectedValueOnce(new Error("redis connecting failed"));
+
       await expect(readDepsWorkerStatus()).resolves.toStrictEqual({ state: "unknown" });
     });
   });

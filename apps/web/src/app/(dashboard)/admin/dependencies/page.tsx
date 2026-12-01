@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { DepsEnabledToggle } from "@/components/admin/deps-enabled-toggle";
+import { DepsServicesRefresh } from "@/components/admin/deps-services-refresh";
 import { cn } from "@/lib/utils";
 import { getDepsAdminView } from "@/server/deps-status";
 import type { DepsWorkerStatus } from "@/server/deps-status";
@@ -129,9 +130,12 @@ const AdminDependenciesPage = async () => {
       <DepsEnabledToggle enabled={view.enabled} />
 
       <section aria-labelledby="deps-services-heading" className="space-y-3">
-        <h3 id="deps-services-heading" className="font-medium">
-          Services
-        </h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 id="deps-services-heading" className="font-medium">
+            Services
+          </h3>
+          <DepsServicesRefresh workerRunning={view.worker.state === "running"} />
+        </div>
         <ul className="divide-y overflow-hidden rounded-lg border bg-card">
           <WorkerRow worker={view.worker} />
           <SandboxRow worker={view.worker} />

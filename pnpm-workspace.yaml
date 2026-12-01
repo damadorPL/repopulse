@@ -20,7 +20,7 @@ trustPolicyExclude:
 catalogPrune: true
 strictDepBuilds: true
 blockExoticSubdeps: true
-minimumReleaseAge: 0
+minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
 allowBuilds:
   "@prisma/client": true

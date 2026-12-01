@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
@@ -73,6 +74,56 @@ export const getRedis = (): Redis => {
   return globalForRealtime.repopulseRedis;
 };
 
+const CONNECTING_STATUSES = new Set(["connecting", "connect"]);
+
+const waitForRedisReady = async (redis: Redis): Promise<Redis> => {
+  // Mocks in unit tests may omit `status` or EventEmitter methods.
+  if (redis.status === "ready" || typeof redis.once !== "function" || typeof redis.removeListener !== "function") {
+    return redis;
+  }
+  if (redis.status === "wait") {
+    try {
+      await redis.connect();
+      return redis;
+    } catch (error) {
+      throw new RealtimeUnavailableError(error instanceof Error ? error.message : undefined);
+    }
+  }
+  if (!CONNECTING_STATUSES.has(redis.status)) {
+    throw new RealtimeUnavailableError();
+  }
+  const controller = new AbortController();
+  const { signal } = controller;
+  try {
+    await Promise.race([
+      once(redis, "ready", { signal }),
+      once(redis, "close", { signal }).then(() => {
+        throw new RealtimeUnavailableError();
+      }),
+      once(redis, "end", { signal }).then(() => {
+        throw new RealtimeUnavailableError();
+      }),
+      delay(REDIS_REQUEST_TIMEOUT_MS, undefined, { signal }).then(() => {
+        throw new RealtimeUnavailableError();
+      }),
+    ]);
+    return redis;
+  } catch (error) {
+    if (error instanceof RealtimeUnavailableError) {
+      throw error;
+    }
+    throw new RealtimeUnavailableError();
+  } finally {
+    controller.abort();
+  }
+};
+
+/**
+ * Returns the shared fail-fast Redis client once its initial handshake is ready. Avoids failing the
+ * first request with `enableOfflineQueue: false` while `ioredis` is still establishing the socket.
+ */
+export const getReadyRedis = async (): Promise<Redis> => await waitForRedisReady(getRedis());
+
 const logRepoPollQueueError = (queueError: Error): void => {
   console.error(`[realtime] repo-poll queue error: ${queueError.message}`);
 };
@@ -140,7 +191,7 @@ export const withRedisTimeout = async <T>(operation: Promise<T>): Promise<T> => 
 /** Best-effort publish to `user:{userId}:events`; a missed live update is not an error. */
 export const publishToUser = async (userId: string, event: RealtimeEvent): Promise<void> => {
   try {
-    await withRedisTimeout(publishUserEvent(getRedis(), userId, event));
+    await withRedisTimeout((async () => await publishUserEvent(await getReadyRedis(), userId, event))());
   } catch (error) {
     console.warn(`[realtime] could not publish ${event.type} to user ${userId}`, error);
   }

@@ -3,6 +3,18 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [Unreleased]
+
+### Changed
+
+- **Sandbox runtime (`apps/deps-sandbox`)**: Updated `uv` `0.13.10` → `0.13.11` (`apps/deps-sandbox/Dockerfile` with updated `amd64`/`arm64` SHA-256 checksums, `apps/deps-sandbox/src/commands.ts`, `docs/apps/deps-sandbox.md`).
+
+### Fixed
+
+- **Admin → Dependencies service healthchecks (`apps/web`)**:
+  - Added `getReadyRedis()` in `apps/web/src/server/realtime.ts` and used it in `readDepsWorkerStatus()` and `publishToUser()` so the first Redis read waits for `ioredis`'s initial connection handshake instead of failing immediately with `enableOfflineQueue: false` (`Status unknown` until revalidation).
+  - Added `DepsServicesRefresh` (`apps/web/src/components/admin/deps-services-refresh.tsx`) on `/admin/dependencies` with a manual **Refresh** button and visibility-aware auto-refresh (every `5 s` while `deps-worker` is not reporting, `30 s` while running) so service healthchecks update without toggling **Dependency checks** off and on.
+
 ## [0.9.8.14] — 2026-12-01 — Unified Alpine Docker builds, configurable polling & tooling updates
 
 ### Added

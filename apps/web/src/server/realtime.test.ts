@@ -4,10 +4,12 @@ import type * as QueueModule from "@repopulse/queue";
 
 class FakeRedis {
   readonly options: Record<string, unknown>;
+  status = "ready";
   private readonly handlers = new Map<string, ((...args: never[]) => void)[]>();
   subscribe = vi.fn(async (..._channels: string[]) => 1);
   unsubscribe = vi.fn(async (..._channels: string[]) => 0);
   publish = vi.fn(async () => 1);
+  connect = vi.fn(async () => {});
   constructor(options: Record<string, unknown>) {
     this.options = options;
   }
@@ -15,6 +17,24 @@ class FakeRedis {
     const existing = this.handlers.get(event) ?? [];
     existing.push(listener);
     this.handlers.set(event, existing);
+    return this;
+  }
+  once(event: string, listener: (...args: never[]) => void): this {
+    const wrapped = ((...args: never[]) => {
+      this.removeListener(event, wrapped);
+      listener(...args);
+    }) as (...args: never[]) => void;
+    return this.on(event, wrapped);
+  }
+  removeListener(event: string, listener: (...args: never[]) => void): this {
+    const existing = this.handlers.get(event);
+    if (!existing) {
+      return this;
+    }
+    this.handlers.set(
+      event,
+      existing.filter((fn) => fn !== listener),
+    );
     return this;
   }
   emit(event: string, ...args: unknown[]): boolean {
@@ -83,6 +103,53 @@ describe("realtime", () => {
         enableOfflineQueue: false,
         connectTimeout: 5000,
       });
+    });
+  });
+
+  describe("getReadyRedis", () => {
+    it("waits for an initial connecting client to emit ready", async () => {
+      createRedisConnection.mockImplementationOnce((options: Record<string, unknown>) => {
+        const conn = new FakeRedis(options);
+        conn.status = "connecting";
+        createdConnections.push(conn);
+        return conn;
+      });
+
+      const pending = realtime.getReadyRedis();
+      const [conn] = createdConnections;
+      expect(conn?.status).toBe("connecting");
+      if (conn) {
+        conn.status = "ready";
+        conn.emit("ready");
+      }
+
+      await expect(pending).resolves.toBe(conn);
+    });
+
+    it("rejects with RealtimeUnavailableError when the initial connect fails", async () => {
+      createRedisConnection.mockImplementationOnce((options: Record<string, unknown>) => {
+        const conn = new FakeRedis(options);
+        conn.status = "connecting";
+        createdConnections.push(conn);
+        return conn;
+      });
+
+      const pending = realtime.getReadyRedis();
+      const [conn] = createdConnections;
+      conn?.emit("error", new Error("ECONNREFUSED"));
+
+      await expect(pending).rejects.toBeInstanceOf(realtime.RealtimeUnavailableError);
+    });
+
+    it("fails fast when the client is reconnecting or closed", async () => {
+      createRedisConnection.mockImplementationOnce((options: Record<string, unknown>) => {
+        const conn = new FakeRedis(options);
+        conn.status = "reconnecting";
+        createdConnections.push(conn);
+        return conn;
+      });
+
+      await expect(realtime.getReadyRedis()).rejects.toBeInstanceOf(realtime.RealtimeUnavailableError);
     });
   });
 
