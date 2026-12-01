@@ -17,10 +17,10 @@ trustPolicy: no-downgrade
 trustPolicyExclude:
   # Published without provenance compared to earlier releases.
   - "prisma@7.10.1"
-minimumReleaseAge: 0
 catalogPrune: true
 strictDepBuilds: true
 blockExoticSubdeps: true
+minimumReleaseAge: 0
 minimumReleaseAgeExclude:
 allowBuilds:
   "@prisma/client": true
@@ -34,3 +34,5 @@ overrides:
   postcss-selector-parser: 6.1.6
   # @prisma/config 7.10.1 pins 3.20.0, which is affected by GHSA-7589-6fvf-x4pw (fixed in 3.22.1+).
   effect: 3.22.5
+  # foreground-child 3.3.1 (via @prisma/dev 0.24.17) resolves cross-spawn 7.0.6, which is affected by GHSA-ghv9-86vm-4v8m (fixed in 7.1.0+).
+  cross-spawn: 7.1.2

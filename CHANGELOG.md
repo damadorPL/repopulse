@@ -3,7 +3,7 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
-## [Unreleased]
+## [0.9.8.14] — 2026-12-01 — Unified Alpine Docker builds, configurable polling & tooling updates
 
 ### Added
 
@@ -14,9 +14,14 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ### Changed
 
+- **Dependencies & toolchain (`package.json`, `pnpm-workspace.yaml`, `apps/web`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox/Dockerfile`)**:
+  - Updated `pnpm` `12.23.0` → `12.25.1` across `packageManager`, `deploy/alpine/Dockerfile`, and `apps/deps-sandbox/Dockerfile` (builder + sandbox runtime).
+  - Updated `@repopulse/web` dependencies `lucide-react` `1.84.0` → `1.85.0` and `tailwind-merge` `3.7.1` → `3.7.2`.
+  - Pinned `cross-spawn` to `7.1.2` via `pnpm-workspace.yaml` `overrides` to remediate `GHSA-ghv9-86vm-4v8m` (transitively via `prisma` / `@prisma/dev` / `foreground-child`).
+
 - **Unified Alpine Docker build, image slimming & Compose resource tuning (`deploy/alpine/Dockerfile`, `apps/deps-sandbox/Dockerfile`, `packages/db/package.json`, `docker-compose.coolify.yml`)**:
   - Consolidated `apps/web/Dockerfile`, `apps/worker/Dockerfile`, and `apps/deps-worker/Dockerfile` into a single multi-target `deploy/alpine/Dockerfile` (`migrator`, `worker`, `deps-worker`, `web`) so `pnpm install` and `@repopulse/*` package builds (including `prisma generate`) execute once per build instead of repeating across Alpine images, and capped `next build` V8 heap (`NODE_OPTIONS=--max-old-space-size=1536`).
-  - Enabled `--trust-lockfile`, `PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false`, `TURBO_TELEMETRY_DISABLED=1`, and shared BuildKit `pnpm` store mounts for `pnpm deploy --offline --trust-lockfile` across `deploy/alpine/Dockerfile` and `apps/deps-sandbox/Dockerfile` to eliminate redundant registry lookups, cold re-downloads, and nested workspace installs.
+  - Enabled `--trust-lockfile`, `PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false`, `TURBO_TELEMETRY_DISABLED=1`, and shared BuildKit `pnpm` store and `/root/.cache/pnpm` metadata cache mounts for `pnpm deploy --prefer-offline --trust-lockfile` across `deploy/alpine/Dockerfile` and `apps/deps-sandbox/Dockerfile` to eliminate redundant registry lookups, cold re-downloads, and nested workspace installs.
   - Moved `prisma` CLI from `@repopulse/db` `dependencies` to `devDependencies` (retaining it in the `migrator` target while excluding `@prisma/studio-core`, `pglite`, and `@prisma/engines` from `worker` and `deps-worker` runtime images).
   - Relaxed Compose healthcheck intervals to `30s`, switched `deps-sandbox`'s `env -i` healthcheck from Node `fetch()` to a zero-V8 bash `/dev/tcp` HTTP probe, and added `mem_limit` caps across `postgres`, `redis`, `web`, `worker`, `deps-worker`, and `deps-egress`.
 
