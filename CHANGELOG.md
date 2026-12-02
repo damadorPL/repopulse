@@ -3,7 +3,7 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
-## [Unreleased]
+## [0.9.8.15] — 2026-12-02 — Docker build & shutdown optimizations, Redis readiness & uv 0.13.12
 
 ### Changed
 
@@ -11,7 +11,7 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
   - Scoped BuildKit cache mounts to `repopulse-nextjs`, `repopulse-turbo-alpine`, and `repopulse-turbo-debian` (with `sharing=locked` on Turbo caches) to prevent cross-project `.next/cache` pollution and concurrent Turbo cache rename races; added `--only` to app build stages so `@repopulse/db:build` is not re-executed after `build-packages`; moved `turbo.json` out of the `deps` layer; raised `build-web` V8 heap cap to `2048 MB`; and pruned `@repopulse/db` `devDependencies` down to `prisma` in `build-migrator` (omitting `vitest`/`typescript`).
   - Restructured `apps/deps-sandbox/Dockerfile` to copy `uv` directly from `ghcr.io/astral-sh/uv:${UV_VERSION}` (removing `curl` install/purge), isolate `apt`/`npm`/`pnpm+Bun`/`uv`/`Poetry` layers so `uv` bumps reuse earlier layers, set `DEBIAN_FRONTEND=noninteractive`, and drop `--system` from UID `10001` creation.
   - Added `start_period: 5s` and `start_interval: 1s` to the `redis` healthcheck in `docker-compose.coolify.yml` to eliminate the 30 s startup wait, and added `skills: false` / `ultracite: false` to `allowBuilds` in `pnpm-workspace.yaml`.
-- **Sandbox runtime (`apps/deps-sandbox`)**: Updated `uv` `0.13.10` → `0.13.11` (`apps/deps-sandbox/Dockerfile`, `apps/deps-sandbox/src/commands.ts`, `docs/apps/deps-sandbox.md`).
+- **Sandbox runtime (`apps/deps-sandbox`)**: Updated `uv` `0.13.10` → `0.13.12` (`apps/deps-sandbox/Dockerfile`, `apps/deps-sandbox/src/commands.ts`, `docs/apps/deps-sandbox.md`).
 
 ### Fixed
 

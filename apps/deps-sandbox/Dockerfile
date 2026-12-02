@@ -10,7 +10,7 @@
 # Debian slim (glibc) rather than Alpine: the Bun and uv release binaries are glibc builds.
 
 # Global ARG so the official uv image stage can be referenced via `COPY --from=uv-bin`.
-ARG UV_VERSION=0.13.11
+ARG UV_VERSION=0.13.12
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-bin
 
