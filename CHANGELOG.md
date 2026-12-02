@@ -3,6 +3,15 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.8.16] — 2026-12-02 — Dependency updates
+
+### Changed
+
+- **Dependencies (`pnpm-workspace.yaml`, `packages/notifications`, `apps/web`)**:
+  - Updated `ioredis` `6.1.0` → `6.1.1` in the workspace catalog.
+  - Updated `nodemailer` `10.6.2` → `10.6.3` in `@repopulse/notifications`.
+  - Updated `next` `16.4.6` → `16.5.0`, `lucide-react` `1.85.0` → `1.86.0`, and `tailwind-merge` `3.7.2` → `3.7.3` in `@repopulse/web`.
+
 ## [0.9.8.15] — 2026-12-02 — Docker build & shutdown optimizations, Redis readiness & uv 0.13.12
 
 ### Changed
