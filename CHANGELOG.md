@@ -3,6 +3,15 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.8.17] — 2026-12-03 — Dependency & toolchain updates
+
+### Changed
+
+- **Dependencies & toolchain (`package.json`, `pnpm-workspace.yaml`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox/Dockerfile`)**:
+  - Updated `bullmq` `6.7.10` → `6.7.11` in the workspace catalog.
+  - Updated `pnpm` `12.25.1` → `12.26.0` across `packageManager`, `deploy/alpine/Dockerfile`, and `apps/deps-sandbox/Dockerfile` (builder + sandbox runtime).
+  - Removed expired `minimumReleaseAgeExclude` entries from `pnpm-workspace.yaml`.
+
 ## [0.9.8.16] — 2026-12-02 — Dependency updates
 
 ### Changed

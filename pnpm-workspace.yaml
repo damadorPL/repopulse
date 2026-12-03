@@ -4,7 +4,7 @@ packages:
 catalog:
   "@types/node": 26.6.11
   "@types/semver": 7.8.0
-  bullmq: 6.7.10
+  bullmq: 6.7.11
   ioredis: 6.1.1
   pino: 10.4.0
   pino-pretty: 13.2.0
@@ -22,20 +22,6 @@ strictDepBuilds: true
 blockExoticSubdeps: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
-  - "ioredis@6.1.1"
-  - "lucide-react@1.86.0"
-  - "next@16.5.0"
-  - "@next/env@16.5.0"
-  - "@next/swc-darwin-arm64@16.5.0"
-  - "@next/swc-darwin-x64@16.5.0"
-  - "@next/swc-linux-arm64-gnu@16.5.0"
-  - "@next/swc-linux-arm64-musl@16.5.0"
-  - "@next/swc-linux-x64-gnu@16.5.0"
-  - "@next/swc-linux-x64-musl@16.5.0"
-  - "@next/swc-win32-arm64-msvc@16.5.0"
-  - "@next/swc-win32-x64-msvc@16.5.0"
-  - "nodemailer@10.6.3"
-  - "tailwind-merge@3.7.3"
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true
