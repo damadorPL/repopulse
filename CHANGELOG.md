@@ -3,6 +3,15 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.8.18] — 2026-12-04 — Dependency & sandbox updates
+
+### Changed
+
+- **Dependencies (`pnpm-workspace.yaml`, `apps/web`)**:
+  - Updated `bullmq` `6.7.11` → `6.7.12` in the workspace catalog.
+  - Updated `lucide-react` `1.86.0` → `1.87.0` in `@repopulse/web`.
+- **Sandbox runtime (`apps/deps-sandbox`)**: Updated `uv` `0.13.12` → `0.13.13` (`apps/deps-sandbox/Dockerfile`, `apps/deps-sandbox/src/commands.ts`, `docs/apps/deps-sandbox.md`).
+
 ## [0.9.8.17] — 2026-12-03 — Dependency & toolchain updates
 
 ### Changed
