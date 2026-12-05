@@ -3,6 +3,12 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.8.19] — 2026-12-05 — Tracked repositories mobile layout fix
+
+### Fixed
+
+- **Tracked repositories mobile layout (`apps/web`)**: Prevented repository cards from overflowing horizontally on narrow viewports by adding `grid-cols-1` and `min-w-0` to the card grid/items, wrapping card header actions cleanly, moving the description below the header row so it uses full card width, and enabling wrapping on stats and history status rows.
+
 ## [0.9.8.18] — 2026-12-04 — Dependency & sandbox updates
 
 ### Changed

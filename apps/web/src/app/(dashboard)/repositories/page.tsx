@@ -60,7 +60,7 @@ const RepositoryCardStatsRow = ({
   latestRelease: TrackedRepoEntry["latestRelease"];
   unread: number;
 }) => (
-  <dl className="flex min-w-0 items-center gap-x-4">
+  <dl className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
     <div className="flex shrink-0 items-center gap-1">
       <dt className="sr-only">Stars</dt>
       <StarIcon className="size-3.5" aria-hidden />
@@ -246,10 +246,10 @@ const RepositoryCard = ({
   const hasDescription = repo.description !== null && repo.description.length > 0;
 
   return (
-    <li className="flex flex-col gap-3 rounded-lg border bg-card p-4">
-      <div className="flex items-start gap-3">
+    <li className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <RepoAvatar src={repo.avatarUrl} name={repo.name} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <div className="flex items-center gap-2">
             <Link href={settingsHref} prefetch={false} className="truncate font-medium hover:underline">
               {repo.fullName}
@@ -257,7 +257,7 @@ const RepositoryCard = ({
             <Link
               href={feedHref({ repositoryId: repo.id })}
               prefetch={false}
-              className="text-muted-foreground hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
               aria-label={`${repo.fullName} in the feed`}
               title="Open in feed"
             >
@@ -267,29 +267,30 @@ const RepositoryCard = ({
               href={repo.htmlUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-muted-foreground hover:text-foreground"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
               aria-label={`${repo.fullName} on GitHub`}
             >
               <ExternalLinkIcon className="size-3.5" />
             </a>
           </div>
-          {/* Always two lines tall, so every card's metadata starts at the same height. */}
-          <p
-            className={
-              hasDescription
-                ? "mt-0.5 line-clamp-2 min-h-10 text-sm text-muted-foreground"
-                : "mt-0.5 min-h-10 text-sm text-muted-foreground/60 italic"
-            }
-          >
-            {hasDescription ? repo.description : "No description"}
-          </p>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <PinButton subscriptionId={entry.subscriptionId} fullName={repo.fullName} isPinned={entry.isPinned} />
           <SyncRepoButton repositoryId={repo.id} iconOnly label={`Sync ${repo.fullName} now`} />
           <RemoveSubscriptionButton subscriptionId={entry.subscriptionId} fullName={repo.fullName} />
         </div>
       </div>
+
+      {/* Always two lines tall, so every card's metadata starts at the same height. */}
+      <p
+        className={
+          hasDescription
+            ? "line-clamp-2 min-h-10 text-sm text-muted-foreground"
+            : "min-h-10 text-sm text-muted-foreground/60 italic"
+        }
+      >
+        {hasDescription ? repo.description : "No description"}
+      </p>
 
       {/* One fixed line per group, so cards line up instead of wrapping to 2–4 lines by content length. */}
       <RepositoryCardMeta
@@ -375,7 +376,7 @@ const RepositoriesListContent = ({
   }
 
   return (
-    <ul className="grid gap-3 lg:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
       {shown.map((entry) => (
         <RepositoryCard
           key={entry.subscriptionId}

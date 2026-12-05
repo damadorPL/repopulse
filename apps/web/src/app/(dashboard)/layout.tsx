@@ -39,7 +39,7 @@ const DashboardLayout = async ({ children }: LayoutProps<"/">) => {
             unreadByRepository={data.unreadByRepository}
             sidebar={sidebar}
           />
-          <main className="flex-1 px-4 py-6 md:px-8">{children}</main>
+          <main className="min-w-0 flex-1 px-4 py-6 md:px-8">{children}</main>
         </div>
       </div>
     </UnreadProvider>

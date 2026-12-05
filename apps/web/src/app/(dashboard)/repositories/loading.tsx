@@ -24,20 +24,20 @@ const RepositoriesLoading = () => (
       </div>
     </div>
 
-    <ul className="grid gap-3 lg:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
       {Array.from({ length: 4 }, (_, index) => (
-        <li key={index} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
-          <div className="flex items-start gap-3">
+        <li key={index} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Skeleton className="size-9 shrink-0 rounded-md" />
-            <div className="min-w-0 flex-1 space-y-2">
+            <div className="min-w-0 flex-1 basis-40">
               <Skeleton className="h-4 w-44" />
-              <Skeleton className="h-8 w-full" />
             </div>
-            <div className="flex gap-1">
+            <div className="ml-auto flex shrink-0 gap-1">
               <Skeleton className="size-8 rounded-md" />
               <Skeleton className="size-8 rounded-md" />
             </div>
           </div>
+          <Skeleton className="h-10 w-full" />
           <div className="space-y-2">
             <Skeleton className="h-3.5 w-3/4" />
             <Skeleton className="h-3.5 w-1/2" />

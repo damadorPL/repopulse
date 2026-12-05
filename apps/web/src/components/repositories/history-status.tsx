@@ -117,11 +117,15 @@ export const HistoryStatus = ({
   }
 
   return (
-    <div className={failed ? "flex items-center gap-1 text-amber-700 dark:text-amber-400" : "flex items-center gap-1"}>
+    <div
+      className={
+        failed ? "flex min-w-0 items-start gap-1 text-amber-700 dark:text-amber-400" : "flex min-w-0 items-start gap-1"
+      }
+    >
       <dt className="sr-only">History</dt>
-      {icon}
-      <dd className="flex items-center gap-1.5">
-        {describe(history, releaseCount)}
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <dd className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span>{describe(history, releaseCount)}</span>
         {action === null ? null : (
           <Button variant="link" size="sm" className="h-auto px-0 text-xs" onClick={request} disabled={pending}>
             {pending ? "Requesting…" : action}

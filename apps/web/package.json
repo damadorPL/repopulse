@@ -1,6 +1,6 @@
 {
   "name": "@repopulse/web",
-  "version": "0.9.8.18",
+  "version": "0.9.8.19",
   "private": true,
   "type": "module",
   "scripts": {
