@@ -9,25 +9,25 @@ const HEARTBEAT_MS = 25_000;
 const RETRY_MS = 5000;
 
 /**
- * Active SSE stream cleanups. Closed on SIGTERM/SIGINT so Next.js standalone
- * drains open keep-alive connections promptly instead of hitting Docker's SIGKILL timeout.
+ * Shutdown signal aborted on SIGTERM/SIGINT so Next.js standalone drains open
+ * keep-alive SSE connections promptly instead of hitting Docker's SIGKILL timeout.
  */
-const activeStreamCleanups = new Set<() => void>();
+let shutdownController = new AbortController();
 let shutdownHookRegistered = false;
 
 const closeAllStreams = (): void => {
-  for (const cleanup of activeStreamCleanups) {
-    cleanup();
-  }
+  const current = shutdownController;
+  shutdownController = new AbortController();
+  current.abort();
 };
 
-const ensureShutdownHook = (): void => {
-  if (shutdownHookRegistered) {
-    return;
+const getShutdownSignal = (): AbortSignal => {
+  if (!shutdownHookRegistered) {
+    shutdownHookRegistered = true;
+    process.once("SIGTERM", closeAllStreams);
+    process.once("SIGINT", closeAllStreams);
   }
-  shutdownHookRegistered = true;
-  process.once("SIGTERM", closeAllStreams);
-  process.once("SIGINT", closeAllStreams);
+  return shutdownController.signal;
 };
 
 /**
@@ -50,7 +50,7 @@ export const GET = async (request: Request): Promise<Response> => {
     return new Response("Live updates are not configured", { status: 503 });
   }
 
-  ensureShutdownHook();
+  const shutdownSignal = getShutdownSignal();
 
   const encoder = new TextEncoder();
   let cleanup: (() => void) | undefined;
@@ -65,9 +65,9 @@ export const GET = async (request: Request): Promise<Response> => {
           return;
         }
         closed = true;
-        activeStreamCleanups.delete(handleCleanup);
         clearInterval(heartbeat);
         request.signal.removeEventListener("abort", handleCleanup);
+        shutdownSignal.removeEventListener("abort", handleCleanup);
         const unsub = unsubscribe;
         unsubscribe = undefined;
         if (unsub) {
@@ -96,10 +96,10 @@ export const GET = async (request: Request): Promise<Response> => {
       }, HEARTBEAT_MS);
 
       cleanup = handleCleanup;
-      activeStreamCleanups.add(handleCleanup);
 
-      // The client navigated away, closed the tab or lost the connection.
+      // The client navigated away, closed the tab, lost the connection, or the server is shutting down.
       request.signal.addEventListener("abort", handleCleanup, { once: true });
+      shutdownSignal.addEventListener("abort", handleCleanup, { once: true });
 
       const isClosed = () => closed;
       send(`retry: ${RETRY_MS}\n: connected\n\n`);
