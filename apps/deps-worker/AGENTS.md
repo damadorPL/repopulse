@@ -10,7 +10,7 @@ Guidance for coding agents working in the Dependencies BullMQ worker (`apps/deps
 - **Per-Job Access & Ownership Checks:** Every `deps-update` job must re-verify `depsEnabled`, mode (`AUTO_PR` for auto jobs), `DependencyPrOwner`, App installation, and collaborator `write`+ permission. Fail closed on unreadable registry configs.
 - **Branch Safety (`EDITED` vs Write Intent):** Never overwrite a bot branch whose head does not match `headSha`, except a persisted `DependencyBranchWriteIntent` SHA from an interrupted write.
 - **Outbox & Redaction:** Persist `DependencyNotificationOutbox` intents in the same transaction that marks digest updates notified. Never expose `deps-sandbox` stderr in PR bodies, SSE events, or notifications (job logs only).
-- **Boundaries & ESM:** Never import `apps/worker`. Exit with `SKIPPED`/`DISABLED` when `depsEnabled` is false. Use `.js` relative imports and rebuild `packages/*` before testing.
+- **Boundaries & ESM:** Never import `apps/worker`, and keep `"files": ["dist"]` in `package.json` for minimal `pnpm deploy` runtime packaging (`docker/minimal-runtime`). Exit with `SKIPPED`/`DISABLED` when `depsEnabled` is false. Use `.js` relative imports and rebuild `packages/*` before testing.
 
 ## 2. Commands
 

@@ -3,6 +3,16 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.9.0] — 2026-12-05 — SSE shutdown cleanup & agent guide alignment
+
+### Fixed
+
+- **SSE stream shutdown cleanup (`apps/web`)**: Replaced the active SSE cleanup callback `Set` in `/api/events/stream` with a shared `AbortController` shutdown signal so open streams detach cleanly on `SIGTERM`/`SIGINT` without retaining per-connection closures.
+
+### Changed
+
+- **Agent guides (`AGENTS.md`, `apps/*/AGENTS.md`, `packages/*/AGENTS.md`)**: Fixed the browser-safe subpath filename in `packages/github/AGENTS.md` (`watched-paths.ts`), documented `docker/minimal-runtime` packaging rules, workspace isolation constraints (`deps` / `deps-sandbox`), raw SQL safety (`security/no-raw-sql-unsafe`), Prisma CLI `devDependencies` placement, and `getReadyRedis()` usage in `apps/web`.
+
 ## [0.9.8.20] — 2026-12-05 — Minimal Docker images & Docker guardrails
 
 ### Added

@@ -9,7 +9,7 @@ Guidance for coding agents working in the BullMQ release polling, history backfi
 - **Queue Deduplication & Priorities:** Enqueue jobs with `enqueueDeduplicated` / `deduplicatedJobOptions` or `*JobId()` helpers (`keepLastIfActive: true`, bounded `removeOnComplete`/`removeOnFail`). Never put `:` in jobIds. Always set explicit priorities on prioritized queues.
 - **Errors & Rate Limits:** Throw `UnrecoverableError` for permanent failures; rethrow transient errors for backoff retries. On `GitHubRateLimitError`, call `queue.rateLimit(ms)` and throw `Worker.RateLimitError()`; in backfill, move jobs with `job.moveToDelayed`.
 - **Notifications & Read State:** Check `mayNotify` (`snoozedUntil`, `notificationLevel`) and `ruleMatches` (`events` includes `RELEASES`) before queueing notifications, and re-verify state in `processNotification`. History backfill must create zero `UserReleaseState` rows.
-- **Boundaries & ESM:** Never import `apps/deps-worker`. Use `.js` extensions on relative imports (`src/`), inject dependencies into processors for unit tests, and rebuild `packages/*` before testing.
+- **Boundaries & ESM:** Never import `apps/deps-worker`, and keep `"files": ["dist"]` in `package.json` for minimal `pnpm deploy` runtime packaging (`docker/minimal-runtime`). Use `.js` extensions on relative imports (`src/`), inject dependencies into processors for unit tests, and rebuild `packages/*` before testing.
 
 ## 2. Commands
 

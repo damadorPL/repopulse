@@ -6,7 +6,7 @@ Root guidance and reference router for coding agents working in **RepoPulse** (s
 
 ## 1. Architecture & Toolchain
 
-- **Monorepo DAG:** Turborepo + pnpm monorepo (`Node >= 26`). `apps/*` depend on `packages/*`; packages never import apps. `packages/notifications` and `packages/deps` do not depend on `packages/db`. `apps/worker` and `apps/deps-worker` never import each other.
+- **Monorepo DAG:** Turborepo + pnpm monorepo (`Node >= 26`). `apps/*` depend on `packages/*`; packages never import apps. `packages/notifications` and `packages/deps` do not depend on `packages/db` (`packages/deps` also never depends on `@octokit/*`). `apps/worker` and `apps/deps-worker` never import each other, and `apps/deps-sandbox` never depends on `@repopulse/db`, `@repopulse/github`, or `@repopulse/notifications`.
 - **Built `dist/` Consumption:** Apps and worker/web tests consume `@repopulse/*` packages through `dist/`. Always rebuild packages after editing them.
 - **Native ESM & Pinned Versions:** Packages and Node apps use `"type": "module"` and `.js` extensions on relative imports. Pin exact dependency versions (no `^`/`~`; use `pnpm add -E` or `catalog:`).
 
@@ -15,10 +15,10 @@ Root guidance and reference router for coding agents working in **RepoPulse** (s
 ```sh
 pnpm verify                        # Run full static, build, lint, test, and docs gates
 pnpm docs:check                    # Validate markdown links, anchors, AGENTS.md hygiene & workspace coverage
-pnpm check:guardrails              # Run RepoPulse architectural, security, and migration guardrails
+pnpm check:guardrails              # Run RepoPulse architectural, security, migration, and Docker guardrails
 pnpm --filter "./packages/*" build # Rebuild workspace packages' dist/ outputs
 pnpm typecheck                     # tsc --noEmit across all workspaces and scripts/
-pnpm lint                          # oxlint --type-aware --deny-warnings (oxlint.config.ts)
+pnpm lint                          # oxlint . (typeAware + denyWarnings in oxlint.config.ts)
 pnpm check                         # ultracite check (formatting + lint)
 pnpm fix                           # ultracite fix (auto-format + safe fixes)
 pnpm format:check                  # Verify Oxfmt formatting (run `pnpm format` to fix)
@@ -27,6 +27,7 @@ pnpm --filter @repopulse/web build # Production Next.js build (required for web 
 pnpm db:generate                   # Regenerate Prisma Client
 pnpm db:migrate:deploy             # Apply migrations to local DATABASE_URL
 pnpm env:sync                      # Sync missing keys between .env.example and .env
+pnpm services:up                   # Start local Postgres/Redis via docker-compose.dev.yml (services:down to stop)
 ```
 
 ## 3. Non-Negotiable Invariants
@@ -34,9 +35,10 @@ pnpm env:sync                      # Sync missing keys between .env.example and 
 - **Auth & Scoping:** Filter every user-scoped query by the signed-in user (`getCurrentUserOrThrow()` / `requireUser()`). Guard instance settings with `getSuperAdminOrThrow()` / `requireSuperAdmin()`.
 - **Server Actions:** Return `ActionResult<T>` (`toActionError`), validate with Zod, and keep Zod schemas in server-only `*-schema.ts` modules away from client bundles.
 - **Feed & Read State:** Route every feed/unread query through `visibleReleasesWhere()`. Missing `UserReleaseState` means "read" (except `COMMIT` rows, which are visible only via a state row). History backfill creates no unread rows.
-- **Secrets & SSRF:** Encrypt tokens, SMTP passwords, and GitHub App secrets (`encryptToken`, Prisma `GLOBAL_OMIT`), never return raw secrets or webhook URLs (`maskDestination`), and pass webhook URLs through the two-layer SSRF guard.
+- **Secrets, SQL & SSRF:** Encrypt tokens, SMTP passwords, and GitHub App secrets (`encryptToken`, Prisma `GLOBAL_OMIT`), never return raw secrets or webhook URLs (`maskDestination`), pass webhook URLs through the two-layer SSRF guard, and never use `$queryRawUnsafe`/`$executeRawUnsafe` outside `packages/db/src/bootstrap-app-role.ts` (use tagged `$queryRaw`/`$executeRaw`).
 - **Migrations:** Every schema change needs a new migration in `packages/db/prisma/migrations/`. Never edit a shipped migration.
 - **Sandbox & GitHub App Isolation:** Never run package managers or repo scripts outside `deps-sandbox` (`deps_sandbox` internal network + `deps-egress` proxy). Repository writes go through the per-repo GitHub App, never user OAuth tokens.
+- **Docker Packaging (`docker/minimal-runtime`):** Keep `"files": ["dist"]` on deployed Node apps (`worker`, `deps-worker`, `deps-sandbox`), flattened `FROM scratch` non-root final runtime stages (no `RUN`, no raw/`src` `COPY`) in `deploy/alpine/Dockerfile` and `apps/deps-sandbox/Dockerfile`, and pinned global `npm install -g` tool versions.
 
 ## 4. Workflow, Docs & Commit Rules
 

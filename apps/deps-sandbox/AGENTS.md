@@ -9,7 +9,7 @@ Guidance for coding agents working in the isolated lockfile-regeneration HTTP se
 - **Secret & Environment Isolation:** Hold no secrets except `DEPS_SANDBOX_TOKEN` (constant-time SHA-256 bearer check, stripped from `process.env` at startup). Keep `docker-entrypoint.sh` `exec env -i` allowlisting intact and build child envs from scratch via `buildSandboxEnv`.
 - **Registry & Tool Guards:** Refuse custom registries (`UNSUPPORTED_REGISTRY`) instead of stripping silently; delete risky config/env files before running tools; validate package names/versions before building `exec`/arg arrays; enforce pinned tool majors and lockfile format versions (`UNSUPPORTED_TOOL_VERSION`).
 - **Execution & Concurrency:** Run package managers with scripts disabled and lockfile-only flags, process one `/v1/lock` job at a time (`503 BUSY`), kill the process group on timeout/abort, and conform to `@repopulse/deps/sandbox-contract`.
-- **Network & ESM:** Production traffic exits only via `deps-egress` on `deps_sandbox` (`internal: true`). Use `.js` relative imports and rebuild `packages/*` before testing.
+- **Isolation, Docker & ESM:** Production traffic exits only via `deps-egress` on `deps_sandbox` (`internal: true`), and this workspace must never depend on `@repopulse/db`, `@repopulse/github`, or `@repopulse/notifications`. Keep `"files": ["dist"]` in `package.json`, pinned global tool versions, and the `Dockerfile` `runner` stage flattened on `FROM scratch` with a non-root `USER` and no `RUN` or raw/`src` `COPY` (`docker/minimal-runtime`). Use `.js` relative imports and rebuild `packages/*` before testing.
 
 ## 2. Commands
 
