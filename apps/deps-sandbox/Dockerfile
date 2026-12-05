@@ -27,7 +27,7 @@ FROM base AS pruner
 COPY . .
 RUN turbo prune @repopulse/deps-sandbox --docker
 
-# Stage 2: install deps (cached on lockfile/package.json) and build
+# Stage 2: install deps (cached on lockfile/package.json), build, and prune non-runtime files
 FROM base AS installer
 COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
@@ -41,10 +41,24 @@ RUN --mount=type=cache,id=repopulse-turbo-debian,target=/app/.turbo/cache,sharin
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     turbo run build --filter=@repopulse/deps-sandbox \
  && pnpm --filter @repopulse/deps-sandbox deploy --prod --legacy --prefer-offline --trust-lockfile /prod/deps-sandbox \
- && cp -r apps/deps-sandbox/dist /prod/deps-sandbox/dist
+ && rm -rf /prod/deps-sandbox/dist \
+ && cp -r apps/deps-sandbox/dist /prod/deps-sandbox/dist \
+ && rm -rf \
+      /prod/deps-sandbox/src \
+      /prod/deps-sandbox/tsconfig*.json \
+      /prod/deps-sandbox/Dockerfile* \
+      /prod/deps-sandbox/docker-entrypoint.sh \
+      /prod/deps-sandbox/node_modules/@repopulse/*/src \
+      /prod/deps-sandbox/node_modules/.pnpm/@repopulse+*/node_modules/@repopulse/*/src \
+ && find /prod/deps-sandbox -type f \( \
+      -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \
+      -o -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \
+      -o -name '*.tsbuildinfo' -o -name '*.md' -o -name 'README*' \
+      -o -name 'LICENSE*' -o -name 'LICENCE*' -o -name 'CHANGELOG*' \
+    \) -delete
 
-# ---- Runtime --------------------------------------------------------------------------------------------------------
-FROM node:26-trixie-slim AS runner
+# ---- Runtime preparation (separate cached tool layers, then flattened into `FROM scratch`) -------------------------
+FROM node:26-trixie-slim AS runner-prep
 
 # Pinned tool versions (each released at least two weeks before it was pinned). The tool-version checks in
 # src/commands.ts (lockfile formats, packageManager majors) assume these majors: re-check them on every bump.
@@ -101,19 +115,36 @@ RUN UV_PYTHON_DOWNLOADS=never uv venv --no-cache --python /usr/bin/python3 /opt/
 RUN groupadd --gid 10001 sandbox \
  && useradd --uid 10001 --gid sandbox --home-dir /tmp --no-create-home --shell /usr/sbin/nologin sandbox
 
-WORKDIR /app
-ENV NODE_ENV=production \
+# Allowlisted environment for every process (Coolify injects the app's whole .env into each service).
+# `sed` strips CR in case the script was checked out with CRLF line endings.
+COPY --chown=root:root apps/deps-sandbox/docker-entrypoint.sh /usr/local/bin/deps-sandbox-entrypoint
+RUN sed -i 's/\r$//' /usr/local/bin/deps-sandbox-entrypoint \
+ && chmod 0555 /usr/local/bin/deps-sandbox-entrypoint \
+ && rm -rf \
+      /usr/local/include \
+      /usr/share/doc \
+      /usr/share/man \
+      /usr/share/info \
+      /usr/local/bin/docker-entrypoint.sh \
+      /var/cache/apt \
+      /var/lib/apt/lists/* \
+      /tmp/* \
+ && mkdir -p /app \
+ && chmod 1777 /tmp
+
+# ---- Flattened final runtime image (single OS layer + single app layer) ---------------------------------------------
+FROM scratch AS runner
+COPY --from=runner-prep / /
+ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    NODE_ENV=production \
     PORT=3003 \
     HOME=/tmp \
     DEPS_SANDBOX_TMP_DIR=/tmp \
     COREPACK_ENABLE_STRICT=0 \
     PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
 # Root-owned and read-only for the sandbox user.
 COPY --from=installer --chown=root:root /prod/deps-sandbox /app
-# Allowlisted environment for every process (Coolify injects the app's whole .env into each service).
-# `sed` strips CR in case the script was checked out with CRLF line endings.
-COPY --chown=root:root apps/deps-sandbox/docker-entrypoint.sh /usr/local/bin/deps-sandbox-entrypoint
-RUN sed -i 's/\r$//' /usr/local/bin/deps-sandbox-entrypoint && chmod 0555 /usr/local/bin/deps-sandbox-entrypoint
 USER sandbox
 EXPOSE 3003
 # `docker exec` (healthchecks) gets the container's full environment: drop it with `env -i` before probing.

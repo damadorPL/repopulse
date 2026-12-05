@@ -5,7 +5,8 @@ export type GuardrailRuleId =
   | "security/no-env-files"
   | "migrations/folder-naming"
   | "migrations/no-shipped-migration-edits"
-  | "arch/workspace-dep-isolation";
+  | "arch/workspace-dep-isolation"
+  | "docker/minimal-runtime";
 
 type GuardrailSeverity = "error";
 

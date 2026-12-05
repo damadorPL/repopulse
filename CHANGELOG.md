@@ -3,6 +3,18 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.8.20] — 2026-12-05 — Minimal Docker images & Docker guardrails
+
+### Added
+
+- **Docker packaging guardrail (`scripts/guardrails/`, `docs/CODING_STANDARDS.md`)**: Added `docker/minimal-runtime` guardrail enforcing `"files": ["dist"]` on deployed Node apps (`worker`, `deps-worker`, `deps-sandbox`), `scratch`-derived flattened final runtime stages with non-root `USER` and no `RUN` or `src/` copy steps, and pinned global `npm install -g` tool versions in Dockerfiles.
+
+### Changed
+
+- **Minimal runtime Docker images (`deploy/alpine/Dockerfile`, `apps/deps-sandbox/Dockerfile`, `apps/web/next.config.ts`, `apps/*/package.json`)**:
+  - Flattened Alpine (`migrator`, `worker`, `deps-worker`, `web`) and Debian (`deps-sandbox`) runtime root filesystems via `FROM scratch` (single OS rootfs layer + `WORKDIR /app` + single app bundle layer, with zero intermediate build layers), stripping `npm`, Corepack/Yarn, Node C/C++ headers, docs/man pages, and package manager caches (`apk` / `apt`).
+  - Added `"files": ["dist"]` to `apps/worker`, `apps/deps-worker`, and `apps/deps-sandbox`, compiled `prisma.config.ts` to `prisma.config.js` in `build-migrator`, excluded unused `sharp`/`@img/*` tracing from Next.js standalone (`images.unoptimized: true`, `outputFileTracingExcludes`), and stripped all `.ts`/`.tsx`/`.mts`/`.cts`/`.d.ts`/`.map`/docs plus non-PostgreSQL `@prisma/client/runtime` compilers and unused Prisma CLI assets (`@prisma/studio-core` UI/metafiles/unused database drivers while keeping `@prisma/studio-core/data/{bff,mysql2,node-sqlite,postgresjs}` required at load time by Prisma CLI, PGlite `runtime-assets`, `@prisma/query-plan-executor`, `query_compiler_*`) from final runtime bundles.
+
 ## [0.9.8.19] — 2026-12-05 — Tracked repositories mobile layout fix
 
 ### Fixed

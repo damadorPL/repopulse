@@ -23,6 +23,10 @@ const nextConfig: NextConfig = {
   // Inlined into server and client bundles at build time.
   env: { APP_VERSION: appVersion },
   output: "standalone",
+  images: { unoptimized: true },
+  outputFileTracingExcludes: {
+    "*": ["**/sharp/**", "**/@img/**"],
+  },
   reactCompiler: true,
   typedRoutes: true,
   // Production Docker/Coolify builds set SKIP_TYPECHECK=1 to avoid repeating `tsc`

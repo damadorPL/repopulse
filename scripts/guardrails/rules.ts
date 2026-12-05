@@ -30,6 +30,21 @@ const UI_PLACEHOLDER_PEM_RE =
  * PostgreSQL role using parameterized `set_config` and static `DO $do$` DDL statements.
  */
 const RAW_SQL_UNSAFE_ALLOWLIST = new Set(["packages/db/src/bootstrap-app-role.ts"]);
+const DEPLOYED_APP_MANIFESTS = new Set([
+  "apps/worker/package.json",
+  "apps/deps-worker/package.json",
+  "apps/deps-sandbox/package.json",
+]);
+const DOCKERFILE_RUNTIME_TARGETS: Readonly<Record<string, readonly string[]>> = {
+  "deploy/alpine/Dockerfile": ["migrator", "worker", "deps-worker", "web"],
+  "apps/deps-sandbox/Dockerfile": ["runner"],
+};
+const DOCKERFILE_FROM_RE = /^FROM\s+(?:--platform=\S+\s+)?(?<base>\S+)(?:\s+AS\s+(?<name>\S+))?/iu;
+const DOCKERFILE_USER_RE = /^USER\s+(?<user>\S+)/iu;
+const DOCKERFILE_RUN_RE = /^RUN\s+/iu;
+const DOCKERFILE_COPY_RE = /^COPY\s+(?<rest>.+)$/iu;
+const DOCKERFILE_COPY_FROM_RE = /(?:^|\s)--from=\S+/iu;
+const DOCKERFILE_NPM_GLOBAL_RE = /\bnpm\s+(?:install|i)\s+[^\n]*?-g\s+(?<packages>[^&|;\n]+)/gu;
 
 export const toPosixPath = (filePath: string): string => filePath.replaceAll("\\", "/");
 
@@ -660,6 +675,325 @@ const checkWorkspaceDepIsolation = (
   return violations;
 };
 
+interface DockerStageInfo {
+  name: string;
+  base: string;
+  fromLine: number;
+  finalUser: string | null;
+  runLines: number[];
+  rawCopyLines: number[];
+  copySrcLines: number[];
+}
+
+interface DockerfileLogicalLine {
+  line: number;
+  text: string;
+}
+
+const joinDockerfileLogicalLines = (lines: readonly string[]): DockerfileLogicalLine[] => {
+  const logicalLines: DockerfileLogicalLine[] = [];
+  let currentText = "";
+  let startLine = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i] ?? "";
+    const trimmed = raw.trim();
+    if (startLine === 0) {
+      if (!trimmed || trimmed.startsWith("#")) {
+        continue;
+      }
+      startLine = i + 1;
+    } else if (trimmed.startsWith("#")) {
+      continue;
+    }
+
+    const trimmedRight = raw.trimEnd();
+    if (trimmedRight.endsWith("\\")) {
+      currentText += `${trimmedRight.slice(0, -1)} `;
+    } else {
+      currentText += trimmedRight;
+      logicalLines.push({ line: startLine, text: currentText.trim() });
+      currentText = "";
+      startLine = 0;
+    }
+  }
+
+  if (startLine > 0 && currentText.trim().length > 0) {
+    logicalLines.push({ line: startLine, text: currentText.trim() });
+  }
+  return logicalLines;
+};
+
+const derivesFromScratch = (base: string, stageBases: ReadonlyMap<string, string>): boolean => {
+  let current = base.toLowerCase();
+  const visited = new Set<string>();
+  while (current !== "scratch") {
+    if (visited.has(current)) {
+      return false;
+    }
+    visited.add(current);
+    const parent = stageBases.get(current);
+    if (parent === undefined) {
+      return false;
+    }
+    current = parent.toLowerCase();
+  }
+  return true;
+};
+
+const copyCommandTouchesSrc = (copyRest: string): boolean => {
+  const tokens = copyRest
+    .trim()
+    .split(/\s+/u)
+    .filter((token) => token.length > 0 && !token.startsWith("--"));
+  if (tokens.length < 2) {
+    return false;
+  }
+  const sourceTokens = tokens.slice(0, -1);
+  return sourceTokens.some((token) => {
+    const clean = token.replaceAll(/^["']|["']$/gu, "").replaceAll("\\", "/");
+    return /(?:^|\/)src(?:\/|$)/u.test(clean);
+  });
+};
+
+const checkDeployedManifestMinimalFiles = (
+  relPath: string,
+  content: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
+  const pkg = parseJsonObject(content);
+  if (!pkg) {
+    return [];
+  }
+
+  const violations: GuardrailViolation[] = [];
+  const filesLine = findPackagePropertyLine(lines, "files") ?? 1;
+  const rawFiles = pkg.files;
+
+  if (!Array.isArray(rawFiles) || !rawFiles.every((entry) => typeof entry === "string")) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: filesLine,
+      message: `${relPath} must declare \`"files": ["dist"]\` so \`pnpm deploy\` excludes source files.`,
+      remediation: 'Add `"files": ["dist"]` to the deployed app manifest.',
+    });
+    return violations;
+  }
+
+  const normalized = rawFiles.map((entry) => entry.trim().replace(/^\.\//u, "").replace(/\/+$/u, ""));
+  if (!normalized.includes("dist")) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: filesLine,
+      message: `${relPath} \`files\` array must include \`"dist"\` for minimal production deploys.`,
+      remediation: 'Include `"dist"` in `"files"` (e.g. `"files": ["dist"]`).',
+    });
+  }
+
+  if (normalized.some((entry) => /(?:^|\/)src(?:\/|$)/u.test(entry))) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: filesLine,
+      message: `${relPath} \`files\` array must not ship \`src\` in production deploys.`,
+      remediation: 'Remove `"src"` from `"files"` and ship compiled `"dist"` only.',
+    });
+  }
+
+  return violations;
+};
+
+const collectGlobalNpmViolations = (
+  relPath: string,
+  lines: readonly string[],
+  entry: DockerfileLogicalLine,
+  violations: GuardrailViolation[],
+): void => {
+  for (const match of entry.text.matchAll(DOCKERFILE_NPM_GLOBAL_RE)) {
+    const rawPackages = match.groups?.packages ?? "";
+    for (const token of rawPackages.trim().split(/\s+/u)) {
+      if (!token || token.startsWith("-")) {
+        continue;
+      }
+      const clean = token.replaceAll(/^["']|["']$/gu, "");
+      const lastAt = clean.lastIndexOf("@");
+      const version = lastAt > 0 ? clean.slice(lastAt + 1) : "";
+      const isPinned = version.length > 0 && (version.includes("$") || !isUnpinnedRangeSpecifier(version));
+      if (!isPinned) {
+        addViolation(violations, lines, {
+          ruleId: "docker/minimal-runtime",
+          filePath: relPath,
+          line: entry.line,
+          message: `Unpinned global npm install "${clean}" in ${relPath}.`,
+          remediation: "Pin an exact version (e.g. `pnpm@12.26.0` or an ARG-pinned version).",
+        });
+      }
+    }
+  }
+};
+
+const recordStageInstruction = (stage: DockerStageInfo, entry: DockerfileLogicalLine): void => {
+  const userMatch = DOCKERFILE_USER_RE.exec(entry.text);
+  if (userMatch) {
+    stage.finalUser = userMatch.groups?.user ?? null;
+  }
+
+  if (DOCKERFILE_RUN_RE.test(entry.text)) {
+    stage.runLines.push(entry.line);
+  }
+
+  const copyMatch = DOCKERFILE_COPY_RE.exec(entry.text);
+  const copyRest = copyMatch?.groups?.rest;
+  if (copyRest !== undefined) {
+    if (!DOCKERFILE_COPY_FROM_RE.test(copyRest)) {
+      stage.rawCopyLines.push(entry.line);
+    }
+    if (copyCommandTouchesSrc(copyRest)) {
+      stage.copySrcLines.push(entry.line);
+    }
+  }
+};
+
+const validateRuntimeTargetStage = (
+  relPath: string,
+  lines: readonly string[],
+  target: string,
+  stages: ReadonlyMap<string, DockerStageInfo>,
+  stageBases: ReadonlyMap<string, string>,
+  violations: GuardrailViolation[],
+): void => {
+  const stage = stages.get(target.toLowerCase());
+  if (!stage) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: 1,
+      message: `Missing required minimal runtime target "${target}" in ${relPath}.`,
+      remediation: `Define a final \`FROM ... AS ${target}\` stage derived from \`scratch\`.`,
+    });
+    return;
+  }
+
+  if (!derivesFromScratch(stage.base, stageBases)) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: stage.fromLine,
+      message: `Final runtime stage "${stage.name}" must derive from \`scratch\` (flattened rootfs without intermediate layers).`,
+      remediation: `Base "${stage.name}" on \`FROM scratch\` or a stage copied into \`scratch\`.`,
+    });
+  }
+
+  const userName = (stage.finalUser?.split(":")[0] ?? "").toLowerCase();
+  if (stage.finalUser === null || userName === "root" || userName === "0") {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: stage.fromLine,
+      message: `Final runtime stage "${stage.name}" must set a non-root \`USER\`.`,
+      remediation: `Add a non-root \`USER\` directive (e.g. \`USER node\`, \`USER nextjs\`, or \`USER sandbox\`) to "${stage.name}".`,
+    });
+  }
+
+  for (const runLine of stage.runLines) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: runLine,
+      message: `Final runtime stage "${stage.name}" must not run \`RUN\` commands (keep prep work in build/prep stages).`,
+      remediation: "Move setup commands into the prep stage before flattening into `scratch`.",
+    });
+  }
+
+  for (const rawCopyLine of stage.rawCopyLines) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: rawCopyLine,
+      message: `Final runtime stage "${stage.name}" must only \`COPY --from=<stage>\` built artifacts, never raw build context.`,
+      remediation: "Copy staged output from a builder stage using `COPY --from=...`.",
+    });
+  }
+
+  for (const copyLine of stage.copySrcLines) {
+    addViolation(violations, lines, {
+      ruleId: "docker/minimal-runtime",
+      filePath: relPath,
+      line: copyLine,
+      message: `Final runtime stage "${stage.name}" must not \`COPY\` raw \`src\` directories.`,
+      remediation: "Copy only compiled production bundles into the final runtime stage.",
+    });
+  }
+};
+
+const checkDockerfileMinimalRuntime = (
+  relPath: string,
+  lines: readonly string[],
+  requiredTargets: readonly string[],
+): GuardrailViolation[] => {
+  const violations: GuardrailViolation[] = [];
+  const stages = new Map<string, DockerStageInfo>();
+  const stageBases = new Map<string, string>();
+  let currentStage: DockerStageInfo | null = null;
+  let anonymousCount = 0;
+
+  for (const entry of joinDockerfileLogicalLines(lines)) {
+    const fromMatch = DOCKERFILE_FROM_RE.exec(entry.text);
+    if (fromMatch) {
+      const base = fromMatch.groups?.base ?? "";
+      const stageName = fromMatch.groups?.name ?? `stage_${anonymousCount}`;
+      anonymousCount += 1;
+      const key = stageName.toLowerCase();
+      const stage: DockerStageInfo = {
+        name: stageName,
+        base,
+        fromLine: entry.line,
+        finalUser: null,
+        runLines: [],
+        rawCopyLines: [],
+        copySrcLines: [],
+      };
+      stages.set(key, stage);
+      stageBases.set(key, base);
+      currentStage = stage;
+      continue;
+    }
+
+    if (currentStage) {
+      recordStageInstruction(currentStage, entry);
+    }
+    collectGlobalNpmViolations(relPath, lines, entry, violations);
+  }
+
+  for (const target of requiredTargets) {
+    validateRuntimeTargetStage(relPath, lines, target, stages, stageBases, violations);
+  }
+
+  return violations;
+};
+
+/**
+ * Rule 7: `docker/minimal-runtime`
+ * Enforce minimal production Docker runtime packaging: `"files": ["dist"]` on deployed Node apps,
+ * flattened `scratch`-derived final targets with non-root `USER` and no `src` copies, and pinned global npm tools.
+ */
+const checkDockerMinimalRuntime = (
+  relPath: string,
+  content: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
+  if (DEPLOYED_APP_MANIFESTS.has(relPath)) {
+    return checkDeployedManifestMinimalFiles(relPath, content, lines);
+  }
+  const requiredTargets = DOCKERFILE_RUNTIME_TARGETS[relPath];
+  if (requiredTargets !== undefined) {
+    return checkDockerfileMinimalRuntime(relPath, lines, requiredTargets);
+  }
+  return [];
+};
+
 /** Evaluate a single repository file against all file-level guardrail rules. */
 export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] => {
   const relPath = toPosixPath(input.relPath).replace(/^\.\//u, "");
@@ -674,5 +1008,6 @@ export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] =
     ...checkNoHardcodedSecrets(relPath, lines),
     ...checkMigrationFolderNaming(relPath, lines),
     ...checkWorkspaceDepIsolation(relPath, input.content, lines),
+    ...checkDockerMinimalRuntime(relPath, input.content, lines),
   ];
 };

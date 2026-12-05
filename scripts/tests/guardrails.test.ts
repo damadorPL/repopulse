@@ -265,14 +265,14 @@ describe("guardrail file rules", () => {
     expect(
       evalRel(
         "apps/worker/package.json",
-        JSON.stringify({ dependencies: { "@repopulse/deps-worker": "workspace:*" } }),
+        JSON.stringify({ files: ["dist"], dependencies: { "@repopulse/deps-worker": "workspace:*" } }),
       ).map((v) => v.ruleId),
     ).toStrictEqual(["arch/workspace-dep-isolation"]);
 
     expect(
       evalRel(
         "apps/deps-worker/package.json",
-        JSON.stringify({ devDependencies: { "@repopulse/worker": "workspace:*" } }),
+        JSON.stringify({ files: ["dist"], devDependencies: { "@repopulse/worker": "workspace:*" } }),
       ).map((v) => v.ruleId),
     ).toStrictEqual(["arch/workspace-dep-isolation"]);
 
@@ -292,7 +292,10 @@ describe("guardrail file rules", () => {
     expect(
       evalRel(
         "apps/deps-sandbox/package.json",
-        JSON.stringify({ dependencies: { "@repopulse/db": "workspace:*", "@repopulse/github": "workspace:*" } }),
+        JSON.stringify({
+          files: ["dist"],
+          dependencies: { "@repopulse/db": "workspace:*", "@repopulse/github": "workspace:*" },
+        }),
       ).map((v) => v.ruleId),
     ).toStrictEqual(["arch/workspace-dep-isolation", "arch/workspace-dep-isolation"]);
   });
@@ -342,5 +345,74 @@ describe("guardrail file rules", () => {
     ];
     expect(isLineIgnored(lines, 1, "security/no-raw-sql-unsafe")).toBeTruthy();
     expect(isLineIgnored(lines, 1, "security/no-hardcoded-secrets")).toBeFalsy();
+  });
+
+  it("enforces docker/minimal-runtime on deployed manifests", () => {
+    expect(
+      evalRel("apps/worker/package.json", JSON.stringify({ name: "@repopulse/worker", files: ["dist"] })),
+    ).toStrictEqual([]);
+
+    expect(
+      evalRel("apps/worker/package.json", JSON.stringify({ name: "@repopulse/worker" })).map((v) => v.ruleId),
+    ).toStrictEqual(["docker/minimal-runtime"]);
+
+    expect(
+      evalRel(
+        "apps/deps-worker/package.json",
+        JSON.stringify({ name: "@repopulse/deps-worker", files: ["dist", "src"] }),
+      ).map((v) => v.ruleId),
+    ).toStrictEqual(["docker/minimal-runtime"]);
+  });
+
+  it("enforces docker/minimal-runtime on production Dockerfiles", () => {
+    const validSandboxDockerfile = [
+      "FROM node:26-trixie-slim AS base",
+      `RUN npm install -g pnpm@12.26.0 "npm@\${NPM_VERSION}"`,
+      "FROM node:26-trixie-slim AS runner-prep",
+      "FROM scratch AS runner",
+      "COPY --from=runner-prep / /",
+      "COPY --from=installer /prod/deps-sandbox /app",
+      "USER sandbox",
+      'CMD ["node", "dist/server.js"]',
+    ].join("\n");
+    expect(evalRel("apps/deps-sandbox/Dockerfile", validSandboxDockerfile)).toStrictEqual([]);
+
+    const invalidSandboxDockerfile = [
+      "FROM node:26-trixie-slim AS base",
+      "RUN npm install -g pnpm turbo@^2.0.0",
+      "FROM node:26-trixie-slim AS runner",
+      "RUN echo extra-layer",
+      "COPY apps/deps-sandbox/src /app/src",
+      "USER root",
+    ].join("\n");
+    const sandboxViolations = evalRel("apps/deps-sandbox/Dockerfile", invalidSandboxDockerfile);
+    expect(sandboxViolations.map((v) => v.ruleId)).toStrictEqual([
+      "docker/minimal-runtime",
+      "docker/minimal-runtime",
+      "docker/minimal-runtime",
+      "docker/minimal-runtime",
+      "docker/minimal-runtime",
+      "docker/minimal-runtime",
+      "docker/minimal-runtime",
+    ]);
+
+    const validAlpineDockerfile = [
+      "FROM node:26-alpine AS runtime-prep",
+      "FROM scratch AS runtime-base",
+      "COPY --from=runtime-prep / /",
+      "FROM runtime-base AS migrator",
+      "COPY --from=build-migrator /prod/migrator ./",
+      "USER node",
+      "FROM runtime-base AS worker",
+      "COPY --from=build-worker /prod/worker ./",
+      "USER node",
+      "FROM runtime-base AS deps-worker",
+      "COPY --from=build-deps-worker /prod/deps-worker ./",
+      "USER node",
+      "FROM runtime-base AS web",
+      "COPY --from=build-web /prod/web ./",
+      "USER nextjs",
+    ].join("\n");
+    expect(evalRel("deploy/alpine/Dockerfile", validAlpineDockerfile)).toStrictEqual([]);
   });
 });
