@@ -19,7 +19,7 @@
 | GitHub App (Admin → GitHub App) | `apps/web/src/app/(dashboard)/admin/github-app/page.tsx`, `server/actions/github-app.ts`, `server/github-app.ts`, `server/queries/github-app.ts`, `lib/github-app*.ts`, `components/admin/github-app-settings.tsx`, `app/api/github-app/manifest/callback/route.ts`; helpers in `packages/github/src/{app,app-hook}.ts`; loader `loadGitHubAppSettings` in `packages/db/src/instance-settings.ts` |
 | App webhook route | `apps/web/src/app/api/github-app/webhook/route.ts`, `server/github-app-webhook.ts` |
 | Repository permission checks | `apps/web/src/server/queries/dependencies.ts` (`checkRepoAccess`), `apps/deps-worker/src/processors/repo-access.ts` (`ownerHasPermission`, `revokePullRequestMode`) |
-| Dependencies switch (Admin → Dependencies) | `apps/web/src/app/(dashboard)/admin/dependencies/page.tsx`, `server/actions/dependencies-admin.ts` (`setDepsEnabledAction`), `server/deps-status.ts` |
+| Dependencies settings (Admin → Dependencies) | `apps/web/src/app/(dashboard)/admin/dependencies/page.tsx`, `server/actions/dependencies-admin.ts` (`setDepsEnabledAction`, `setDepsDefaultScanIntervalAction`), `server/deps-status.ts` |
 
 ## Rules
 
@@ -71,7 +71,7 @@ The App gives scoped write access (`contents` + `pull_requests`), short-lived to
 - **Tokens**: `createInstallationToken` narrows each token to one repository and the needed permissions (`contents: read` + `pull_requests: read` for scans, `contents: write` + `pull_requests: write` for updates, `metadata: read` for web checks). `deps-worker` caches them in memory until 5 minutes before expiry.
 - **Permission checks** (`User.githubLogin` cache; if missing or below the required permission, it is re-resolved from `githubId` with `GET /user/{id}` and saved): adding a private repository needs `read`+; choosing a PR mode, "Create PR", and **every** `deps-update` job need `write` / `maintain` / `admin`. Every scan of a private repository re-checks `read`. A project whose owner lost access falls back to `NOTIFY`, releases PR ownership, and the owner is notified.
 - **Webhooks** (optional): "Enable webhooks" (`enableGitHubAppWebhooksAction`, only for a public `https://` `APP_BASE_URL`) points the App hook at `<base>/api/github-app/webhook` with the saved secret (or a new random one via "Replace the secret"), stored only after GitHub accepts it. GitHub's API cannot activate the hook or subscribe to events, so the UI lists the manual steps (tick "Active", Push, and Pull request events). See [../CONTRACTS.md](../CONTRACTS.md#github-app-webhook-contract).
-- **Admin → Dependencies**: `setDepsEnabledAction` (super admin) flips `InstanceSettings.depsEnabled`; the page shows the `deps-worker` heartbeat, sandbox tool versions, App state, and instance-wide counts.
+- **Admin → Dependencies**: `setDepsEnabledAction` (super admin) flips `InstanceSettings.depsEnabled` and `setDepsDefaultScanIntervalAction` configures the default `scanIntervalHours` (6 h built-in default) for newly added projects; the page shows the `deps-worker` heartbeat, sandbox tool versions, App state, and instance-wide counts.
 
 ## Gotchas
 

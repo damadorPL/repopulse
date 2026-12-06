@@ -8,6 +8,7 @@ import {
   GitHubAppKeyUnreadableError,
   loadAdminSettingsSnapshot,
   loadBackfillOverrides,
+  loadDepsDefaultScanIntervalHours,
   loadDepsEnabled,
   loadGitHubAppSettings,
   loadGitHubAppWebhookSettings,
@@ -238,6 +239,14 @@ describe(loadDepsEnabled, () => {
     await expect(loadDepsEnabled(client(null))).resolves.toBeFalsy();
     await expect(loadDepsEnabled(client({ depsEnabled: false }))).resolves.toBeFalsy();
     await expect(loadDepsEnabled(client({ depsEnabled: true }))).resolves.toBeTruthy();
+  });
+});
+
+describe(loadDepsDefaultScanIntervalHours, () => {
+  it("returns null when the row or override is missing and the stored hours otherwise", async () => {
+    await expect(loadDepsDefaultScanIntervalHours(client(null))).resolves.toBeNull();
+    await expect(loadDepsDefaultScanIntervalHours(client({ depsDefaultScanIntervalHours: null }))).resolves.toBeNull();
+    await expect(loadDepsDefaultScanIntervalHours(client({ depsDefaultScanIntervalHours: 12 }))).resolves.toBe(12);
   });
 });
 

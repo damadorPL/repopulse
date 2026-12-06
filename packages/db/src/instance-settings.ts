@@ -261,6 +261,17 @@ export const loadDepsEnabled = async (client: Pick<PrismaClient, "instanceSettin
   return row?.depsEnabled ?? false;
 };
 
+/** Default dependency check interval in hours (Admin → Dependencies), or `null` when unset or missing. */
+export const loadDepsDefaultScanIntervalHours = async (
+  client: Pick<PrismaClient, "instanceSettings">,
+): Promise<number | null> => {
+  const row = await client.instanceSettings.findUnique({
+    where: { id: INSTANCE_SETTINGS_ID },
+    select: { depsDefaultScanIntervalHours: true },
+  });
+  return row?.depsDefaultScanIntervalHours ?? null;
+};
+
 /** Combined select for the Admin overview page (`/admin`) to read all settings in one query. */
 const ADMIN_OVERVIEW_SETTINGS_SELECT = {
   publicRegistration: true,

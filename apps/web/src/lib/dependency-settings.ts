@@ -94,7 +94,7 @@ export const SCAN_INTERVAL_OPTIONS: readonly { value: (typeof SCAN_INTERVAL_HOUR
   { value: 6, label: "Every 6 hours" },
   { value: 12, label: "Every 12 hours" },
   { value: 24, label: "Daily" },
-  { value: 168, label: "Weekly" },
+  { value: 48, label: "Every 48 hours" },
 ];
 
 export const DEPS_NOTIFICATION_LEVEL_OPTIONS: readonly {

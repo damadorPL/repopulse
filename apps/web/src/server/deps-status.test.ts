@@ -7,11 +7,17 @@ const prisma = {
   dependencyPullRequest: { count: vi.fn() },
 };
 const loadDepsEnabled = vi.fn();
+const loadDepsDefaultScanIntervalHours = vi.fn();
 const isGitHubAppConfigured = vi.fn();
 const isRealtimeConfigured = vi.fn(() => false);
 const getReadyRedis = vi.fn();
 
-vi.mock("@repopulse/db", () => ({ prisma, INSTANCE_SETTINGS_ID: 1, loadDepsEnabled }));
+vi.mock("@repopulse/db", () => ({
+  prisma,
+  INSTANCE_SETTINGS_ID: 1,
+  loadDepsDefaultScanIntervalHours,
+  loadDepsEnabled,
+}));
 vi.mock("@/server/queries/github-app", () => ({ isGitHubAppConfigured }));
 vi.mock("@/server/realtime", () => ({
   getReadyRedis,
@@ -23,11 +29,13 @@ const { invalidateDepsEnabledCache } = await import("@/server/deps-enabled-cache
 const {
   countOutdatedDependencyProjects,
   getDepsAdminView,
+  getDepsDefaultScanIntervalHours,
   getDepsSidebarInfo,
   isDepsEnabled,
   lockfileRegenerationAvailable,
   parseDepsWorkerHeartbeat,
   readDepsWorkerStatus,
+  resolveDepsDefaultScanIntervalHours,
 } = await import("./deps-status");
 
 describe("deps-status", () => {
@@ -138,6 +146,7 @@ describe("deps-status", () => {
     it("returns instance-wide numbers for the admin dependencies page", async () => {
       prisma.instanceSettings.findUnique.mockResolvedValueOnce({
         depsEnabled: true,
+        depsDefaultScanIntervalHours: 12,
         githubAppId: 123,
         githubAppSlug: "repopulse-bot",
         githubAppPrivateKeyEncrypted: "enc(pem)",
@@ -148,6 +157,7 @@ describe("deps-status", () => {
 
       await expect(getDepsAdminView()).resolves.toStrictEqual({
         enabled: true,
+        defaultScanIntervalHours: 12,
         worker: { state: "unknown" },
         appConfigured: true,
         projects: 12,
@@ -155,6 +165,20 @@ describe("deps-status", () => {
         outdatedProjects: 5,
         openPullRequests: 3,
       });
+    });
+  });
+
+  describe("getDepsDefaultScanIntervalHours", () => {
+    it("defaults to 6 hours when unset or invalid and returns valid stored hours", async () => {
+      expect(resolveDepsDefaultScanIntervalHours(null)).toBe(6);
+      expect(resolveDepsDefaultScanIntervalHours(7)).toBe(6);
+      expect(resolveDepsDefaultScanIntervalHours(24)).toBe(24);
+
+      loadDepsDefaultScanIntervalHours.mockResolvedValueOnce(null);
+      await expect(getDepsDefaultScanIntervalHours()).resolves.toBe(6);
+
+      loadDepsDefaultScanIntervalHours.mockResolvedValueOnce(48);
+      await expect(getDepsDefaultScanIntervalHours()).resolves.toBe(48);
     });
   });
 });

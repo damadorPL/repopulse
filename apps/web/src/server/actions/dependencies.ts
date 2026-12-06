@@ -64,7 +64,11 @@ import {
   toActionError,
 } from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
-import { isDepsEnabled, readLockfileRegenerationAvailable } from "@/server/deps-status";
+import {
+  getDepsDefaultScanIntervalHours,
+  isDepsEnabled,
+  readLockfileRegenerationAvailable,
+} from "@/server/deps-status";
 import { checkRepoAccess, loadAppCredentials, userDisplayName } from "@/server/queries/dependencies";
 import { getRedis, isRealtimeConfigured, RealtimeUnavailableError, withRedisTimeout } from "@/server/realtime";
 
@@ -587,6 +591,7 @@ export const addDependencyProjectsAction = async (
 
     let added: AddDependencyProjectsResult["added"] = [];
     if (toCreate.length > 0) {
+      const defaultScanIntervalHours = await getDepsDefaultScanIntervalHours();
       const now = new Date();
       const result = await prisma.$transaction(async (tx) => {
         const count = await tx.dependencyProject.count({ where: { userId: user.id } });
@@ -609,6 +614,7 @@ export const addDependencyProjectsAction = async (
                 isPrivate: repo.isPrivate,
                 repositoryId: repositoryIdByGithubId.get(repo.githubRepoId) ?? null,
                 updateMode,
+                scanIntervalHours: defaultScanIntervalHours,
                 notifyOnFirstScan,
                 scanStatus: "QUEUED",
                 nextScanAt: now,

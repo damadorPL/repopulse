@@ -25,7 +25,7 @@ vi.mock("@repopulse/github", () => ({
 }));
 
 const { readDepsEnabledCached } = await import("@/server/deps-enabled-cache");
-const { setDepsEnabledAction } = await import("./dependencies-admin");
+const { setDepsDefaultScanIntervalAction, setDepsEnabledAction } = await import("./dependencies-admin");
 
 describe("setDepsEnabledAction", () => {
   beforeEach(() => {
@@ -63,6 +63,46 @@ describe("setDepsEnabledAction", () => {
       error: { code: "INVALID_INPUT" },
     });
     await expect(setDepsEnabledAction({ enabled: true, extra: 1 } as never)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "INVALID_INPUT" },
+    });
+    expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("setDepsDefaultScanIntervalAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentUser.isSuperAdmin = true;
+  });
+
+  it("saves a valid default scan interval", async () => {
+    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 12 })).resolves.toStrictEqual({
+      ok: true,
+      data: { scanIntervalHours: 12 },
+    });
+    expect(prisma.instanceSettings.upsert).toHaveBeenCalledWith({
+      where: { id: 1 },
+      create: { id: 1, depsDefaultScanIntervalHours: 12 },
+      update: { depsDefaultScanIntervalHours: 12 },
+    });
+  });
+
+  it("is super admin only", async () => {
+    currentUser.isSuperAdmin = false;
+    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 6 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
+    expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsupported scan intervals", async () => {
+    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 8 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "INVALID_INPUT" },
+    });
+    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 6, extra: 1 } as never)).resolves.toMatchObject({
       ok: false,
       error: { code: "INVALID_INPUT" },
     });

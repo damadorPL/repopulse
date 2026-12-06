@@ -106,6 +106,7 @@ export {
   GitHubAppKeyUnreadableError,
   INSTANCE_SETTINGS_ID,
   loadAdminSettingsSnapshot,
+  loadDepsDefaultScanIntervalHours,
   loadDepsEnabled,
   loadGitHubAppSettings,
   loadGitHubAppWebhookSettings,

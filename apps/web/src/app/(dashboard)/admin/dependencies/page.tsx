@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { DepsEnabledToggle } from "@/components/admin/deps-enabled-toggle";
+import { DepsScanIntervalForm } from "@/components/admin/deps-scan-interval-form";
 import { DepsServicesRefresh } from "@/components/admin/deps-services-refresh";
 import { cn } from "@/lib/utils";
 import { getDepsAdminView } from "@/server/deps-status";
@@ -128,6 +129,8 @@ const AdminDependenciesPage = async () => {
       </div>
 
       <DepsEnabledToggle enabled={view.enabled} />
+
+      <DepsScanIntervalForm defaultScanIntervalHours={view.defaultScanIntervalHours} />
 
       <section aria-labelledby="deps-services-heading" className="space-y-3">
         <div className="flex items-center justify-between gap-3">

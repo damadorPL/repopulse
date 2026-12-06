@@ -43,6 +43,7 @@ const queueGetDeduplicationJobId = vi.fn();
 const queueGetJob = vi.fn();
 const queues: string[] = [];
 const checkRepoAccess = vi.fn();
+const getDepsDefaultScanIntervalHours = vi.fn();
 const isDepsEnabled = vi.fn();
 const readLockfileRegenerationAvailable = vi.fn();
 
@@ -83,7 +84,11 @@ vi.mock("@repopulse/github", async (importOriginal) => ({
   createAppOctokit: vi.fn(),
   getRepoInstallation: vi.fn(async () => null),
 }));
-vi.mock("@/server/deps-status", () => ({ isDepsEnabled, readLockfileRegenerationAvailable }));
+vi.mock("@/server/deps-status", () => ({
+  getDepsDefaultScanIntervalHours,
+  isDepsEnabled,
+  readLockfileRegenerationAvailable,
+}));
 vi.mock("@/server/queries/dependencies", () => ({
   checkRepoAccess,
   loadAppCredentials: vi.fn(async () => ({ state: "not_configured" })),
@@ -109,6 +114,7 @@ const repoData = (id: number, fullName: string, isPrivate = false) => {
 describe("dependencies actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getDepsDefaultScanIntervalHours.mockResolvedValue(6);
     isDepsEnabled.mockResolvedValue(true);
     readLockfileRegenerationAvailable.mockResolvedValue(true);
     queueGetDeduplicationJobId.mockResolvedValue(null);
@@ -164,6 +170,7 @@ describe("dependencies actions", () => {
           fullName: "acme/web",
           repositoryId: "r-web",
           updateMode: "NOTIFY",
+          scanIntervalHours: 6,
           notifyOnFirstScan: true,
           scanStatus: "QUEUED",
         }),

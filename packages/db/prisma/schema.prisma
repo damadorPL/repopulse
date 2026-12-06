@@ -184,6 +184,9 @@ model InstanceSettings {
   pollIntervalMinutes             Int?
   /// The Dependencies module (Admin → Dependencies). Off until the super admin enables it.
   depsEnabled                     Boolean  @default(false)
+  /// Default check interval in hours for newly added dependency projects (Admin → Dependencies).
+  /// `null` = built-in 6-hour default. Allowed values: 6, 12, 24, 48.
+  depsDefaultScanIntervalHours    Int?
   /// The RepoPulse GitHub App (Admin → GitHub App). Configured when id, slug and key are all set.
   githubAppId                     Int?
   githubAppSlug                   String?
@@ -488,8 +491,8 @@ model DependencyProject {
   rangeStrategy      DepsRangeStrategy       @default(BUMP)
   /// 1–20.
   maxOpenPrs         Int                     @default(5)
-  /// 6 / 12 / 24 / 168.
-  scanIntervalHours  Int                     @default(24)
+  /// 6 / 12 / 24 / 48.
+  scanIntervalHours  Int                     @default(6)
   notificationLevel  NotificationLevel       @default(MINOR_AND_UP)
   /// `[{ name: "pattern", versions?: "range" }]`, at most 50.
   ignoreRules        Json                    @default("[]")

@@ -10,7 +10,9 @@ export const MAX_IGNORE_RULES = 50;
 export const SCAN_COOLDOWN_MS = 5 * 60 * 1000;
 export const REGISTRY_CACHE_TTL_MS = 60 * 60 * 1000;
 export const REGISTRY_CONCURRENCY = 8;
-export const SCAN_INTERVAL_HOURS = [6, 12, 24, 168] as const;
+export const SCAN_INTERVAL_HOURS = [6, 12, 24, 48] as const;
+export type ScanIntervalHours = (typeof SCAN_INTERVAL_HOURS)[number];
+export const DEFAULT_DEPS_SCAN_INTERVAL_HOURS: ScanIntervalHours = 6;
 export const MIN_RELEASE_AGE_DAYS_MAX = 30;
 export const MAX_OPEN_PRS_MAX = 20;
 

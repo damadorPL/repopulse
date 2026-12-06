@@ -3,6 +3,13 @@
 All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
+## [0.9.9.1] — 2026-12-06 — Dependency check 6h default & admin interval control
+
+### Changed
+
+- **Default dependency check interval (`packages/db`, `packages/deps`, `apps/web`)**: Changed the default check interval for newly added dependency projects from 24 hours to 6 hours (`DependencyProject.scanIntervalHours` default `6`), updated allowed scan intervals to `6`, `12`, `24`, and `48` hours, added `InstanceSettings.depsDefaultScanIntervalHours` (migration `20261206151500_deps_default_scan_interval_6h`), and added the **Default check interval** control in **Admin → Dependencies**.
+- **Web UI packages (`apps/web`)**: Updated `radix-ui` (`1.8.1` → `1.8.2`) and `lucide-react` (`1.87.0` → `1.88.0`).
+
 ## [0.9.9.0] — 2026-12-05 — SSE shutdown cleanup & agent guide alignment
 
 ### Fixed

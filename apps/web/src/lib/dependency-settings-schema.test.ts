@@ -37,7 +37,7 @@ describe("dependencySettingsInput validation", () => {
         projectId: "p",
         minReleaseAgeDays: 30,
         maxOpenPrs: 20,
-        scanIntervalHours: 168,
+        scanIntervalHours: 48,
       }).success,
     ).toBeTruthy();
     expect(dependencySettingsInput.safeParse({ projectId: "p", minReleaseAgeDays: 31 }).success).toBeFalsy();

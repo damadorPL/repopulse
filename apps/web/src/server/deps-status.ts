@@ -1,8 +1,12 @@
 import { cache } from "react";
 
-import { INSTANCE_SETTINGS_ID, loadDepsEnabled, prisma } from "@repopulse/db";
-import { DEPS_WORKER_HEARTBEAT_KEY } from "@repopulse/deps/limits";
-import type { DepsWorkerHeartbeat } from "@repopulse/deps/limits";
+import { INSTANCE_SETTINGS_ID, loadDepsDefaultScanIntervalHours, loadDepsEnabled, prisma } from "@repopulse/db";
+import {
+  DEFAULT_DEPS_SCAN_INTERVAL_HOURS,
+  DEPS_WORKER_HEARTBEAT_KEY,
+  SCAN_INTERVAL_HOURS,
+} from "@repopulse/deps/limits";
+import type { DepsWorkerHeartbeat, ScanIntervalHours } from "@repopulse/deps/limits";
 
 import { readDepsEnabledCached } from "@/server/deps-enabled-cache";
 import { getReadyRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/realtime";
@@ -16,6 +20,13 @@ import { getReadyRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/
 export const isDepsEnabled = cache(
   async (): Promise<boolean> => await readDepsEnabledCached(async () => await loadDepsEnabled(prisma)),
 );
+
+export const resolveDepsDefaultScanIntervalHours = (stored: number | null | undefined): ScanIntervalHours =>
+  SCAN_INTERVAL_HOURS.find((hours) => hours === stored) ?? DEFAULT_DEPS_SCAN_INTERVAL_HOURS;
+
+/** Default check interval in hours for newly added dependency projects (built-in default: 6 h). */
+export const getDepsDefaultScanIntervalHours = async (): Promise<ScanIntervalHours> =>
+  resolveDepsDefaultScanIntervalHours(await loadDepsDefaultScanIntervalHours(prisma));
 
 /** The user's projects with at least one `OUTDATED` update (the sidebar badge). */
 export const countOutdatedDependencyProjects = async (userId: string): Promise<number> =>
@@ -102,6 +113,7 @@ export const readDepsWorkerStatus = async (): Promise<DepsWorkerStatus> => {
 
 export interface DepsAdminView {
   enabled: boolean;
+  defaultScanIntervalHours: ScanIntervalHours;
   worker: DepsWorkerStatus;
   appConfigured: boolean;
   projects: number;
@@ -118,6 +130,7 @@ export const getDepsAdminView = async (): Promise<DepsAdminView> => {
       where: { id: INSTANCE_SETTINGS_ID },
       select: {
         depsEnabled: true,
+        depsDefaultScanIntervalHours: true,
         githubAppId: true,
         githubAppSlug: true,
         githubAppPrivateKeyEncrypted: true,
@@ -136,6 +149,7 @@ export const getDepsAdminView = async (): Promise<DepsAdminView> => {
     Boolean(settings.githubAppPrivateKeyEncrypted);
   return {
     enabled: settings?.depsEnabled ?? false,
+    defaultScanIntervalHours: resolveDepsDefaultScanIntervalHours(settings?.depsDefaultScanIntervalHours),
     worker,
     appConfigured,
     projects,
