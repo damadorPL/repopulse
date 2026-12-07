@@ -5,7 +5,7 @@ Allowlist forward proxy for `deps-sandbox` (Slice 08 §3.10.4). `deps-sandbox` s
 - `registry.npmjs.org`, `registry.yarnpkg.com` (npm, pnpm, Bun)
 - `pypi.org`, `files.pythonhosted.org` (uv, Poetry)
 
-Everything else is denied: plain HTTP, other hosts or ports, raw IPs, and any name that resolves to a private, loopback, link-local or multicast address. Nothing is cached. The access log has one line per request (time, client, method, `host:port`, status) and no query strings.
+Everything else is denied: plain HTTP, other hosts or ports, raw IPs, and any name that resolves to a private, loopback, link-local or multicast address. Nothing is cached, and Squid's ICMP `pinger`, NetDB state persistence, and cache digests are disabled. The access log has one line per request (time, client, method, `host:port`, status) with no query strings, excluding loopback headerless TCP healthchecks.
 
 ## Image
 

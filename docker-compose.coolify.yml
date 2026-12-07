@@ -64,8 +64,21 @@ services:
     image: redis:8-alpine
     restart: unless-stopped
     mem_limit: 256m
-    # CRITICAL: maxmemory-policy noeviction is required for BullMQ stability
-    command: redis-server --appendonly yes --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
+    # CRITICAL: maxmemory-policy noeviction is required for BullMQ stability.
+    # --save "" disables redundant RDB snapshots (AOF uses an RDB preamble by default).
+    # --off-cpu-tracking no avoids noisy scheduler-preemption warnings on shared hosts (Redis 8.12+).
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --save
+      - ""
+      - --off-cpu-tracking
+      - "no"
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD}
     volumes:
       - redis_data:/data
     healthcheck:

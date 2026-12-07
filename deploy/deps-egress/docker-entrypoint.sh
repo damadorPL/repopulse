@@ -8,7 +8,7 @@ mkdir -p /var/log/squid /var/spool/squid
 touch /var/log/squid/access.log /var/log/squid/cache.log
 chown -R proxy:proxy /var/log/squid /var/spool/squid
 
-tail -n 0 -F /var/log/squid/access.log /var/log/squid/cache.log &
+tail -q -n 0 -F /var/log/squid/access.log /var/log/squid/cache.log &
 TAIL_PID=$!
 
 squid -N -f /etc/squid/squid.conf &
