@@ -40,7 +40,7 @@
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
-    "turbo": "2.11.13",
+    "turbo": "2.11.14",
     "typescript": "catalog:",
     "ultracite": "8.3.2",
     "vitest": "catalog:"
