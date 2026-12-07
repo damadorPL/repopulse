@@ -7,7 +7,7 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ### Fixed
 
-- **`deps-egress` runtime logs (`deploy/deps-egress`)**: Excluded loopback headerless TCP healthcheck probes (`error:transaction-end-before-headers`) from Squid's `access.log`, disabled Squid's unprivileged ICMP `pinger` (eliminating startup `FATAL: Unable to open any ICMP sockets`), NetDB state saves, and unused cache digests, and passed `-q` to `tail` in `docker-entrypoint.sh`.
+- **`deps-egress` runtime logs (`deploy/deps-egress`, `docker-compose.coolify.yml`)**: Switched the `deps-egress` healthcheck from a raw TCP socket probe to an HTTP proxy `HEAD` probe (`403`) and silenced loopback healthchecks with `access_log none healthcheck` (eliminating `error:transaction-end-before-headers`), disabled Squid's unprivileged ICMP `pinger` (eliminating startup `FATAL: Unable to open any ICMP sockets`), NetDB state saves, and unused cache digests, and passed `-q` to `tail` in `docker-entrypoint.sh`.
 - **`redis` runtime logs (`docker-compose.coolify.yml`, `docker-compose.dev.yml`)**: Disabled redundant periodic RDB `BGSAVE` snapshots (`--save ""`, relying on AOF with RDB preamble) and Redis 8 `off-cpu-tracking` (`--off-cpu-tracking no`) to stop 5-minute fork churn and shared-host off-CPU warning spam.
 
 ## [0.9.9.1] — 2026-12-06 — Dependency check 6h default & admin interval control

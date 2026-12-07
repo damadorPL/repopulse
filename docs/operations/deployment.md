@@ -15,7 +15,7 @@
 | `worker` | `deploy/alpine/Dockerfile` target `worker` (`node dist/index.js`) | Jobs, health on 3001. `stop_grace_period: 30s` | `wget localhost:3001/health` |
 | `deps-worker` | `deploy/alpine/Dockerfile` target `deps-worker` (`node dist/index.js`, user `node`) | Dependency scans, PRs, notifications; health on 3002. Networks `default` + `deps_sandbox`. `stop_grace_period: 30s` | `wget localhost:3002/health` |
 | `deps-sandbox` | `apps/deps-sandbox/Dockerfile` (`node:26-trixie-slim`, Python 3.13, `tini`, uid `10001`) | Lockfile regeneration on 3003. Network `deps_sandbox` only. `stop_grace_period: 30s` | Bash `/dev/tcp` `GET /health` |
-| `deps-egress` | `deploy/deps-egress/Dockerfile`: `ubuntu/squid:6.6-24.04_edge` pinned by digest with `squid.conf` baked in | Sandbox's only outbound route (port 3128; healthchecks excluded from access log, ICMP pinger disabled). Networks `default` + `deps_sandbox` (alias `deps-egress`) | TCP `:3128` |
+| `deps-egress` | `deploy/deps-egress/Dockerfile`: `ubuntu/squid:6.6-24.04_edge` pinned by digest with `squid.conf` baked in | Sandbox's only outbound route (port 3128; healthchecks excluded from access log, ICMP pinger disabled). Networks `default` + `deps_sandbox` (alias `deps-egress`) | Bash `/dev/tcp` `HEAD :3128` (`403`) |
 
 Startup order: `postgres` healthy → `migrator` completed successfully; once `postgres` and `redis` are healthy and `migrator` has exited 0, `web`, `worker`, and `deps-worker` start. `deps-sandbox` and `deps-egress` have no database dependency and start right away.
 

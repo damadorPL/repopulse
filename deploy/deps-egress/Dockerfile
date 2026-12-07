@@ -8,5 +8,5 @@ COPY squid.conf /etc/squid/squid.conf
 COPY docker-entrypoint.sh /usr/local/bin/deps-egress-entrypoint
 RUN sed -i 's/\r$//' /usr/local/bin/deps-egress-entrypoint && chmod 0555 /usr/local/bin/deps-egress-entrypoint
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3128"]
+  CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3128 && printf 'HEAD http://127.0.0.1/ HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n' >&3 && IFS= read -r status <&3 && case \"$status\" in *' 403 '*) exit 0;; *) exit 1;; esac"]
 ENTRYPOINT ["/usr/local/bin/deps-egress-entrypoint"]
