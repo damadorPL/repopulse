@@ -46,6 +46,12 @@ const resolveApplicationName = (): string => {
   return "repopulse";
 };
 
+const formatPgError = (err: Error): string => {
+  const pgCode = "code" in err && typeof err.code === "string" && err.code.length > 0 ? err.code : null;
+  const message = err.message.length > 0 ? err.message : err.name;
+  return pgCode === null ? message : `${message} (code ${pgCode})`;
+};
+
 /**
  * Prisma 7 uses the Rust-free query compiler and connects through a driver
  * adapter (node-postgres here) instead of a native query engine.
@@ -68,10 +74,10 @@ const createPrismaClient = (): PrismaClient => {
     },
     {
       onPoolError: (err) => {
-        console.error("[db] idle pool client error", err);
+        console.error(`[db] idle pool client error: ${formatPgError(err)}`);
       },
       onConnectionError: (err) => {
-        console.error("[db] connection error", err);
+        console.error(`[db] connection error: ${formatPgError(err)}`);
       },
     },
   );

@@ -10,7 +10,7 @@ x-redis-url: &redis-url redis://:${REDIS_PASSWORD}@redis:6379
 
 services:
   postgres:
-    image: postgres:19-alpine3.24
+    image: postgres:19-alpine3.25
     restart: unless-stopped
     command:
       - postgres

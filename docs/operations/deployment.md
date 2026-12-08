@@ -8,7 +8,7 @@
 
 | Service | Image / build | Purpose | Health |
 | --- | --- | --- | --- |
-| `postgres` | `postgres:19-alpine3.24` with tuned `postgres -c …` flags, volume `postgres_data:/var/lib/postgresql`, `shm_size: 256m`, `stop_grace_period: 60s` | State (tuned for SSD/OLTP, `pg_stat_statements`, slow-query/lock logging) | `pg_isready` (`start_period: 30s`) |
+| `postgres` | `postgres:19-alpine3.25` with tuned `postgres -c …` flags, volume `postgres_data:/var/lib/postgresql`, `shm_size: 256m`, `stop_grace_period: 60s` | State (tuned for SSD/OLTP, `pg_stat_statements`, slow-query/lock logging) | `pg_isready` (`start_period: 30s`) |
 | `redis` | `redis:8-alpine`, `--appendonly yes --save "" --off-cpu-tracking no --maxmemory-policy noeviction --requirepass`, volume `redis_data` | BullMQ + Pub/Sub. **`noeviction` is required by BullMQ** | `redis-cli ping` |
 | `migrator` | `deploy/alpine/Dockerfile` target `migrator` | `prisma migrate deploy` + `bootstrap-app-role.js`, exits 0 (`restart: "no"`) | — |
 | `web` | `deploy/alpine/Dockerfile` target `web` (standalone Next output, `node apps/web/server.js`, user `nextjs`, `HOSTNAME="::"`) | UI and SSE on 3000. `stop_grace_period: 20s` | `wget localhost:3000/api/health` |
@@ -81,7 +81,7 @@ To open the UI from the host at `http://localhost:3000`, pass a local override f
 
 ## Baseline & Existing Databases
 
-- **Current baseline:** Fresh installs initialize directly on PostgreSQL 19 (`postgres:19-alpine3.24`) and the squashed Prisma baseline migration `20261128000000_init`.
+- **Current baseline:** Fresh installs initialize directly on PostgreSQL 19 (`postgres:19-alpine3.25`) and the squashed Prisma baseline migration `20261128000000_init`.
 - **Existing databases:** If an existing PostgreSQL 19 database already has the previous schema applied, mark the squashed baseline as applied once before running `prisma migrate deploy`: `cd packages/db && npx prisma migrate resolve --applied 20261128000000_init`.
 
 ## External PostgreSQL, Backups & Diagnostics

@@ -118,13 +118,13 @@ describe("db client configuration", () => {
     expect(pgOptions.onConnectionError).toBeTypeOf("function");
 
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const poolErr = new Error("pool boom");
+    const poolErr = Object.assign(new Error("pool boom"), { code: "57P01", client: { secretKey: 123 } });
     const connErr = new Error("conn boom");
     pgOptions.onPoolError?.(poolErr);
     pgOptions.onConnectionError?.(connErr);
     expect(errorSpy.mock.calls).toStrictEqual([
-      ["[db] idle pool client error", poolErr],
-      ["[db] connection error", connErr],
+      ["[db] idle pool client error: pool boom (code 57P01)"],
+      ["[db] connection error: conn boom"],
     ]);
 
     expect(hoisted.PrismaClientMock).toHaveBeenCalledOnce();

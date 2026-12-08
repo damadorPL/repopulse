@@ -5,6 +5,14 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **PostgreSQL image (`docker-compose.coolify.yml`, `docker-compose.dev.yml`)**: Updated PostgreSQL from `postgres:19-alpine3.24` to `postgres:19-alpine3.25`.
+
+### Fixed
+
+- **Database pool error logging (`packages/db`)**: Formatted `onPoolError` and `onConnectionError` as single-line messages with optional SQLSTATE `code` instead of logging the raw `pg` error object (which dumped ~90 lines of attached `pg.Client` internals including `connectionParameters`, `processID`, and `secretKey`).
+
 ## [0.9.9.2] — 2026-12-08 — pnpm workspace catalog support & deploy log cleanup
 
 ### Added
