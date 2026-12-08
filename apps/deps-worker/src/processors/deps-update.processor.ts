@@ -842,9 +842,10 @@ const finalizeUpdatePr = async (params: {
   const { prisma } = deps;
   const { groupKey } = job.data;
 
-  // Step 7: the pull request.
-  const appBaseUrl = deps.appBaseUrl ?? resolveAppBaseUrl();
-  const projectUrl = `${appBaseUrl}/dependencies/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  // Step 7: the pull request. Omit the RepoPulse settings URL on public repos so the instance host/IP is not leaked.
+  const projectUrl = repo.isPrivate
+    ? `${deps.appBaseUrl ?? resolveAppBaseUrl()}/dependencies/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`
+    : null;
   const pr = await github.upsertPullRequest(octokit, {
     owner: repo.owner,
     repo: repo.name,

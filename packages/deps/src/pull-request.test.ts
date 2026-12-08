@@ -106,6 +106,16 @@ describe(buildPrBody, () => {
     expect(body.endsWith("<!-- repopulse:deps:all -->")).toBeTruthy();
   });
 
+  it("omits the settings link when projectUrl is omitted", () => {
+    const body = buildPrBody({
+      groupKey: "all",
+      updates: [react],
+    });
+    expect(body).toContain("Opened by RepoPulse");
+    expect(body).not.toContain("settings:");
+    expect(body.endsWith("<!-- repopulse:deps:all -->")).toBeTruthy();
+  });
+
   it("defuses @mentions outside code spans and URLs", () => {
     const body = buildPrBody({
       groupKey: "all",

@@ -5,8 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.3] — 2026-12-08 — Anonymous public PRs & standalone Oxlint/Oxfmt config
+
 ### Changed
 
+- **Tooling (`package.json`, `oxlint.config.ts`, `oxfmt.config.ts`)**: Removed `ultracite` by inlining the `oxlint` and `oxfmt` presets directly into `oxlint.config.ts` and `oxfmt.config.ts`, and updated `pnpm check` / `pnpm fix` to invoke `oxlint` and `oxfmt` directly.
+- **Public repo dependency PRs (`packages/deps`, `apps/deps-worker`)**: Omitted the RepoPulse `settings:` project URL from the pull request footer on public repositories (`!repo.isPrivate`) so public PRs do not expose the instance host or IP address; private repositories keep the direct settings link.
 - **PostgreSQL image (`docker-compose.coolify.yml`, `docker-compose.dev.yml`)**: Updated PostgreSQL from `postgres:19-alpine3.24` to `postgres:19-alpine3.25`.
 
 ### Fixed

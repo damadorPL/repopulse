@@ -63,6 +63,7 @@ const setup = (
     user?: Record<string, unknown>;
     owner?: boolean;
     installed?: boolean;
+    isPrivate?: boolean;
     sandbox?: SandboxClient | null;
     registry?: ReturnType<typeof fakeRegistry>;
   } = {},
@@ -85,7 +86,10 @@ const setup = (
     events: ["DEPENDENCY_PULL_REQUESTS"],
   });
   const files = options.files ?? { "requirements.txt": HASHED_REQUIREMENTS, "README.md": "# widget\n" };
-  const github = createFakeGitHub({ files });
+  const github = createFakeGitHub({
+    files,
+    ...(options.isPrivate === undefined ? {} : { isPrivate: options.isPrivate }),
+  });
   if (!options.files) {
     seedRows(prisma, { path: "requirements.txt", packageManager: "PIP", ecosystem: "PYPI" }, [
       { name: "requests", declared: "==2.31.0", currentVersion: "2.31.0", targetVersion: "2.32.3", level: "MINOR" },
@@ -465,8 +469,8 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     const pr = firstRow(github.prs);
     expect(pr).toMatchObject({ head: BRANCH, base: "main", title: "chore(deps): update requests to 2.32.3" });
     expect(pr.body).toContain("<!-- repopulse:deps:all -->");
-    expect(pr.body).toContain("https://pulse.example.com/dependencies/acme/widget");
-    expect(pr.body).not.toContain("inst-token");
+    expect(pr.body).toContain("Opened by RepoPulse");
+    expect(pr.body).not.toMatch(/pulse\.example\.com|settings:|inst-token/u);
     expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
       groupKey: "all",
       branch: BRANCH,
@@ -475,6 +479,14 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       headSha: github.branches.get(BRANCH),
       targets: ["requirements.txt#requests@2.32.3"],
     });
+  });
+
+  it("includes the RepoPulse settings link in the PR body for private repositories", async () => {
+    const { deps, github } = setup({ isPrivate: true, project: { isPrivate: true } });
+    await processDepsUpdate(updateJob(), deps);
+
+    const pr = firstRow(github.prs);
+    expect(pr.body).toContain("Opened by RepoPulse · settings: https://pulse.example.com/dependencies/acme/widget");
   });
 
   it("emits SSE event and notification job when opening a PR", async () => {

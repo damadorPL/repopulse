@@ -1,8 +1,13 @@
 import { defineConfig } from "oxfmt";
-import ultracite from "ultracite/oxfmt";
 
 export default defineConfig({
-  ...ultracite,
+  arrowParens: "always",
+  bracketSameLine: false,
+  bracketSpacing: true,
+  endOfLine: "lf",
+  jsxSingleQuote: false,
+  proseWrap: "never",
+  quoteProps: "as-needed",
   printWidth: 120,
   tabWidth: 2,
   useTabs: false,
@@ -32,9 +37,10 @@ export default defineConfig({
     functions: ["cn", "cva", "clsx"],
   },
   ignorePatterns: [
-    ...ultracite.ignorePatterns,
     "**/node_modules/**",
     "**/dist/**",
+    "**/build/**",
+    "**/out/**",
     "**/.next/**",
     "**/.turbo/**",
     "**/coverage/**",

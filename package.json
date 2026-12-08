@@ -30,8 +30,8 @@
     "deps:sandbox:check": "node scripts/check-sandbox-updates.mjs",
     "services:up": "docker compose -f docker-compose.dev.yml up -d --wait",
     "services:down": "docker compose -f docker-compose.dev.yml down",
-    "check": "ultracite check",
-    "fix": "ultracite fix"
+    "check": "oxlint . && oxfmt --check .",
+    "fix": "oxlint --fix . && oxfmt ."
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -42,7 +42,6 @@
     "oxlint-tsgolint": "7.0.2009",
     "turbo": "2.11.14",
     "typescript": "catalog:",
-    "ultracite": "8.3.2",
     "vitest": "catalog:"
   }
 }

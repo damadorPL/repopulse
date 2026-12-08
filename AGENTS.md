@@ -19,8 +19,8 @@ pnpm check:guardrails              # Run RepoPulse architectural, security, migr
 pnpm --filter "./packages/*" build # Rebuild workspace packages' dist/ outputs
 pnpm typecheck                     # tsc --noEmit across all workspaces and scripts/
 pnpm lint                          # oxlint . (typeAware + denyWarnings in oxlint.config.ts)
-pnpm check                         # ultracite check (formatting + lint)
-pnpm fix                           # ultracite fix (auto-format + safe fixes)
+pnpm check                         # oxlint . && oxfmt --check . (lint + formatting)
+pnpm fix                           # oxlint --fix . && oxfmt . (safe fixes + auto-format)
 pnpm format:check                  # Verify Oxfmt formatting (run `pnpm format` to fix)
 pnpm test                          # Vitest across all workspaces and scripts/
 pnpm --filter @repopulse/web build # Production Next.js build (required for web changes)

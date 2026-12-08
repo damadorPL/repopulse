@@ -148,8 +148,8 @@ export interface PrBodyInput {
   updates: readonly PrUpdate[];
   /** Updates of this group left out of the PR (shown as notes). */
   skipped?: readonly SkippedUpdate[];
-  /** Project page in RepoPulse (settings link in the footer). */
-  projectUrl: string;
+  /** Project page in RepoPulse (settings link in the footer; omitted on public repositories). */
+  projectUrl?: string | null;
 }
 
 const compareStrings = (a: string, b: string): number => {
@@ -161,8 +161,8 @@ const compareStrings = (a: string, b: string): number => {
 
 /**
  * Markdown body: a table (dependency, manifest, from → to, level, released, changelog), notes for skipped
- * updates, the footer "Opened by RepoPulse · settings: <project URL>" and the hidden marker. Never longer than
- * {@link PR_BODY_MAX_LENGTH}: extra rows are summarized.
+ * updates, the footer ("Opened by RepoPulse", plus "· settings: <project URL>" when {@link PrBodyInput.projectUrl} is
+ * provided) and the hidden marker. Never longer than {@link PR_BODY_MAX_LENGTH}: extra rows are summarized.
  */
 export const buildPrBody = (input: PrBodyInput): string => {
   const header = [
@@ -187,7 +187,9 @@ export const buildPrBody = (input: PrBodyInput): string => {
       );
     }
   }
-  const footer = ["", "---", `Opened by RepoPulse · settings: ${input.projectUrl}`, "", depsPrMarker(input.groupKey)];
+  const projectUrl = input.projectUrl?.trim() ?? "";
+  const attribution = projectUrl === "" ? "Opened by RepoPulse" : `Opened by RepoPulse · settings: ${projectUrl}`;
+  const footer = ["", "---", attribution, "", depsPrMarker(input.groupKey)];
   const budget = PR_BODY_MAX_LENGTH - [...header, ...footer].join("\n").length - 200;
   const kept: string[] = [];
   let used = 0;
