@@ -1,10 +1,38 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc"],
+  "plugins": ["typescript", "unicorn", "oxc", "react", "nextjs", "promise", "jsx-a11y", "import"],
+  "options": {
+    "typeAware": true,
+    "denyWarnings": true
+  },
+  "settings": {
+    "next": {
+      "rootDir": ["apps/web/"]
+    },
+    "react": {
+      "version": "19.3"
+    }
+  },
   "categories": {
     "correctness": "error"
   },
-  "rules": {},
+  "rules": {
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": "off",
+    "nextjs/no-img-element": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.{ts,tsx}", "scripts/tests/**/*.ts"],
+      "plugins": ["vitest"],
+      "rules": {
+        "vitest/require-mock-type-parameters": "off",
+        "vitest/valid-title": "off",
+        "vitest/no-conditional-expect": "off",
+        "typescript/unbound-method": "off"
+      }
+    }
+  ],
   "env": {
     "builtin": true
   }
