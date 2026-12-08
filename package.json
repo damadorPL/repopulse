@@ -38,7 +38,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "eslint-plugin-better-tailwindcss": "4.11.0",
     "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "turbo": "2.11.14",
     "typescript": "catalog:",
