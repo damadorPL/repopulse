@@ -19,6 +19,7 @@ import {
 } from "./lockfiles/fixtures.test-data.js";
 import { readLockfile } from "./lockfiles/index.js";
 import { parsePackageJson } from "./manifests/package-json.js";
+import { parsePnpmWorkspace, pnpmCatalogLockfileKey } from "./manifests/pnpm-workspace.js";
 import { parsePyproject } from "./manifests/pyproject.js";
 import { parseRequirements } from "./manifests/requirements.js";
 import type { ParsedDependency } from "./types.js";
@@ -58,6 +59,8 @@ const scan = async (files: Record<string, string>, extra: string[] = []) => {
     let pins = new Map<string, string>();
     if (manifest.format === "package.json") {
       ({ dependencies } = parsePackageJson(text, manifest.path));
+    } else if (manifest.format === "pnpm-workspace") {
+      ({ dependencies } = parsePnpmWorkspace(text, manifest.path));
     } else if (manifest.format === "pyproject") {
       ({ dependencies } = parsePyproject(text, manifest.path));
     } else {
@@ -88,7 +91,8 @@ const scan = async (files: Record<string, string>, extra: string[] = []) => {
         name: d.name,
         kind: d.group ? `${d.kind}/${d.group}` : d.kind,
         declared: d.declared,
-        current: pins.get(d.name) ?? null,
+        current:
+          pins.get(manifest.format === "pnpm-workspace" ? pnpmCatalogLockfileKey(d.group, d.name) : d.name) ?? null,
         supported: d.supported,
       })),
     });
@@ -235,9 +239,11 @@ describe("fixture repositories (§4 Part A)", () => {
     expect({
       rootCurrent: root?.rows[0]?.current,
       workspaceMembers: root?.manifest.workspaceMembers,
+      hasWorkspaceManifest: byPath.has("pnpm-workspace.yaml"),
     }).toStrictEqual({
       rootCurrent: "5.4.5",
       workspaceMembers: ["apps/web/package.json"],
+      hasWorkspaceManifest: false,
     });
     // Negated glob: not a member, its own (lockfile-less) project.
     expect(ignored?.manifest).toMatchObject({
@@ -245,6 +251,60 @@ describe("fixture repositories (§4 Part A)", () => {
       lockfilePath: null,
       workspaceRoot: null,
     });
+  });
+
+  it("detects pnpm-workspace.yaml as a manifest when it defines catalog or catalogs", async () => {
+    const lockWithCatalog = [
+      PNPM_LOCK_V9,
+      "catalogs:",
+      "  default:",
+      "    zod:",
+      "      specifier: ^3.23.0",
+      "      version: 3.23.8",
+      "  react19:",
+      "    react:",
+      "      specifier: ^19.0.0",
+      "      version: 19.1.0",
+      "",
+    ].join("\n");
+    const { result } = await scan({
+      "package.json": JSON.stringify({ name: "root", packageManager: "pnpm@9.12.0" }),
+      "pnpm-workspace.yaml":
+        "packages:\n  - 'apps/*'\ncatalog:\n  zod: ^3.23.0\ncatalogs:\n  react19:\n    react: ^19.0.0\n",
+      "apps/web/package.json": JSON.stringify({ dependencies: { zod: "catalog:" } }),
+      "pnpm-lock.yaml": lockWithCatalog,
+    });
+    const catalog = result.find((r) => r.manifest.path === "pnpm-workspace.yaml");
+    expect(catalog?.manifest).toMatchObject({
+      format: "pnpm-workspace",
+      ecosystem: "NPM",
+      packageManager: "PNPM",
+      lockfilePath: "pnpm-lock.yaml",
+    });
+    expect(catalog?.rows).toStrictEqual([
+      { name: "zod", kind: "GROUP/catalog", declared: "^3.23.0", current: "3.23.8", supported: true },
+      { name: "react", kind: "GROUP/catalog:react19", declared: "^19.0.0", current: "19.1.0", supported: true },
+    ]);
+
+    const explicitWithoutWorkspace = detectManifests(
+      treeOf({
+        "pnpm-workspace.yaml": "catalog:\n  zod: ^3.23.0\n",
+        "apps/web/package.json": "{}",
+      }),
+      { manifestPaths: ["apps/web/package.json"] },
+    );
+    expect(explicitWithoutWorkspace.workspaceCatalogCandidates).toStrictEqual([]);
+    expect(explicitWithoutWorkspace.candidates.map((c) => c.path)).toStrictEqual(["apps/web/package.json"]);
+
+    const explicitWorkspace = detectManifests(
+      treeOf({
+        "pnpm-workspace.yaml": "catalog:\n  zod: ^3.23.0\n",
+      }),
+      { manifestPaths: ["pnpm-workspace.yaml"] },
+    );
+    expect(explicitWorkspace.candidates.map((c) => [c.path, c.format])).toStrictEqual([
+      ["pnpm-workspace.yaml", "pnpm-workspace"],
+    ]);
   });
 
   it("Bun with the text bun.lock", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { MAX_LOCKFILE_BYTES } from "../limits.js";
+import { PNPM_CATALOG_IMPORTER } from "../manifests/pnpm-workspace.js";
 import { readBunLock } from "./bun-lock.js";
 import { oversizeWarning, splitNameAtVersion } from "./common.js";
 import {
@@ -89,6 +90,42 @@ describe(readPnpmLock, () => {
     expect(entries(readPnpmLock(PNPM_LOCK_V9, "apps/web").versions)).toStrictEqual([
       ["react", "18.2.0"],
       ["react-dom", "18.2.0"],
+    ]);
+  });
+
+  it("reads top-level catalogs and falls back to importer catalog: specifiers", () => {
+    const catalogLock = [
+      "lockfileVersion: '9.0'",
+      "catalogs:",
+      "  default:",
+      "    react:",
+      "      specifier: ^18.2.0",
+      "      version: 18.2.0",
+      "    zod:",
+      "      specifier: ^3.23.0",
+      "      version: 3.23.8(typescript@5.4.5)",
+      "  react19:",
+      "    react:",
+      "      specifier: ^19.0.0",
+      "      version: 19.1.0",
+      "importers:",
+      "  apps/web:",
+      "    dependencies:",
+      "      react:",
+      "        specifier: 'catalog:'",
+      "        version: 18.2.0",
+      "      fallbackPkg:",
+      "        specifier: 'catalog:tools'",
+      "        version: 2.1.0_react@18.2.0",
+      "",
+    ].join("\n");
+    const result = readPnpmLock(catalogLock, PNPM_CATALOG_IMPORTER);
+    expect(result.formatVersion).toBe("9.0");
+    expect(entries(result.versions)).toStrictEqual([
+      ["default\0react", "18.2.0"],
+      ["default\0zod", "3.23.8"],
+      ["react19\0react", "19.1.0"],
+      ["tools\0fallbackPkg", "2.1.0"],
     ]);
   });
 

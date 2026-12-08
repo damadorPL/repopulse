@@ -1,6 +1,7 @@
 /** `pnpm-lock.yaml` reader (v6 – v9 importer layout, plus the older `specifiers` layout and pnpm 11+ multi-document streams). */
 import { parseAllDocuments } from "yaml";
 
+import { parsePnpmCatalogRef, PNPM_CATALOG_IMPORTER } from "../manifests/pnpm-workspace.js";
 import { isRecord } from "../util.js";
 import { formatLockfileVersion, guardPrepareLockfile } from "./common.js";
 import type { LockfileVersions, PreparedLockfile } from "./common.js";
@@ -28,6 +29,59 @@ const extractPnpmRawVersion = (value: unknown): string | null => {
     return value.version;
   }
   return null;
+};
+
+const readDependencySection = (
+  section: unknown,
+  onEntry: (name: string, value: unknown, version: string) => void,
+): void => {
+  if (!isRecord(section)) {
+    return;
+  }
+  for (const [name, value] of Object.entries(section)) {
+    const raw = extractPnpmRawVersion(value);
+    const version = raw === null ? null : stripPnpmVersionSuffix(raw);
+    if (version !== null && version !== "") {
+      onEntry(name, value, version);
+    }
+  }
+};
+
+const readCatalogVersions = (
+  catalogs: Record<string, unknown> | null,
+  importers: Record<string, unknown> | null,
+): Map<string, string> => {
+  const versions = new Map<string, string>();
+  if (catalogs) {
+    for (const [catalogName, entries] of Object.entries(catalogs)) {
+      readDependencySection(entries, (name, _value, version) => {
+        versions.set(`${catalogName}\0${name}`, version);
+      });
+    }
+  }
+  if (importers) {
+    for (const entry of Object.values(importers)) {
+      if (!isRecord(entry)) {
+        continue;
+      }
+      for (const key of DEPENDENCY_KEYS) {
+        readDependencySection(entry[key], (name, value, version) => {
+          if (!isRecord(value) || typeof value.specifier !== "string") {
+            return;
+          }
+          const catalogName = parsePnpmCatalogRef(value.specifier);
+          if (catalogName === null) {
+            return;
+          }
+          const compositeKey = `${catalogName}\0${name}`;
+          if (!versions.has(compositeKey)) {
+            versions.set(compositeKey, version);
+          }
+        });
+      }
+    }
+  }
+  return versions;
 };
 
 /** Parses `pnpm-lock.yaml` once and allows reading any importer without re-parsing YAML. */
@@ -58,9 +112,14 @@ export const preparePnpmLock = (text: string, path = "pnpm-lock.yaml"): Prepared
     }
     const formatVersion = formatLockfileVersion(data.lockfileVersion);
     const importers = isRecord(data.importers) ? data.importers : null;
+    const catalogs = isRecord(data.catalogs) ? data.catalogs : null;
 
     return {
       readFor(importer) {
+        if (importer === PNPM_CATALOG_IMPORTER) {
+          return { versions: readCatalogVersions(catalogs, importers), formatVersion, warnings: [] };
+        }
+
         const importerKey = importer === "" ? "." : importer;
         let entry: unknown;
         if (importers) {
@@ -71,17 +130,9 @@ export const preparePnpmLock = (text: string, path = "pnpm-lock.yaml"): Prepared
         const versions = new Map<string, string>();
         if (isRecord(entry)) {
           for (const key of DEPENDENCY_KEYS) {
-            const section = entry[key];
-            if (!isRecord(section)) {
-              continue;
-            }
-            for (const [name, value] of Object.entries(section)) {
-              const raw = extractPnpmRawVersion(value);
-              const version = raw === null ? null : stripPnpmVersionSuffix(raw);
-              if (version !== null && version !== "") {
-                versions.set(name, version);
-              }
-            }
+            readDependencySection(entry[key], (name, _value, version) => {
+              versions.set(name, version);
+            });
           }
         }
         return { versions, formatVersion, warnings: [] };

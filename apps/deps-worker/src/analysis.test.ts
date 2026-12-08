@@ -565,4 +565,133 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
       ]),
     );
   });
+
+  it("analyzes pnpm-workspace.yaml catalogs, omits resolved catalog: refs from package.json, and enforces registry policy", async () => {
+    const pnpmLock = [
+      "lockfileVersion: '9.0'",
+      "catalogs:",
+      "  default:",
+      "    zod:",
+      "      specifier: ^3.23.0",
+      "      version: 3.23.8",
+      "    react:",
+      "      specifier: ^18.2.0",
+      "      version: 18.2.0",
+      "  react19:",
+      "    react:",
+      "      specifier: ^19.0.0",
+      "      version: 19.0.0",
+      "importers:",
+      "  .:",
+      "    devDependencies:",
+      "      zod:",
+      "        specifier: 'catalog:'",
+      "        version: 3.23.8",
+      "  apps/web:",
+      "    dependencies:",
+      "      react:",
+      "        specifier: 'catalog:react19'",
+      "        version: 19.0.0",
+      "      lodash:",
+      "        specifier: ^4.17.21",
+      "        version: 4.17.21",
+      "",
+    ].join("\n");
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({
+        name: "root",
+        packageManager: "pnpm@9.12.0",
+        devDependencies: { zod: "catalog:" },
+      }),
+      "pnpm-workspace.yaml": [
+        "packages:",
+        "  - 'apps/*'",
+        "catalog:",
+        "  zod: ^3.23.0",
+        "  react: ^18.2.0",
+        "catalogs:",
+        "  react19:",
+        "    react: ^19.0.0",
+        "",
+      ].join("\n"),
+      "apps/web/package.json": JSON.stringify({
+        dependencies: {
+          react: "catalog:react19",
+          lodash: "^4.17.21",
+          missingPkg: "catalog:missing",
+        },
+      }),
+      "pnpm-lock.yaml": pnpmLock,
+    };
+    const entries = Object.entries(files).map(([path, text]) => ({
+      path,
+      type: "blob" as const,
+      sha: `sha-${path}`,
+      size: text.length,
+    }));
+    const reader = createSnapshotReader(entries, async (refs) =>
+      refs.map(({ path, sha }) => {
+        const content = readFixtureFile(files, path);
+        return { path, sha, size: content.length, content, oversize: false };
+      }),
+    );
+
+    const analysis = await analyzeProject({ entries, manifestPaths: [], reader });
+    const byPath = new Map(analysis.manifests.map((m) => [m.detected.path, m]));
+    expect(byPath.get("package.json")?.dependencies).toStrictEqual([]);
+    expect(
+      byPath.get("apps/web/package.json")?.dependencies.map((d) => [d.dependency.name, d.dependency.supported]),
+    ).toStrictEqual([
+      ["lodash", true],
+      ["missingPkg", false],
+    ]);
+    expect(
+      byPath
+        .get("pnpm-workspace.yaml")
+        ?.dependencies.map((d) => [d.dependency.name, d.dependency.group, d.currentVersion]),
+    ).toStrictEqual([
+      ["zod", "catalog", "3.23.8"],
+      ["react", "catalog", "18.2.0"],
+      ["react", "catalog:react19", "19.0.0"],
+    ]);
+
+    // Explicit manifestPaths excluding pnpm-workspace.yaml keeps catalog: as UNSUPPORTED_SOURCE.
+    const explicit = await analyzeProject({
+      entries,
+      manifestPaths: ["apps/web/package.json"],
+      reader,
+    });
+    expect(
+      explicit.manifests[0]?.dependencies.map((d) => [
+        d.dependency.name,
+        d.dependency.declared,
+        d.dependency.supported,
+      ]),
+    ).toStrictEqual([
+      ["react", "catalog:react19", false],
+      ["lodash", "^4.17.21", true],
+      ["missingPkg", "catalog:missing", false],
+    ]);
+
+    // Custom registry in pnpm-workspace.yaml fails closed on catalog dependencies too.
+    const privateFiles = {
+      ...files,
+      "pnpm-workspace.yaml": `${files["pnpm-workspace.yaml"]}registry: https://npm.acme.dev/\n`,
+    };
+    const privateEntries = Object.entries(privateFiles).map(([path, text]) => ({
+      path,
+      type: "blob" as const,
+      sha: `priv-${path}`,
+      size: text.length,
+    }));
+    const privateReader = createSnapshotReader(privateEntries, async (refs) =>
+      refs.map(({ path, sha }) => {
+        const content = readFixtureFile(privateFiles, path);
+        return { path, sha, size: content.length, content, oversize: false };
+      }),
+    );
+    const privateAnalysis = await analyzeProject({ entries: privateEntries, manifestPaths: [], reader: privateReader });
+    const privateCatalog = privateAnalysis.manifests.find((m) => m.detected.path === "pnpm-workspace.yaml");
+    expect(privateCatalog?.dependencies.every((d) => !d.dependency.supported)).toBeTruthy();
+  });
 });

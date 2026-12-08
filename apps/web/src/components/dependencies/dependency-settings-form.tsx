@@ -403,7 +403,7 @@ const ScheduleAndManifestsSection = ({
     <Row
       label="Manifest paths"
       htmlFor={`${id}-paths`}
-      hint={`Empty: every package.json, pyproject.toml and requirements file is detected. At most ${MAX_MANIFESTS_PER_PROJECT}.`}
+      hint={`Empty: every package.json, pnpm-workspace.yaml (catalogs), pyproject.toml and requirements file is detected. At most ${MAX_MANIFESTS_PER_PROJECT}.`}
     >
       <WatchedPathsPicker
         id={`${id}-paths`}

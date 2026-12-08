@@ -88,15 +88,17 @@ export interface TreeCache {
 export const BLOB_CACHE_TTL_SECONDS = 7 * 24 * 3600;
 export const TREE_CACHE_TTL_SECONDS = 24 * 3600;
 export const MAX_TREE_CACHE_BYTES = 2 * 1024 * 1024;
-const LOCKFILE_CACHE_VERSION = 2;
+const LOCKFILE_CACHE_VERSION = 3;
 
 export const lockfileCacheKey = (
   lockfileSha: string,
   importer: string,
-  dependencies: readonly { name: string; declared: string }[],
+  dependencies: readonly { name: string; declared: string; group?: string }[],
 ): string => {
   const digest = createHash("sha1")
-    .update(JSON.stringify([LOCKFILE_CACHE_VERSION, importer, dependencies.map((d) => [d.name, d.declared])]))
+    .update(
+      JSON.stringify([LOCKFILE_CACHE_VERSION, importer, dependencies.map((d) => [d.name, d.declared, d.group ?? ""])]),
+    )
     .digest("hex");
   return `${lockfileSha}-${digest}`;
 };

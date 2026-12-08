@@ -9,9 +9,12 @@ import {
   MAX_MANIFEST_BYTES,
   mapWithConcurrency,
   parsePackageJson,
+  parsePnpmCatalogRef,
+  parsePnpmWorkspace,
   parsePyproject,
   parseRequirements,
   parseRequirementsTree,
+  pnpmCatalogLockfileKey,
   prepareLockfile,
   readLockfile,
   REGISTRY_CONCURRENCY,
@@ -207,7 +210,7 @@ export const rowKey = (manifestPath: string, name: string, kind: string, group: 
 
 const readCurrentVersions = async (
   manifest: DetectedManifest,
-  dependencies: readonly { name: string; declared: string }[],
+  dependencies: readonly { name: string; declared: string; group?: string }[],
   reader: SnapshotReader,
   lockCache: LockfileCache | null | undefined,
   preparedLockfiles: Map<string, PreparedLockfile>,
@@ -360,6 +363,15 @@ const parseManifestContent = async (
         warnings: [],
       };
     }
+    if (detected.format === "pnpm-workspace") {
+      return {
+        parsed: parsePnpmWorkspace(text, detected.path).dependencies,
+        requiresPython: null,
+        requiresPythonSyntax: "pep440",
+        fallbackVersions: new Map(),
+        warnings: [],
+      };
+    }
     if (detected.format === "pyproject") {
       const { dependencies, requiresPython, requiresPythonSyntax, warnings } = parsePyproject(text, detected.path);
       return {
@@ -384,6 +396,33 @@ const parseManifestContent = async (
       warnings: [error.message],
     };
   }
+};
+
+const buildCatalogIndex = (dependencies: readonly ParsedDependency[]): Set<string> =>
+  new Set(dependencies.map((dependency) => pnpmCatalogLockfileKey(dependency.group, dependency.name)));
+
+const filterResolvedCatalogRefs = (
+  dependencies: readonly ParsedDependency[],
+  catalogEntries: ReadonlySet<string> | undefined,
+): ParsedDependency[] => {
+  if (!catalogEntries) {
+    return [...dependencies];
+  }
+  return dependencies.filter((dependency) => {
+    const catalogName = parsePnpmCatalogRef(dependency.declared);
+    return catalogName === null || !catalogEntries.has(`${catalogName}\0${dependency.name}`);
+  });
+};
+
+const resolveCurrentVersion = (
+  detected: DetectedManifest,
+  dependency: ParsedDependency,
+  lock: LockfileVersions | null,
+  fallbackVersions: ReadonlyMap<string, string>,
+): string | null => {
+  const lockKey =
+    detected.format === "pnpm-workspace" ? pnpmCatalogLockfileKey(dependency.group, dependency.name) : dependency.name;
+  return lock?.versions.get(lockKey) ?? fallbackVersions.get(dependency.name) ?? null;
 };
 
 /**
@@ -422,16 +461,38 @@ export const analyzeProject = async (params: {
   const configTexts = await reader.readMany(configPaths, MAX_MANIFEST_BYTES);
   const registryFiles = new Map(configPaths.map((path) => [path, configTexts.get(path) ?? null]));
 
+  const parsedCatalogs = new Map<string, ParsedManifestResult>();
+  const catalogIndexByPath = new Map<string, Set<string>>();
+  for (const detected of resolved.manifests) {
+    if (detected.format !== "pnpm-workspace") {
+      continue;
+    }
+    const text = files.get(detected.path) ?? (await reader.read(detected.path));
+    const parsedResult = await parseManifestContent(detected, text, manifestPaths, reader);
+    parsedCatalogs.set(detected.path, parsedResult);
+    catalogIndexByPath.set(detected.path, buildCatalogIndex(parsedResult.parsed));
+  }
+
   const manifests: AnalyzedManifest[] = [];
   const preparedLockfiles = new Map<string, PreparedLockfile>();
   for (const detected of resolved.manifests) {
-    const text = files.get(detected.path) ?? (await reader.read(detected.path));
-    const parsedResult = await parseManifestContent(detected, text, manifestPaths, reader);
+    const parsedResult =
+      parsedCatalogs.get(detected.path) ??
+      (await parseManifestContent(
+        detected,
+        files.get(detected.path) ?? (await reader.read(detected.path)),
+        manifestPaths,
+        reader,
+      ));
     const manifestWarnings = [...detected.warnings, ...parsedResult.warnings];
+    const filteredParsed =
+      detected.format === "package.json" && detected.workspaceConfigPath !== null
+        ? filterResolvedCatalogRefs(parsedResult.parsed, catalogIndexByPath.get(detected.workspaceConfigPath))
+        : parsedResult.parsed;
 
     // One row per (name, kind, group): the first declaration wins (requirements may repeat a name with markers).
     const unique = new Map<string, ParsedDependency>();
-    for (const dependency of parsedResult.parsed) {
+    for (const dependency of filteredParsed) {
       const key = dependencyKey(dependency.name, dependency.kind, dependency.group);
       if (!unique.has(key)) {
         unique.set(key, dependency);
@@ -445,7 +506,7 @@ export const analyzeProject = async (params: {
     });
     const lock = await readCurrentVersions(
       detected,
-      list.map((d) => ({ name: d.name, declared: d.declared })),
+      list.map((d) => ({ name: d.name, declared: d.declared, group: d.group })),
       reader,
       params.lockCache,
       preparedLockfiles,
@@ -459,8 +520,7 @@ export const analyzeProject = async (params: {
       dependencies: list.map((dependency) => ({
         dependency,
         ecosystem: detected.ecosystem,
-        currentVersion:
-          lock?.versions.get(dependency.name) ?? parsedResult.fallbackVersions.get(dependency.name) ?? null,
+        currentVersion: resolveCurrentVersion(detected, dependency, lock, parsedResult.fallbackVersions),
       })),
       requiresPython: parsedResult.requiresPython,
       requiresPythonSyntax: parsedResult.requiresPythonSyntax,

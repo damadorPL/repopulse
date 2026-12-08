@@ -4,6 +4,8 @@ import {
   lockResponseSchema,
   MAX_LOCKFILE_BYTES,
   MAX_SANDBOX_BODY_BYTES,
+  PNPM_CATALOG_IMPORTER,
+  pnpmCatalogLockfileKey,
   readLockfile,
   sandboxHealthSchema,
 } from "@repopulse/deps";
@@ -173,8 +175,8 @@ export interface LockfileExpectation {
   importers: readonly {
     importer: string;
     ecosystem: DependencyEcosystem;
-    dependencies: readonly { name: string; declared: string }[];
-    expected: readonly { name: string; version: string }[];
+    dependencies: readonly { name: string; declared: string; group?: string }[];
+    expected: readonly { name: string; version: string; group?: string; optionalInLockfile?: boolean }[];
   }[];
 }
 
@@ -211,13 +213,19 @@ export const validateLockfile = (result: { path: string; text: string }, expecta
       );
     }
     for (const planned of importer.expected) {
-      const resolved = read.versions.get(planned.name);
-      if (
-        resolved === undefined ||
-        resolved.length === 0 ||
-        compareVersions(importer.ecosystem, resolved, planned.version) !== 0
-      ) {
-        failLockfileValidation(`${planned.name} resolves to ${resolved ?? "nothing"} instead of ${planned.version}`);
+      const lookupKey =
+        importer.importer === PNPM_CATALOG_IMPORTER && planned.group !== undefined
+          ? pnpmCatalogLockfileKey(planned.group, planned.name)
+          : planned.name;
+      const resolved = read.versions.get(lookupKey);
+      if (resolved === undefined || resolved.length === 0) {
+        if (planned.optionalInLockfile === true) {
+          continue;
+        }
+        failLockfileValidation(`${planned.name} resolves to nothing instead of ${planned.version}`);
+      }
+      if (compareVersions(importer.ecosystem, resolved, planned.version) !== 0) {
+        failLockfileValidation(`${planned.name} resolves to ${resolved} instead of ${planned.version}`);
       }
     }
   }

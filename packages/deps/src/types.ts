@@ -38,14 +38,14 @@ export interface ParsedDependency {
   /** The name exactly as written in the file. */
   rawName: string;
   kind: DependencyKind;
-  /** PEP 735 group, Poetry group or extra; `""` = none. Also `"overrides"` / `"resolutions"` for npm overrides. */
+  /** PEP 735 group, Poetry group or extra; `""` = none. Also `"catalog"` / `"catalog:<name>"` or `"overrides"`. */
   group: string;
   /** The spec as written: `"^1.2.3"`, `">=2,<3"`, `"==4.1.0"`, `""` (unpinned requirement). */
   declared: string;
   rangeSyntax: RangeSyntax;
   /** Location of `declared` in the file, for span edits. `null` when it cannot be rewritten safely. */
   span: TextSpan | null;
-  /** `false` → `UNSUPPORTED_SOURCE` (git / file / workspace / alias / URL / catalog / private index …). */
+  /** `false` → `UNSUPPORTED_SOURCE` (git / file / workspace / alias / URL / unresolved catalog / private index …). */
   supported: boolean;
   /** Why it is unsupported (shown in the UI). */
   unsupportedReason?: string;

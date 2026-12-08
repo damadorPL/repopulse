@@ -156,7 +156,12 @@ export type AddDependencySource = { subscriptionId: string } | { repoUrlOrSlug: 
 export type IgnoreRuleValue = { name: string; versions?: string | undefined };
 
 /** Suggestions for the manifest paths picker. */
-export const MANIFEST_PATH_SUGGESTIONS = ["package.json", "pyproject.toml", "requirements.txt"] as const;
+export const MANIFEST_PATH_SUGGESTIONS = [
+  "package.json",
+  "pnpm-workspace.yaml",
+  "pyproject.toml",
+  "requirements.txt",
+] as const;
 
 /** Same rule identity everywhere: name (case-insensitive) + range. */
 export const sameIgnoreRule = (a: IgnoreRuleValue, b: IgnoreRuleValue): boolean =>

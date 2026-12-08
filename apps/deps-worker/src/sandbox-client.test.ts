@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { MAX_LOCKFILE_BYTES, MAX_SANDBOX_BODY_BYTES } from "@repopulse/deps";
+import { MAX_LOCKFILE_BYTES, MAX_SANDBOX_BODY_BYTES, PNPM_CATALOG_IMPORTER } from "@repopulse/deps";
 import type { LockRequest } from "@repopulse/deps";
 
 import {
@@ -257,5 +257,67 @@ describe(validateLockfile, () => {
         },
       );
     }).not.toThrow();
+  });
+
+  it("validates pnpm-workspace.yaml catalog entries including duplicate names across catalogs and optional unused entries", () => {
+    const catalogLock = [
+      "lockfileVersion: '9.0'",
+      "catalogs:",
+      "  default:",
+      "    react:",
+      "      specifier: ^18.3.1",
+      "      version: 18.3.1",
+      "  react19:",
+      "    react:",
+      "      specifier: ^19.1.0",
+      "      version: 19.1.0",
+      "",
+    ].join("\n");
+
+    expect(() => {
+      validateLockfile(
+        { path: "pnpm-lock.yaml", text: catalogLock },
+        {
+          packageManager: "PNPM",
+          expectLockfile: "pnpm-lock.yaml",
+          inputFormatVersion: "9.0",
+          importers: [
+            {
+              importer: PNPM_CATALOG_IMPORTER,
+              ecosystem: "NPM",
+              dependencies: [
+                { name: "react", declared: "^18.3.1", group: "catalog" },
+                { name: "react", declared: "^19.1.0", group: "catalog:react19" },
+                { name: "unused", declared: "^2.0.0", group: "catalog" },
+              ],
+              expected: [
+                { name: "react", version: "18.3.1", group: "catalog", optionalInLockfile: false },
+                { name: "react", version: "19.1.0", group: "catalog:react19", optionalInLockfile: false },
+                { name: "unused", version: "2.0.0", group: "catalog", optionalInLockfile: true },
+              ],
+            },
+          ],
+        },
+      );
+    }).not.toThrow();
+
+    expect(() => {
+      validateLockfile(
+        { path: "pnpm-lock.yaml", text: catalogLock },
+        {
+          packageManager: "PNPM",
+          expectLockfile: "pnpm-lock.yaml",
+          inputFormatVersion: "9.0",
+          importers: [
+            {
+              importer: PNPM_CATALOG_IMPORTER,
+              ecosystem: "NPM",
+              dependencies: [{ name: "react", declared: "^19.2.0", group: "catalog:react19" }],
+              expected: [{ name: "react", version: "19.2.0", group: "catalog:react19", optionalInLockfile: false }],
+            },
+          ],
+        },
+      );
+    }).toThrow("react resolves to 19.1.0 instead of 19.2.0");
   });
 });

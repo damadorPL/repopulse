@@ -5,6 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.2] — 2026-12-08 — pnpm workspace catalog support & deploy log cleanup
+
+### Added
+
+- **pnpm workspace catalog support (`packages/deps`, `apps/deps-worker`, `apps/web`)**: Detect `catalog` and named `catalogs` entries in `pnpm-workspace.yaml`, resolve their current versions from `pnpm-lock.yaml`, omit resolved `catalog:` references from `package.json` `UNSUPPORTED_SOURCE` rows while keeping unresolved references flagged, rewrite `pnpm-workspace.yaml` catalog entries with span-preserving YAML edits and sandbox lockfile regeneration on update PRs, and suggest `pnpm-workspace.yaml` in manifest path settings.
+
 ### Fixed
 
 - **`deps-egress` runtime logs (`deploy/deps-egress`, `docker-compose.coolify.yml`)**: Switched the `deps-egress` healthcheck from a raw TCP socket probe to an HTTP proxy `HEAD` probe (`403`) and silenced loopback healthchecks with `access_log none healthcheck` (eliminating `error:transaction-end-before-headers`), disabled Squid's unprivileged ICMP `pinger` (eliminating startup `FATAL: Unable to open any ICMP sockets`), NetDB state saves, and unused cache digests, and passed `-q` to `tail` in `docker-entrypoint.sh`.

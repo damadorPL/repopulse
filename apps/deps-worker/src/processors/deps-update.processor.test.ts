@@ -682,6 +682,151 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
     );
     await expect(processDepsUpdate(updateJob(), ctx.deps)).rejects.toThrow("Yarn projects are check only");
   });
+
+  it("rewrites pnpm-workspace.yaml catalog entries and regenerates pnpm-lock.yaml through the sandbox", async () => {
+    const initialWorkspace = [
+      "packages:",
+      "  - 'apps/*'",
+      "catalog:",
+      '  zod: "^3.23.0"',
+      "catalogs:",
+      "  react19:",
+      "    react: ^19.0.0",
+      "",
+    ].join("\n");
+    const initialLock = [
+      "lockfileVersion: '9.0'",
+      "catalogs:",
+      "  default:",
+      "    zod:",
+      "      specifier: ^3.23.0",
+      "      version: 3.23.8",
+      "  react19:",
+      "    react:",
+      "      specifier: ^19.0.0",
+      "      version: 19.0.0",
+      "importers:",
+      "  apps/web:",
+      "    dependencies:",
+      "      zod:",
+      "        specifier: 'catalog:'",
+      "        version: 3.23.8",
+      "      react:",
+      "        specifier: 'catalog:react19'",
+      "        version: 19.0.0",
+      "",
+    ].join("\n");
+    const updatedLock = initialLock
+      .replace("specifier: ^3.23.0\n      version: 3.23.8", "specifier: ^3.24.1\n      version: 3.24.1")
+      .replace("specifier: ^19.0.0\n      version: 19.0.0", "specifier: ^19.1.0\n      version: 19.1.0")
+      .replaceAll("version: 3.23.8", "version: 3.24.1")
+      .replaceAll("version: 19.0.0", "version: 19.1.0");
+
+    let sandboxWorkspace = "";
+    const sandbox: SandboxClient = {
+      async lock(request: LockRequest) {
+        const ws = request.files.find((f) => f.path === "pnpm-workspace.yaml");
+        sandboxWorkspace = ws ? Buffer.from(ws.contentBase64, "base64").toString("utf-8") : "";
+        return { path: "pnpm-lock.yaml", text: updatedLock };
+      },
+      async health() {
+        return null;
+      },
+    };
+
+    const ctx = setup({
+      files: {
+        "package.json": JSON.stringify({ name: "root", packageManager: "pnpm@9.12.0" }),
+        "pnpm-workspace.yaml": initialWorkspace,
+        "apps/web/package.json": JSON.stringify({ dependencies: { zod: "catalog:", react: "catalog:react19" } }),
+        "pnpm-lock.yaml": initialLock,
+      },
+      sandbox,
+      registry: fakeRegistry({
+        "NPM:zod": [version("3.23.8", 200), version("3.24.1", 40)],
+        "NPM:react": [version("19.0.0", 200), version("19.1.0", 40)],
+      }),
+    });
+    seedRows(
+      ctx.prisma,
+      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      [
+        {
+          name: "zod",
+          kind: "GROUP",
+          group: "catalog",
+          declared: "^3.23.0",
+          currentVersion: "3.23.8",
+          targetVersion: "3.24.1",
+          level: "MINOR",
+        },
+        {
+          name: "react",
+          kind: "GROUP",
+          group: "catalog:react19",
+          declared: "^19.0.0",
+          currentVersion: "19.0.0",
+          targetVersion: "19.1.0",
+          level: "MINOR",
+        },
+      ],
+    );
+
+    const outcome = await processDepsUpdate(updateJob(), ctx.deps);
+    expect(outcome).toMatchObject({
+      status: "OPENED",
+      files: ["pnpm-lock.yaml", "pnpm-workspace.yaml"],
+    });
+    expect(sandboxWorkspace).toContain('zod: "^3.24.1"');
+    expect(sandboxWorkspace).toContain("react: ^19.1.0");
+    expect({
+      lock: ctx.github.files(BRANCH)["pnpm-lock.yaml"],
+      workspace: ctx.github.files(BRANCH)["pnpm-workspace.yaml"],
+    }).toStrictEqual({
+      lock: updatedLock,
+      workspace: sandboxWorkspace,
+    });
+  });
+
+  it("skips no-op LOCKFILE_ONLY updates for unreferenced catalog entries", async () => {
+    const ctx = setup({
+      project: { rangeStrategy: "LOCKFILE_ONLY" },
+      files: {
+        "package.json": JSON.stringify({ name: "root", packageManager: "pnpm@9.12.0" }),
+        "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\ncatalog:\n  unused: ^1.0.0\n",
+        "pnpm-lock.yaml": "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies: {}\n",
+      },
+      sandbox: {
+        async lock() {
+          throw new Error("sandbox should not be called for unreferenced LOCKFILE_ONLY catalog entry");
+        },
+        async health() {
+          return null;
+        },
+      },
+      registry: fakeRegistry({
+        "NPM:unused": [version("1.0.0", 200), version("1.2.0", 40)],
+      }),
+    });
+    seedRows(
+      ctx.prisma,
+      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      [
+        {
+          name: "unused",
+          kind: "GROUP",
+          group: "catalog",
+          declared: "^1.0.0",
+          currentVersion: null,
+          targetVersion: "1.2.0",
+          level: "MINOR",
+        },
+      ],
+    );
+
+    const outcome = await processDepsUpdate(updateJob(), ctx.deps);
+    expect(outcome).toStrictEqual({ status: "NOTHING_TO_DO" });
+  });
 });
 
 describe(workspaceFilePaths, () => {
@@ -729,5 +874,129 @@ describe(workspaceFilePaths, () => {
       "py/uv.lock",
       "py/uv.toml",
     ]);
+  });
+});
+
+describe("pnpm catalog updates", () => {
+  it("rewrites pnpm-workspace.yaml catalog entries, regenerates pnpm-lock.yaml, and commits both", async () => {
+    const initialWorkspace = [
+      "packages:",
+      "  - 'apps/*'",
+      "catalog:",
+      '  zod: "^3.23.0"',
+      "catalogs:",
+      "  legacy:",
+      "    zod: ^3.22.0",
+      "",
+    ].join("\n");
+    const initialLock = [
+      "lockfileVersion: '9.0'",
+      "catalogs:",
+      "  default:",
+      "    zod:",
+      "      specifier: ^3.23.0",
+      "      version: 3.23.8",
+      "  legacy:",
+      "    zod:",
+      "      specifier: ^3.22.0",
+      "      version: 3.22.5",
+      "",
+    ].join("\n");
+    const updatedLock = initialLock
+      .replace("specifier: ^3.23.0\n      version: 3.23.8", "specifier: ^3.24.1\n      version: 3.24.1")
+      .replace("specifier: ^3.22.0\n      version: 3.22.5", "specifier: ^3.24.1\n      version: 3.24.1");
+
+    const received: LockRequest[] = [];
+    const sandbox: SandboxClient = {
+      health: async () => null,
+      async lock(req) {
+        received.push(req);
+        return { path: "pnpm-lock.yaml", text: updatedLock };
+      },
+    };
+    const ctx = setup({
+      files: {
+        "package.json": JSON.stringify({ name: "root", packageManager: "pnpm@9.12.0" }),
+        "pnpm-workspace.yaml": initialWorkspace,
+        "pnpm-lock.yaml": initialLock,
+      },
+      registry: fakeRegistry({
+        "NPM:zod": [version("3.22.5", 200), version("3.23.8", 120), version("3.24.1", 40)],
+      }),
+      sandbox,
+    });
+    seedRows(
+      ctx.prisma,
+      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      [
+        {
+          name: "zod",
+          kind: "GROUP",
+          group: "catalog",
+          declared: "^3.23.0",
+          currentVersion: "3.23.8",
+          targetVersion: "3.24.1",
+          level: "MINOR",
+        },
+        {
+          name: "zod",
+          kind: "GROUP",
+          group: "catalog:legacy",
+          declared: "^3.22.0",
+          currentVersion: "3.22.5",
+          targetVersion: "3.24.1",
+          level: "MINOR",
+        },
+      ],
+    );
+
+    const outcome = await processDepsUpdate(updateJob(), ctx.deps);
+    expect(outcome).toMatchObject({
+      status: "OPENED",
+      files: ["pnpm-lock.yaml", "pnpm-workspace.yaml"],
+    });
+    const sentWorkspace = received[0]?.files.find((f) => f.path === "pnpm-workspace.yaml");
+    expect(Buffer.from(sentWorkspace?.contentBase64 ?? "", "base64").toString("utf-8")).toBe(
+      initialWorkspace.replace('"^3.23.0"', '"^3.24.1"').replace("zod: ^3.22.0", "zod: ^3.24.1"),
+    );
+  });
+
+  it("skips LOCKFILE_ONLY catalog entries not referenced in pnpm-lock.yaml", async () => {
+    const initialWorkspace = "packages:\n  - 'apps/*'\ncatalog:\n  zod: ^3.23.0\n";
+    const initialLock = "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies: {}\n";
+    const sandbox: SandboxClient = {
+      health: async () => null,
+      lock: async () => ({ path: "pnpm-lock.yaml", text: initialLock }),
+    };
+    const ctx = setup({
+      project: { rangeStrategy: "LOCKFILE_ONLY" },
+      files: {
+        "package.json": JSON.stringify({ name: "root", packageManager: "pnpm@9.12.0" }),
+        "pnpm-workspace.yaml": initialWorkspace,
+        "pnpm-lock.yaml": initialLock,
+      },
+      registry: fakeRegistry({
+        "NPM:zod": [version("3.23.0", 200), version("3.23.8", 40)],
+      }),
+      sandbox,
+    });
+    seedRows(
+      ctx.prisma,
+      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      [
+        {
+          name: "zod",
+          kind: "GROUP",
+          group: "catalog",
+          declared: "^3.23.0",
+          currentVersion: null,
+          targetVersion: "3.23.8",
+          level: "PATCH",
+        },
+      ],
+    );
+
+    const outcome = await processDepsUpdate(updateJob(), ctx.deps);
+    expect(outcome).toStrictEqual({ status: "NOTHING_TO_DO" });
   });
 });

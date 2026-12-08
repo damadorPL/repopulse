@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { applyReplacements, assertSafeSpec, ManifestRewriteError } from "./common.js";
 import { rewritePackageJson } from "./package-json.js";
+import { rewritePnpmWorkspace } from "./pnpm-workspace.js";
 import { rewritePyproject } from "./pyproject.js";
 import { normalizeSha256Hashes, rewriteRequirements } from "./requirements.js";
 
@@ -252,5 +253,74 @@ requests = { version = "^2.31", extras = ["socks"] }
         rewritePyproject(escapedToml, [{ name: "httpx", kind: "PROD", group: "", from: ">=0.27", to: ">=0.28" }]),
       ).code,
     ).toBe("NOT_REWRITABLE");
+  });
+});
+
+describe(rewritePnpmWorkspace, () => {
+  const workspaceText = `\uFEFFpackages:\r\n  - "apps/*"\r\ncatalog:\r\n  "@types/node": 26.6.11 # node types\r\n  zod: "^3.23.0"\r\n  react: '~18.2.0'\r\ncatalogs:\r\n  react19:\r\n    react: ^19.0.0\r\nallowBuilds:\r\n  esbuild: true\r\n`;
+
+  it("edits default and named catalog scalars while preserving comments, BOM, CRLF, and other sections", () => {
+    const next = rewritePnpmWorkspace(workspaceText, [
+      { name: "@types/node", kind: "GROUP", group: "catalog", from: "26.6.11", to: "26.7.0" },
+      { name: "zod", kind: "GROUP", group: "catalog", from: "^3.23.0", to: "^3.24.1" },
+      { name: "react", kind: "GROUP", group: "catalog", from: "~18.2.0", to: "~18.3.1" },
+      { name: "react", kind: "GROUP", group: "catalog:react19", from: "^19.0.0", to: "^19.1.0" },
+    ]);
+    expect(next).toBe(
+      workspaceText
+        .replace("26.6.11", "26.7.0")
+        .replace("^3.23.0", "^3.24.1")
+        .replace("~18.2.0", "~18.3.1")
+        .replace("^19.0.0", "^19.1.0"),
+    );
+    expect(next).toContain("# node types");
+    expect(next).toContain("allowBuilds:\r\n  esbuild: true\r\n");
+  });
+
+  it("rejects missing, stale, non-rewritable, unsafe, and type-coercing edits", () => {
+    const anchored = "catalog:\n  a: &v ^1.0.0\n  b: *v\n";
+    expect([
+      captureRewriteError(() =>
+        rewritePnpmWorkspace(workspaceText, [
+          { name: "missing", kind: "GROUP", group: "catalog", from: "1.0.0", to: "2.0.0" },
+        ]),
+      ).code,
+      captureRewriteError(() =>
+        rewritePnpmWorkspace(workspaceText, [
+          { name: "zod", kind: "GROUP", group: "catalog", from: "^3.0.0", to: "^3.24.0" },
+        ]),
+      ).code,
+      captureRewriteError(() =>
+        rewritePnpmWorkspace(workspaceText, [
+          { name: "@types/node", kind: "GROUP", group: "catalog", from: "26.6.11", to: "26.7.0 # evil" },
+        ]),
+      ).code,
+      captureRewriteError(() =>
+        rewritePnpmWorkspace(workspaceText, [
+          { name: "zod", kind: "GROUP", group: "catalog", from: "^3.23.0", to: '3.24.0"\n  evil: "1' },
+        ]),
+      ).code,
+      captureRewriteError(() =>
+        rewritePnpmWorkspace(workspaceText, [
+          { name: "react", kind: "GROUP", group: "catalog", from: "~18.2.0", to: "18.3.1'" },
+        ]),
+      ).code,
+      captureRewriteError(() =>
+        rewritePnpmWorkspace(workspaceText, [
+          { name: "@types/node", kind: "GROUP", group: "catalog", from: "26.6.11", to: "1.0" },
+        ]),
+      ).code,
+      captureRewriteError(() =>
+        rewritePnpmWorkspace(anchored, [{ name: "a", kind: "GROUP", group: "catalog", from: "^1.0.0", to: "^1.1.0" }]),
+      ).code,
+    ]).toStrictEqual([
+      "NOT_FOUND",
+      "STALE",
+      "INVALID_VALUE",
+      "INVALID_VALUE",
+      "INVALID_VALUE",
+      "VERIFY_FAILED",
+      "NOT_REWRITABLE",
+    ]);
   });
 });

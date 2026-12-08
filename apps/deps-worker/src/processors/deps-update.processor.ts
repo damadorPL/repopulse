@@ -18,6 +18,7 @@ import {
   MAX_MANIFEST_BYTES,
   MAX_SANDBOX_FILES,
   rewritePackageJson,
+  rewritePnpmWorkspace,
   rewritePyproject,
   rewriteRequirements,
   SKIPPED_DIRECTORIES,
@@ -462,6 +463,9 @@ const rewriteManifestFile = (file: string, text: string, fileEdits: ManifestEdit
   if (name === "package.json") {
     return rewritePackageJson(text, fileEdits, file);
   }
+  if (name === "pnpm-workspace.yaml") {
+    return rewritePnpmWorkspace(text, fileEdits, file);
+  }
   if (name === "pyproject.toml") {
     return rewritePyproject(text, fileEdits, file);
   }
@@ -483,6 +487,18 @@ const buildManifestEdits = async (
         name: dependency.name,
         manifestPath: update.manifestPath,
         reason: `the declared range already allows ${selection.targetVersion} and there is no lockfile to update`,
+      });
+      continue;
+    }
+    if (
+      newDeclared === dependency.declared &&
+      update.manifest.detected.format === "pnpm-workspace" &&
+      !selection.currentFromLockfile
+    ) {
+      skipped.push({
+        name: dependency.name,
+        manifestPath: update.manifestPath,
+        reason: "this catalog entry is not referenced in the lockfile",
       });
       continue;
     }
@@ -527,6 +543,8 @@ const buildManifestEdits = async (
   }
   return { changed, included, skipped };
 };
+
+const planKey = (name: string, kind: string, group: string): string => `${name}\0${kind}\0${group}`;
 
 const regenerateLockfiles = async (params: {
   job: Job<DepsUpdateJobData>;
@@ -596,15 +614,27 @@ const regenerateLockfiles = async (params: {
         expectLockfile: lockfilePath,
         inputFormatVersion: firstManifest.lockfileFormatVersion,
         importers: manifests.map((manifest) => {
-          const manifestPlanned = new Map(lockUpdates.filter((u) => u.manifest === manifest).map((u) => [u.name, u]));
+          const manifestPlanned = new Map(
+            lockUpdates
+              .filter((u) => u.manifest === manifest)
+              .map((u) => [planKey(u.dependency.name, u.dependency.kind, u.dependency.group), u]),
+          );
           return {
             importer: manifest.detected.lockfileImporter,
             ecosystem: manifest.detected.ecosystem,
             dependencies: manifest.dependencies.map((d) => ({
               name: d.dependency.name,
-              declared: manifestPlanned.get(d.dependency.name)?.selection.newDeclared ?? d.dependency.declared,
+              declared:
+                manifestPlanned.get(planKey(d.dependency.name, d.dependency.kind, d.dependency.group))?.selection
+                  .newDeclared ?? d.dependency.declared,
+              group: d.dependency.group,
             })),
-            expected: [...manifestPlanned.values()].map((u) => ({ name: u.name, version: u.selection.targetVersion })),
+            expected: [...manifestPlanned.values()].map((u) => ({
+              name: u.name,
+              version: u.selection.targetVersion,
+              group: u.dependency.group,
+              optionalInLockfile: manifest.detected.format === "pnpm-workspace" && !u.selection.currentFromLockfile,
+            })),
           };
         }),
       });

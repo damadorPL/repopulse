@@ -14,6 +14,7 @@ import { parse as parseToml } from "smol-toml";
 import { parse as parseYaml } from "yaml";
 
 import { MAX_MANIFESTS_PER_PROJECT } from "./limits.js";
+import { hasPnpmCatalogs, PNPM_CATALOG_IMPORTER } from "./manifests/pnpm-workspace.js";
 import { hasPipCompileHeader } from "./manifests/requirements.js";
 import type { DependencyEcosystem, PackageManager } from "./types.js";
 import { basename, dirname, isRecord, joinPath, matchesWorkspaceGlobs, relativeTo } from "./util.js";
@@ -29,7 +30,7 @@ export interface RepoTreeEntry {
 const stringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
-export type ManifestFormat = "package.json" | "pyproject" | "requirements";
+export type ManifestFormat = "package.json" | "pnpm-workspace" | "pyproject" | "requirements";
 
 export interface ManifestCandidate {
   path: string;
@@ -41,6 +42,8 @@ export interface ManifestCandidate {
 
 export interface ManifestDetection {
   candidates: ManifestCandidate[];
+  /** Non-skipped `pnpm-workspace.yaml` paths inspected in step 2 for catalog entries (empty for explicit paths). */
+  workspaceCatalogCandidates: string[];
   /** Files whose text {@link resolveManifestGroups} needs (sorted, unique). */
   filesToRead: string[];
   warnings: string[];
@@ -113,6 +116,9 @@ const manifestFormatOf = (path: string, explicit = false): ManifestFormat | null
   if (file === "package.json") {
     return "package.json";
   }
+  if (explicit && file === "pnpm-workspace.yaml") {
+    return "pnpm-workspace";
+  }
   if (file === "pyproject.toml") {
     return "pyproject";
   }
@@ -167,7 +173,9 @@ const collectExplicitCandidates = (
   for (const path of new Set(explicit)) {
     const format = manifestFormatOf(path, true);
     if (!format) {
-      warnings.push(`${path} is not a supported manifest (package.json, pyproject.toml, requirements .txt / .in)`);
+      warnings.push(
+        `${path} is not a supported manifest (package.json, pnpm-workspace.yaml, pyproject.toml, requirements .txt / .in)`,
+      );
     } else if (blobs.has(path)) {
       candidates.push(toCandidate(path, format));
     } else {
@@ -223,6 +231,13 @@ const addCandidateFilesToRead = (
     }
     return;
   }
+  if (candidate.format === "pnpm-workspace") {
+    const pkg = joinPath(dir, "package.json");
+    if (blobs.has(pkg)) {
+      filesToRead.add(pkg);
+    }
+    return;
+  }
   if (candidate.format === "pyproject") {
     for (const ancestor of ancestors(dir, false)) {
       const pyproject = joinPath(ancestor, "pyproject.toml");
@@ -255,22 +270,45 @@ export const detectManifests = (tree: readonly RepoTreeEntry[], options: DetectO
     return {
       path,
       format,
-      ecosystem: format === "package.json" ? "NPM" : "PYPI",
+      ecosystem: format === "package.json" || format === "pnpm-workspace" ? "NPM" : "PYPI",
       blobSha: blob?.sha ?? null,
       size: blob?.size ?? null,
     };
   };
+  const maxManifests = options.maxManifests ?? MAX_MANIFESTS_PER_PROJECT;
   const candidates =
     explicit.length > 0
       ? collectExplicitCandidates(explicit, blobs, toCandidate, warnings)
-      : collectAutoCandidates(blobs, toCandidate, options.maxManifests ?? MAX_MANIFESTS_PER_PROJECT, warnings);
+      : collectAutoCandidates(blobs, toCandidate, maxManifests, warnings);
   candidates.sort((a, b) => compareStrings(a.path, b.path));
+
+  const workspaceCatalogCandidates =
+    explicit.length > 0
+      ? []
+      : [...blobs.keys()]
+          .filter((path) => basename(path) === "pnpm-workspace.yaml" && !isSkipped(path))
+          .toSorted((a, b) => depth(a) - depth(b) || compareStrings(a, b))
+          .slice(0, maxManifests)
+          .toSorted(compareStrings);
 
   const filesToRead = new Set<string>();
   for (const candidate of candidates) {
     addCandidateFilesToRead(candidate, blobs, filesToRead);
   }
-  return { candidates, filesToRead: [...filesToRead].toSorted(), warnings, blobs };
+  for (const path of workspaceCatalogCandidates) {
+    filesToRead.add(path);
+    const pkg = joinPath(dirname(path), "package.json");
+    if (blobs.has(pkg)) {
+      filesToRead.add(pkg);
+    }
+  }
+  return {
+    candidates,
+    workspaceCatalogCandidates,
+    filesToRead: [...filesToRead].toSorted(),
+    warnings,
+    blobs,
+  };
 };
 
 type FileSource = ReadonlyMap<string, string> | Readonly<Record<string, string>>;
@@ -452,6 +490,27 @@ const resolveNpmManifest = (
   };
 };
 
+const resolvePnpmWorkspaceManifest = (
+  base: ManifestBase,
+  dir: string,
+  blobs: ManifestDetection["blobs"],
+  sha: (path: string | null) => string | null,
+): DetectedManifest => {
+  const pnpmLock = joinPath(dir, "pnpm-lock.yaml");
+  const lockfilePath = blobs.has(pnpmLock) ? pnpmLock : null;
+  return {
+    ...base,
+    packageManager: "PNPM",
+    lockfilePath,
+    lockfileBlobSha: sha(lockfilePath),
+    lockfileImporter: PNPM_CATALOG_IMPORTER,
+    workspaceRoot: null,
+    workspaceConfigPath: base.path,
+    checkOnlyReason: null,
+    warnings: [],
+  };
+};
+
 const findUvWorkspaceRoot = (
   dir: string,
   blobs: ManifestDetection["blobs"],
@@ -531,6 +590,38 @@ const resolvePyprojectManifest = (
   };
 };
 
+const appendWorkspaceCatalogs = (
+  byPath: Map<string, DetectedManifest>,
+  detection: ManifestDetection,
+  files: FileSource,
+  sha: (path: string | null) => string | null,
+): void => {
+  for (const path of detection.workspaceCatalogCandidates) {
+    if (byPath.has(path) || !hasPnpmCatalogs(lookup(files, path))) {
+      continue;
+    }
+    byPath.set(
+      path,
+      resolvePnpmWorkspaceManifest(
+        {
+          path,
+          format: "pnpm-workspace",
+          ecosystem: "NPM",
+          blobSha: sha(path),
+          workspaceMembers: [],
+          workspaceConfigPath: path,
+          workspaceRoot: null,
+          lockfileImporter: PNPM_CATALOG_IMPORTER,
+          checkOnlyReason: null,
+        },
+        dirname(path),
+        detection.blobs,
+        sha,
+      ),
+    );
+  }
+};
+
 /** Step 2: resolves package managers, lockfiles and workspaces from the texts of `detection.filesToRead`. */
 export const resolveManifestGroups = (
   detection: ManifestDetection,
@@ -573,6 +664,11 @@ export const resolveManifestGroups = (
       continue;
     }
 
+    if (candidate.format === "pnpm-workspace") {
+      manifests.push(resolvePnpmWorkspaceManifest(base, dir, blobs, sha));
+      continue;
+    }
+
     if (candidate.format === "pyproject") {
       manifests.push(resolvePyprojectManifest(base, dir, text, blobs, files, sha));
       continue;
@@ -604,6 +700,7 @@ export const resolveManifestGroups = (
       byPath.set(manifest.path, manifest);
     }
   }
+  appendWorkspaceCatalogs(byPath, detection, files, sha);
   for (const manifest of byPath.values()) {
     if (manifest.workspaceRoot === null || manifest.workspaceRoot === "") {
       continue;
