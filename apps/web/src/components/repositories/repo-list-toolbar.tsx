@@ -7,7 +7,13 @@ import { useEffect, useRef, useTransition } from "react";
 
 import { TagDot } from "@/components/feed/tag-pill";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   hasActiveRepoListFilters,
   REPO_LIST_SORT_OPTIONS,
@@ -48,7 +54,13 @@ export const RepoListToolbar = ({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const urlQuery = filters.q ?? "";
-  const { value: query, setValue: setQuery, recordPush, schedulePush, cancelPush } = useUrlSearchSync(urlQuery);
+  const {
+    value: query,
+    setValue: setQuery,
+    recordPush,
+    schedulePush,
+    cancelPush,
+  } = useUrlSearchSync(urlQuery);
   const inputRef = useRef<HTMLInputElement>(null);
   const active = hasActiveRepoListFilters(filters);
 
@@ -76,7 +88,13 @@ export const RepoListToolbar = ({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) {
+      if (
+        event.key !== "/" ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        isTypingTarget(event.target)
+      ) {
         return;
       }
       event.preventDefault();
@@ -123,7 +141,10 @@ export const RepoListToolbar = ({
           />
           <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-1">
             {pending ? (
-              <LoaderCircleIcon className="size-3.5 text-muted-foreground motion-safe:animate-spin" aria-hidden />
+              <LoaderCircleIcon
+                className="size-3.5 text-muted-foreground motion-safe:animate-spin"
+                aria-hidden
+              />
             ) : null}
             {query ? (
               <button
@@ -209,7 +230,9 @@ export const RepoListToolbar = ({
               }}
               className={cn(
                 "rounded-full border px-2.5 py-1 transition-colors",
-                selected ? "border-foreground/40 bg-secondary font-medium" : "text-muted-foreground hover:bg-accent",
+                selected
+                  ? "border-foreground/40 bg-secondary font-medium"
+                  : "text-muted-foreground hover:bg-accent",
               )}
             >
               {option.label}

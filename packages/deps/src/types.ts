@@ -4,7 +4,16 @@
  */
 
 export type DependencyEcosystem = "NPM" | "PYPI";
-export type PackageManager = "NPM" | "PNPM" | "BUN" | "YARN" | "PIP" | "PIP_TOOLS" | "UV" | "POETRY" | "NONE";
+export type PackageManager =
+  | "NPM"
+  | "PNPM"
+  | "BUN"
+  | "YARN"
+  | "PIP"
+  | "PIP_TOOLS"
+  | "UV"
+  | "POETRY"
+  | "NONE";
 export type DependencyKind = "PROD" | "DEV" | "PEER" | "OPTIONAL" | "GROUP";
 export type DependencyUpdateStatus =
   | "OUTDATED"

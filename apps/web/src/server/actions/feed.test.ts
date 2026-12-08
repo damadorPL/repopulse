@@ -15,7 +15,13 @@ const getReleaseFeed = vi.fn();
 const getReleaseDetail = vi.fn();
 const feedContext = {
   subscriptionVisibility: [
-    { repositoryId: "repo1", includePrereleases: false, trackMode: "RELEASES", trackPaths: false, tagSlugs: ["core"] },
+    {
+      repositoryId: "repo1",
+      includePrereleases: false,
+      trackMode: "RELEASES",
+      trackPaths: false,
+      tagSlugs: ["core"],
+    },
   ],
   repoContextById: new Map(),
 };
@@ -46,7 +52,9 @@ describe("feed actions", () => {
 
   describe("loadMoreReleasesAction", () => {
     it("returns UNAUTHORIZED when signed out", async () => {
-      vi.mocked(getCurrentUserOrThrow).mockRejectedValueOnce(new UnauthorizedError("Not signed in"));
+      vi.mocked(getCurrentUserOrThrow).mockRejectedValueOnce(
+        new UnauthorizedError("Not signed in"),
+      );
       const result = await loadMoreReleasesAction({ query: "", cursor: "123.r1" });
       expect(result).toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
       expect(getReleaseFeed).not.toHaveBeenCalled();
@@ -57,7 +65,9 @@ describe("feed actions", () => {
         ok: true,
         data: { items: [], nextCursor: null },
       });
-      await expect(loadMoreReleasesAction({ query: "", cursor: "x".repeat(101) })).resolves.toStrictEqual({
+      await expect(
+        loadMoreReleasesAction({ query: "", cursor: "x".repeat(101) }),
+      ).resolves.toStrictEqual({
         ok: true,
         data: { items: [], nextCursor: null },
       });
@@ -107,7 +117,14 @@ describe("feed actions", () => {
         isPrerelease: false,
         semverType: "MAJOR",
         publishedAt: new Date("2026-11-01T00:00:00Z"),
-        repository: { id: "repo1", owner: "acme", name: "web", fullName: "acme/web", avatarUrl: null, htmlUrl: "u" },
+        repository: {
+          id: "repo1",
+          owner: "acme",
+          name: "web",
+          fullName: "acme/web",
+          avatarUrl: null,
+          htmlUrl: "u",
+        },
         subscriptionId: "sub1",
         tags: [],
         isRead: false,

@@ -61,7 +61,12 @@ export const getGitHubQuotaView = async (
         select: { githubAccessTokenEncrypted: true, githubLogin: true },
       });
       const subEncrypted = subscriber?.githubAccessTokenEncrypted;
-      if (subscriber && subEncrypted !== null && subEncrypted !== undefined && subEncrypted !== "") {
+      if (
+        subscriber &&
+        subEncrypted !== null &&
+        subEncrypted !== undefined &&
+        subEncrypted !== ""
+      ) {
         try {
           token = decryptToken(subEncrypted);
           login = subscriber.githubLogin;
@@ -87,7 +92,8 @@ export const getGitHubQuotaView = async (
       },
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to fetch rate limit from GitHub";
+    const message =
+      error instanceof Error ? error.message : "Failed to fetch rate limit from GitHub";
     return { ok: false, error: message };
   }
 };

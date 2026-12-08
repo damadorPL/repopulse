@@ -23,7 +23,12 @@ export const writeHeartbeat = async (
     at: now().toISOString(),
     sandbox: health ? { status: "ok", tools: health.tools } : null,
   };
-  await redis.set(DEPS_WORKER_HEARTBEAT_KEY, JSON.stringify(payload), "EX", DEPS_WORKER_HEARTBEAT_TTL_SECONDS);
+  await redis.set(
+    DEPS_WORKER_HEARTBEAT_KEY,
+    JSON.stringify(payload),
+    "EX",
+    DEPS_WORKER_HEARTBEAT_TTL_SECONDS,
+  );
   return payload;
 };
 

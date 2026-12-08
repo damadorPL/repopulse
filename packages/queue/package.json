@@ -2,6 +2,10 @@
   "name": "@repopulse/queue",
   "version": "0.0.0",
   "private": true,
+  "files": [
+    "dist",
+    "src"
+  ],
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",
@@ -16,10 +20,6 @@
       "default": "./dist/events.js"
     }
   },
-  "files": [
-    "dist",
-    "src"
-  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",

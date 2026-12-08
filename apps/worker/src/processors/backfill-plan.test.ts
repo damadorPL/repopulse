@@ -43,7 +43,9 @@ const ids = (releases: MappedRelease[]) => releases.map((r) => Number(r.githubRe
 describe(planBackfillPage, () => {
   it("inserts only releases not stored yet and moves to the next page", () => {
     const releases = page(100, 5, 1);
-    const plan = planBackfillPage(input({ releases, storedIds: new Set([100n, 99n]), storedCount: 2 }));
+    const plan = planBackfillPage(
+      input({ releases, storedIds: new Set([100n, 99n]), storedCount: 2 }),
+    );
     expect(ids(plan.insert)).toStrictEqual([98, 97, 96]);
     expect(plan.nextPage).toBe(2);
     expect(plan.stop).toBeNull();
@@ -56,7 +58,12 @@ describe(planBackfillPage, () => {
       throw new Error("expected third release");
     }
     const plan = planBackfillPage(
-      input({ releases, storedIds: new Set([98n]), storedCount: 1, newestKnownAt: newestKnown.publishedAt }),
+      input({
+        releases,
+        storedIds: new Set([98n]),
+        storedCount: 1,
+        newestKnownAt: newestKnown.publishedAt,
+      }),
     );
     // 100 and 99 are newer than the newest stored release (98).
     expect(ids(plan.insert)).toStrictEqual([97]);
@@ -64,13 +71,17 @@ describe(planBackfillPage, () => {
   });
 
   it("stops DONE (complete) on the last page", () => {
-    const plan = planBackfillPage(input({ releases: page(10, 3, 1), hasNextPage: false, storedCount: 20 }));
+    const plan = planBackfillPage(
+      input({ releases: page(10, 3, 1), hasNextPage: false, storedCount: 20 }),
+    );
     expect(ids(plan.insert)).toStrictEqual([10, 9, 8]);
     expect(plan.stop).toStrictEqual({ status: "DONE", reason: "COMPLETE" });
   });
 
   it("caps the insert at the target and stays on the page", () => {
-    const plan = planBackfillPage(input({ page: 3, releases: page(300, 100, 1), storedCount: 280, target: 300 }));
+    const plan = planBackfillPage(
+      input({ page: 3, releases: page(300, 100, 1), storedCount: 280, target: 300 }),
+    );
     expect(plan.insert).toHaveLength(20);
     expect(ids(plan.insert).slice(0, 2)).toStrictEqual([300, 299]);
     expect(plan.nextPage).toBe(3);
@@ -79,7 +90,13 @@ describe(planBackfillPage, () => {
 
   it("stops PARTIAL when the target is the hard cap", () => {
     const plan = planBackfillPage(
-      input({ page: 10, releases: page(100, 100, 1), storedCount: 950, target: 1000, hardCap: 1000 }),
+      input({
+        page: 10,
+        releases: page(100, 100, 1),
+        storedCount: 950,
+        target: 1000,
+        hardCap: 1000,
+      }),
     );
     expect(plan.insert).toHaveLength(50);
     expect(plan.stop).toStrictEqual({ status: "PARTIAL", reason: "TARGET" });
@@ -105,7 +122,9 @@ describe(planBackfillPage, () => {
   it("prefers TARGET over MAX_AGE when the in-range releases also reach the target", () => {
     const cutoff = new Date(NOW.getTime() - 365 * DAY);
     const releases = [rel(5, 300), rel(4, 364), rel(3, 366)];
-    const plan = planBackfillPage(input({ page: 2, releases, storedCount: 98, target: 100, cutoff }));
+    const plan = planBackfillPage(
+      input({ page: 2, releases, storedCount: 98, target: 100, cutoff }),
+    );
     expect(ids(plan.insert)).toStrictEqual([5, 4]);
     expect(plan.nextPage).toBe(2);
     expect(plan.stop).toStrictEqual({ status: "DONE", reason: "TARGET" });
@@ -113,7 +132,9 @@ describe(planBackfillPage, () => {
 
   it("clamps room to 0 when storedCount > target", () => {
     const releases = [rel(5, 300), rel(4, 364), rel(3, 366)];
-    const overTarget = planBackfillPage(input({ page: 2, releases, storedCount: 120, target: 100 }));
+    const overTarget = planBackfillPage(
+      input({ page: 2, releases, storedCount: 120, target: 100 }),
+    );
     expect(overTarget.insert).toStrictEqual([]);
     expect(overTarget.nextPage).toBe(2);
     expect(overTarget.stop).toStrictEqual({ status: "DONE", reason: "TARGET" });
@@ -122,7 +143,11 @@ describe(planBackfillPage, () => {
   it("is idempotent: a fully stored page inserts nothing", () => {
     const releases = page(100, 3, 1);
     const plan = planBackfillPage(
-      input({ releases, storedIds: new Set(releases.map((r) => r.githubReleaseId)), storedCount: 3 }),
+      input({
+        releases,
+        storedIds: new Set(releases.map((r) => r.githubReleaseId)),
+        storedCount: 3,
+      }),
     );
     expect(plan.insert).toStrictEqual([]);
     expect(plan.nextPage).toBe(2);

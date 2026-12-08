@@ -29,7 +29,11 @@ describe(createRedisRegistryCache, () => {
     const cache = createRedisRegistryCache(redis as never);
 
     await expect(cache.get("deps:reg:npm:react")).resolves.toBeNull();
-    await cache.set("deps:reg:npm:react", { body: '{"ok":true}', storedAt: 1000, etag: '"e1"' }, 1234.6);
+    await cache.set(
+      "deps:reg:npm:react",
+      { body: '{"ok":true}', storedAt: 1000, etag: '"e1"' },
+      1234.6,
+    );
     expect(redis.set).toHaveBeenCalledWith(
       "deps:reg:npm:react",
       '{"body":"{\\"ok\\":true}","storedAt":1000,"etag":"\\"e1\\""}',
@@ -55,7 +59,9 @@ describe(createRedisRegistryCache, () => {
     redis.get.mockRejectedValueOnce(new Error("redis down"));
     await expect(cache.get("deps:reg:npm:react")).resolves.toBeNull();
     redis.set.mockRejectedValueOnce(new Error("redis down"));
-    await expect(cache.set("deps:reg:npm:react", { body: "{}", storedAt: 1 }, 0)).resolves.toBeUndefined();
+    await expect(
+      cache.set("deps:reg:npm:react", { body: "{}", storedAt: 1 }, 0),
+    ).resolves.toBeUndefined();
   });
 });
 
@@ -94,7 +100,12 @@ describe("createRedisLockfileCache & lockfileCacheKey", () => {
     const val = { versions: new Map([["react", "18.2.0"]]), formatVersion: "3", warnings: ["w1"] };
 
     await cache.set("k1", val);
-    expect(redis.set).toHaveBeenCalledWith("deps:lockread:k1", expect.any(String), "EX", BLOB_CACHE_TTL_SECONDS);
+    expect(redis.set).toHaveBeenCalledWith(
+      "deps:lockread:k1",
+      expect.any(String),
+      "EX",
+      BLOB_CACHE_TTL_SECONDS,
+    );
     const loaded = await cache.get("k1");
     expect(loaded).toStrictEqual(val);
 
@@ -153,7 +164,12 @@ describe("createRedisBlobCache batching & createRedisTreeCache", () => {
       entries: [{ path: "package.json", type: "blob", sha: "s1", size: 10 }],
       truncated: false,
     });
-    expect(redis.set).toHaveBeenCalledWith("deps:tree:42:c1", expect.any(String), "EX", TREE_CACHE_TTL_SECONDS);
+    expect(redis.set).toHaveBeenCalledWith(
+      "deps:tree:42:c1",
+      expect.any(String),
+      "EX",
+      TREE_CACHE_TTL_SECONDS,
+    );
     await expect(treeCache.get(42n, "c1")).resolves.toStrictEqual({
       entries: [{ path: "package.json", type: "blob", sha: "s1", size: 10 }],
       truncated: false,
@@ -165,9 +181,9 @@ describe("createRedisBlobCache batching & createRedisTreeCache", () => {
       sha: "a".repeat(40),
       size: 100,
     }));
-    expect(Buffer.byteLength(JSON.stringify({ entries: huge, truncated: false }), "utf-8")).toBeGreaterThan(
-      MAX_TREE_CACHE_BYTES,
-    );
+    expect(
+      Buffer.byteLength(JSON.stringify({ entries: huge, truncated: false }), "utf-8"),
+    ).toBeGreaterThan(MAX_TREE_CACHE_BYTES);
     await treeCache.set(42n, "huge", { entries: huge, truncated: false });
     await expect(treeCache.get(42n, "huge")).resolves.toBeNull();
   });

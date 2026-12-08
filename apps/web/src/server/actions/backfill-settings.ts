@@ -16,7 +16,11 @@ import type { BackfillSettingKey } from "@repopulse/queue";
 import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
 import { enqueueReleaseBackfill } from "@/server/backfill-queue";
-import { getBackfillConfig, getBackfillSettingsView, reapplyCandidatesWhere } from "@/server/backfill-settings";
+import {
+  getBackfillConfig,
+  getBackfillSettingsView,
+  reapplyCandidatesWhere,
+} from "@/server/backfill-settings";
 import type { BackfillSettingView } from "@/server/backfill-settings";
 import { isRealtimeConfigured } from "@/server/realtime";
 import { getSuperAdminOrThrow } from "@/server/session";
@@ -25,7 +29,12 @@ const ADMIN_HISTORY_PATH = "/admin/history";
 
 const setting = (key: BackfillSettingKey) => {
   const { min, max } = BACKFILL_LIMITS[key];
-  return z.number().int(`Enter a whole number`).min(min, `At least ${min}`).max(max, `At most ${max}`).nullable();
+  return z
+    .number()
+    .int(`Enter a whole number`)
+    .min(min, `At least ${min}`)
+    .max(max, `At most ${max}`)
+    .nullable();
 };
 
 /** Each value overrides the environment / default; `null` resets it. */
@@ -98,7 +107,9 @@ export const saveBackfillSettingsAction = async (
  * older releases left on GitHub and whose target was not raised by "Load older releases" beyond
  * the automatic one. Imported history stays read and sends no notifications, as always.
  */
-export const reapplyBackfillSettingsAction = async (): Promise<ActionResult<{ queued: number }>> => {
+export const reapplyBackfillSettingsAction = async (): Promise<
+  ActionResult<{ queued: number }>
+> => {
   try {
     await getSuperAdminOrThrow();
     const { defaultTarget } = await getBackfillConfig();
@@ -123,7 +134,10 @@ export const reapplyBackfillSettingsAction = async (): Promise<ActionResult<{ qu
           return;
         }
         try {
-          await enqueueReleaseBackfill({ repositoryId, trigger: "sweep" }, RELEASE_BACKFILL_PRIORITY.automatic);
+          await enqueueReleaseBackfill(
+            { repositoryId, trigger: "sweep" },
+            RELEASE_BACKFILL_PRIORITY.automatic,
+          );
         } catch (error) {
           after(() => {
             console.warn(

@@ -13,8 +13,20 @@ import type { SandboxConfig, SandboxServer } from "./app.js";
 import type { ToolVersions } from "./commands.js";
 
 const TOKEN = "a".repeat(64);
-const TOOLS: ToolVersions = { npm: "12.2.3", pnpm: "12.21.0", bun: "1.4.5", uv: "0.13.9", poetry: "missing" };
-const CONFIG: SandboxConfig = { port: 0, token: TOKEN, tmpRoot: "/tmp", timeoutMs: 60_000, proxy: null };
+const TOOLS: ToolVersions = {
+  npm: "12.2.3",
+  pnpm: "12.21.0",
+  bun: "1.4.5",
+  uv: "0.13.9",
+  poetry: "missing",
+};
+const CONFIG: SandboxConfig = {
+  port: 0,
+  token: TOKEN,
+  tmpRoot: "/tmp",
+  timeoutMs: 60_000,
+  proxy: null,
+};
 
 const REQUEST = {
   packageManager: "NPM",
@@ -23,7 +35,10 @@ const REQUEST = {
   upgrade: [],
   expectLockfile: "package-lock.json",
 };
-const OK: ParsedLockResponse = { ok: true, lockfile: { path: "package-lock.json", contentBase64: "e30=" } };
+const OK: ParsedLockResponse = {
+  ok: true,
+  lockfile: { path: "package-lock.json", contentBase64: "e30=" },
+};
 
 let current: SandboxServer | null = null;
 
@@ -36,7 +51,11 @@ const listenLocal = async (server: Server): Promise<string> => {
 };
 
 const start = async (runLock: (req: ParsedLockRequest) => Promise<ParsedLockResponse>) => {
-  const sandbox = createSandboxServer({ config: CONFIG, tools: TOOLS, runLock: async (req) => await runLock(req) });
+  const sandbox = createSandboxServer({
+    config: CONFIG,
+    tools: TOOLS,
+    runLock: async (req) => await runLock(req),
+  });
   current = sandbox;
   const base = await listenLocal(sandbox.server);
   return { sandbox, base };
@@ -65,15 +84,22 @@ describe(loadConfig, () => {
       proxy: "http://deps-egress:3128",
     });
     expect(
-      loadConfig({ DEPS_SANDBOX_TOKEN: TOKEN, PORT: "4000", DEPS_SANDBOX_TIMEOUT_MS: "5000", DEPS_EGRESS_PROXY: "" }),
+      loadConfig({
+        DEPS_SANDBOX_TOKEN: TOKEN,
+        PORT: "4000",
+        DEPS_SANDBOX_TIMEOUT_MS: "5000",
+        DEPS_EGRESS_PROXY: "",
+      }),
     ).toMatchObject({ port: 4000, timeoutMs: 5000, proxy: null });
     for (const badPort of ["-1", "65536", "abc", "3.14"]) {
-      expect(() => loadConfig({ DEPS_SANDBOX_TOKEN: TOKEN, PORT: badPort })).toThrow(/Invalid PORT/u);
+      expect(() => loadConfig({ DEPS_SANDBOX_TOKEN: TOKEN, PORT: badPort })).toThrow(
+        /Invalid PORT/u,
+      );
     }
     for (const badTimeout of ["abc", "999", "3600001"]) {
-      expect(() => loadConfig({ DEPS_SANDBOX_TOKEN: TOKEN, DEPS_SANDBOX_TIMEOUT_MS: badTimeout })).toThrow(
-        /Invalid DEPS_SANDBOX_TIMEOUT_MS/u,
-      );
+      expect(() =>
+        loadConfig({ DEPS_SANDBOX_TOKEN: TOKEN, DEPS_SANDBOX_TIMEOUT_MS: badTimeout }),
+      ).toThrow(/Invalid DEPS_SANDBOX_TIMEOUT_MS/u);
     }
     for (const badProxy of ["socks5://x:1", "https://proxy:3128", "not-a-url"]) {
       expect(() => loadConfig({ DEPS_SANDBOX_TOKEN: TOKEN, DEPS_EGRESS_PROXY: badProxy })).toThrow(
@@ -122,7 +148,11 @@ describe("sandbox server", () => {
     for (const token of [null, "wrong-token-wrong-token"]) {
       const res = await post(base, REQUEST, token);
       expect(res.status).toBe(401);
-      await expect(res.json()).resolves.toStrictEqual({ ok: false, code: "UNAUTHORIZED", stderrTail: "" });
+      await expect(res.json()).resolves.toStrictEqual({
+        ok: false,
+        code: "UNAUTHORIZED",
+        stderrTail: "",
+      });
     }
     expect(runLock).not.toHaveBeenCalled();
   });
@@ -136,7 +166,10 @@ describe("sandbox server", () => {
 
   it("validates the body without echoing it back", async () => {
     const { base } = await start(async () => OK);
-    const res = await post(base, { ...REQUEST, files: [{ path: "../etc/passwd", contentBase64: "c2VjcmV0" }] });
+    const res = await post(base, {
+      ...REQUEST,
+      files: [{ path: "../etc/passwd", contentBase64: "c2VjcmV0" }],
+    });
     expect(res.status).toBe(400);
     const body = (await res.json()) as { stderrTail: string };
     expect(body).toMatchObject({ ok: false, code: "BAD_REQUEST" });
@@ -196,10 +229,18 @@ describe("sandbox server", () => {
   });
 
   it("returns job outcomes as 200", async () => {
-    const { base } = await start(async () => ({ ok: false, code: "COMMAND_FAILED", stderrTail: "boom" }));
+    const { base } = await start(async () => ({
+      ok: false,
+      code: "COMMAND_FAILED",
+      stderrTail: "boom",
+    }));
     const failed = await post(base, REQUEST);
     expect(failed.status).toBe(200);
-    await expect(failed.json()).resolves.toStrictEqual({ ok: false, code: "COMMAND_FAILED", stderrTail: "boom" });
+    await expect(failed.json()).resolves.toStrictEqual({
+      ok: false,
+      code: "COMMAND_FAILED",
+      stderrTail: "boom",
+    });
   });
 
   it("aborts the running job on close", async () => {
@@ -270,12 +311,18 @@ describe("sandbox server", () => {
     await vi.waitFor(() => {
       expect(firstSignal).toBeDefined();
     });
-    expect({ aborted: firstSignal?.aborted, busy: sandbox.isBusy() }).toStrictEqual({ aborted: false, busy: true });
+    expect({ aborted: firstSignal?.aborted, busy: sandbox.isBusy() }).toStrictEqual({
+      aborted: false,
+      busy: true,
+    });
 
     clientAbort.abort();
     await expect(pending).rejects.toThrow(/abort|fetch failed/iu);
     await vi.waitFor(() => {
-      expect({ aborted: firstSignal?.aborted, busy: sandbox.isBusy() }).toStrictEqual({ aborted: true, busy: false });
+      expect({ aborted: firstSignal?.aborted, busy: sandbox.isBusy() }).toStrictEqual({
+        aborted: true,
+        busy: false,
+      });
     });
 
     const followUp = await post(base, REQUEST);
@@ -294,7 +341,11 @@ describe("sandbox server", () => {
       });
       const internalThrow = await post(base, REQUEST);
       expect(internalThrow.status).toBe(500);
-      await expect(internalThrow.json()).resolves.toStrictEqual({ ok: false, code: "INTERNAL", stderrTail: "" });
+      await expect(internalThrow.json()).resolves.toStrictEqual({
+        ok: false,
+        code: "INTERNAL",
+        stderrTail: "",
+      });
 
       await sandbox.close();
       current = null;
@@ -303,13 +354,20 @@ describe("sandbox server", () => {
         config: CONFIG,
         tools: TOOLS,
         runLock: async () =>
-          ({ ok: true, lockfile: { path: "../escape", contentBase64: "e30=" } }) as unknown as ParsedLockResponse,
+          ({
+            ok: true,
+            lockfile: { path: "../escape", contentBase64: "e30=" },
+          }) as unknown as ParsedLockResponse,
       });
       current = invalidSandbox;
       const base2 = await listenLocal(invalidSandbox.server);
       const invalidRes = await post(base2, REQUEST);
       expect(invalidRes.status).toBe(500);
-      await expect(invalidRes.json()).resolves.toStrictEqual({ ok: false, code: "INTERNAL", stderrTail: "" });
+      await expect(invalidRes.json()).resolves.toStrictEqual({
+        ok: false,
+        code: "INTERNAL",
+        stderrTail: "",
+      });
 
       // Directly invoke the request listener after close() sets shuttingDown = true.
       await invalidSandbox.close();
@@ -335,7 +393,11 @@ describe("sandbox server", () => {
       await vi.waitFor(() => {
         expect(status).toBe(503);
       });
-      expect(JSON.parse(payload)).toStrictEqual({ ok: false, code: "BUSY", stderrTail: "sandbox is shutting down" });
+      expect(JSON.parse(payload)).toStrictEqual({
+        ok: false,
+        code: "BUSY",
+        stderrTail: "sandbox is shutting down",
+      });
     } finally {
       errSpy.mockRestore();
     }

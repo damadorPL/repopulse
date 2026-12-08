@@ -20,7 +20,11 @@ import {
 
 const day = (n: number) => new Date(Date.UTC(2026, 9, n));
 
-const release = (id: string, publishedDay: number, extra: Partial<StoredRelease> = {}): StoredRelease => ({
+const release = (
+  id: string,
+  publishedDay: number,
+  extra: Partial<StoredRelease> = {},
+): StoredRelease => ({
   id,
   tagName: `v${id}`,
   isPrerelease: false,
@@ -53,7 +57,9 @@ describe(selectFreshReleases, () => {
   });
 
   it("treats every insert as new when nothing was stored yet", () => {
-    expect(selectFreshReleases([release("a", 1), release("b", 2)], null).map((r) => r.id)).toStrictEqual(["b", "a"]);
+    expect(
+      selectFreshReleases([release("a", 1), release("b", 2)], null).map((r) => r.id),
+    ).toStrictEqual(["b", "a"]);
   });
 
   it("does not count a release published at exactly the newest known instant", () => {
@@ -76,7 +82,9 @@ describe(ruleMatches, () => {
   it("requires RELEASES in the rule's events (Slice 08)", () => {
     expect(ruleMatches(rule("r", { events: ["DEPENDENCY_UPDATES"] }), [], major)).toBeFalsy();
     expect(ruleMatches(rule("r", { events: [] }), [], major)).toBeFalsy();
-    expect(ruleMatches(rule("r", { events: ["DEPENDENCY_PULL_REQUESTS", "RELEASES"] }), [], major)).toBeTruthy();
+    expect(
+      ruleMatches(rule("r", { events: ["DEPENDENCY_PULL_REQUESTS", "RELEASES"] }), [], major),
+    ).toBeTruthy();
   });
 
   it("requires the rule's tag on the subscription", () => {
@@ -115,7 +123,10 @@ describe(planFanOut, () => {
   const pre = release("p", 4, { isPrerelease: true, semverType: "PRERELEASE" });
 
   it("skips pre-releases unless the subscription includes them", () => {
-    const plan = planFanOut([subscriber("u1"), subscriber("u2", { includePrereleases: true })], [pre, stable]);
+    const plan = planFanOut(
+      [subscriber("u1"), subscriber("u2", { includePrereleases: true })],
+      [pre, stable],
+    );
     expect(plan.states).toStrictEqual([
       { userId: "u1", releaseId: "s" },
       { userId: "u2", releaseId: "p" },
@@ -184,26 +195,21 @@ describe("notification level and snooze (Slice 07)", () => {
   });
 
   it("passesNotificationLevel: MINOR_AND_UP skips patch, pre-release and other (commits)", () => {
-    expect([major, minor, patch, commit, pre].map((r) => passesNotificationLevel("MINOR_AND_UP", r))).toStrictEqual([
-      true,
-      true,
-      false,
-      false,
-      false,
-    ]);
+    expect(
+      [major, minor, patch, commit, pre].map((r) => passesNotificationLevel("MINOR_AND_UP", r)),
+    ).toStrictEqual([true, true, false, false, false]);
   });
 
   it("passesNotificationLevel: MAJOR_ONLY keeps major releases only", () => {
-    expect([major, minor, patch, commit, pre].map((r) => passesNotificationLevel("MAJOR_ONLY", r))).toStrictEqual([
-      true,
-      false,
-      false,
-      false,
-      false,
-    ]);
+    expect(
+      [major, minor, patch, commit, pre].map((r) => passesNotificationLevel("MAJOR_ONLY", r)),
+    ).toStrictEqual([true, false, false, false, false]);
     // A pre-release flagged on GitHub never counts as major, whatever its tag says.
     expect(
-      passesNotificationLevel("MAJOR_ONLY", release("x", 1, { semverType: "MAJOR", isPrerelease: true })),
+      passesNotificationLevel(
+        "MAJOR_ONLY",
+        release("x", 1, { semverType: "MAJOR", isPrerelease: true }),
+      ),
     ).toBeFalsy();
   });
 
@@ -218,7 +224,9 @@ describe("notification level and snooze (Slice 07)", () => {
   it("mayNotify combines both checks", () => {
     expect(mayNotify(subscriber("u"), patch, now)).toBeTruthy();
     expect(mayNotify(subscriber("u", { notificationLevel: "MAJOR_ONLY" }), patch, now)).toBeFalsy();
-    expect(mayNotify(subscriber("u", { snoozedUntil: new Date("2026-10-21T00:00:00Z") }), major, now)).toBeFalsy();
+    expect(
+      mayNotify(subscriber("u", { snoozedUntil: new Date("2026-10-21T00:00:00Z") }), major, now),
+    ).toBeFalsy();
   });
 
   it("planFanOut skips notification jobs but keeps unread states and deliveries", () => {
@@ -292,13 +300,19 @@ describe(dueRepositoriesWhere, () => {
     expect(dueRepositoriesWhere(now)).toStrictEqual({
       subscriptions: { some: {} },
       OR: [
-        { pollStatus: "IDLE", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(REPOLL_AFTER_MS) } }] },
+        {
+          pollStatus: "IDLE",
+          OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(REPOLL_AFTER_MS) } }],
+        },
         {
           pollStatus: "POLLING",
           updatedAt: { lt: ago(STALE_POLLING_MS) },
           OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(REPOLL_AFTER_MS) } }],
         },
-        { pollStatus: "ERROR", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(ERROR_REPOLL_AFTER_MS) } }] },
+        {
+          pollStatus: "ERROR",
+          OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(ERROR_REPOLL_AFTER_MS) } }],
+        },
       ],
     });
   });
@@ -308,13 +322,19 @@ describe(dueRepositoriesWhere, () => {
     expect(dueRepositoriesWhere(now, customMs)).toStrictEqual({
       subscriptions: { some: {} },
       OR: [
-        { pollStatus: "IDLE", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(customMs) } }] },
+        {
+          pollStatus: "IDLE",
+          OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(customMs) } }],
+        },
         {
           pollStatus: "POLLING",
           updatedAt: { lt: ago(STALE_POLLING_MS) },
           OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(customMs) } }],
         },
-        { pollStatus: "ERROR", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(ERROR_REPOLL_AFTER_MS) } }] },
+        {
+          pollStatus: "ERROR",
+          OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(ERROR_REPOLL_AFTER_MS) } }],
+        },
       ],
     });
 
@@ -328,7 +348,10 @@ describe(dueRepositoriesWhere, () => {
           updatedAt: { lt: ago(STALE_POLLING_MS) },
           OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(longMs) } }],
         },
-        { pollStatus: "ERROR", OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(longMs) } }] },
+        {
+          pollStatus: "ERROR",
+          OR: [{ lastPolledAt: null }, { lastPolledAt: { lt: ago(longMs) } }],
+        },
       ],
     });
   });

@@ -118,7 +118,10 @@ describe("db client configuration", () => {
     expect(pgOptions.onConnectionError).toBeTypeOf("function");
 
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const poolErr = Object.assign(new Error("pool boom"), { code: "57P01", client: { secretKey: 123 } });
+    const poolErr = Object.assign(new Error("pool boom"), {
+      code: "57P01",
+      client: { secretKey: 123 },
+    });
     const connErr = new Error("conn boom");
     pgOptions.onPoolError?.(poolErr);
     pgOptions.onConnectionError?.(connErr);
@@ -150,7 +153,10 @@ describe("db client configuration", () => {
 
     await import("./index.js");
 
-    const [poolConfig] = hoisted.PrismaPgMock.mock.calls[0] as [{ max?: number; application_name?: string }, unknown];
+    const [poolConfig] = hoisted.PrismaPgMock.mock.calls[0] as [
+      { max?: number; application_name?: string },
+      unknown,
+    ];
     expect(poolConfig.max).toBe(25);
     expect(poolConfig.application_name).toBe("repopulse-worker");
 
@@ -161,7 +167,10 @@ describe("db client configuration", () => {
     process.env.PGAPPNAME = "repopulse-deps";
 
     await import("./index.js");
-    const [fallbackConfig] = hoisted.PrismaPgMock.mock.calls[0] as [{ application_name?: string }, unknown];
+    const [fallbackConfig] = hoisted.PrismaPgMock.mock.calls[0] as [
+      { application_name?: string },
+      unknown,
+    ];
     expect(fallbackConfig.application_name).toBe("repopulse-deps");
   });
 
@@ -179,7 +188,9 @@ describe("db client configuration", () => {
       ["100", 100],
       [" 16 ", 16],
     ];
-    expect(cases.map(([input]) => parsePoolMax(input))).toStrictEqual(cases.map(([, expected]) => expected));
+    expect(cases.map(([input]) => parsePoolMax(input))).toStrictEqual(
+      cases.map(([, expected]) => expected),
+    );
   });
 
   it("caches prisma unconditionally on globalThis even in production", async () => {

@@ -15,9 +15,12 @@ export const sendTestWithToast = async (ruleId: string, channelLabel: string): P
     });
     return true;
   }
-  toast.error(result.error.code === "DELIVERY_FAILED" ? "Test notification failed" : result.error.message, {
-    id,
-    description: result.error.code === "DELIVERY_FAILED" ? result.error.message : undefined,
-  });
+  toast.error(
+    result.error.code === "DELIVERY_FAILED" ? "Test notification failed" : result.error.message,
+    {
+      id,
+      description: result.error.code === "DELIVERY_FAILED" ? result.error.message : undefined,
+    },
+  );
   return false;
 };

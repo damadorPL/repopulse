@@ -52,7 +52,8 @@ vi.mock("@/server/smtp-settings", async (importOriginal) => ({
 }));
 
 const { getCurrentUserOrThrow } = await import("@/lib/auth");
-const { removeSmtpSettingsAction, saveSmtpSettingsAction, sendSmtpTestEmailAction } = await import("./email-settings");
+const { removeSmtpSettingsAction, saveSmtpSettingsAction, sendSmtpTestEmailAction } =
+  await import("./email-settings");
 
 const baseInput = {
   host: "smtp.example.com",
@@ -93,8 +94,14 @@ describe("email-settings actions", () => {
         ok: false,
         error: { code: "FORBIDDEN" },
       });
-      await expect(removeSmtpSettingsAction()).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-      await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+      await expect(removeSmtpSettingsAction()).resolves.toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      });
+      await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      });
     });
 
     it("returns UNAUTHORIZED when signed out", async () => {
@@ -103,8 +110,14 @@ describe("email-settings actions", () => {
         ok: false,
         error: { code: "UNAUTHORIZED" },
       });
-      await expect(removeSmtpSettingsAction()).resolves.toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
-      await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
+      await expect(removeSmtpSettingsAction()).resolves.toMatchObject({
+        ok: false,
+        error: { code: "UNAUTHORIZED" },
+      });
+      await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({
+        ok: false,
+        error: { code: "UNAUTHORIZED" },
+      });
     });
   });
 
@@ -118,7 +131,9 @@ describe("email-settings actions", () => {
     it("encrypts password when non-empty", async () => {
       await saveSmtpSettingsAction({ ...baseInput, password: "secret-password" });
       const [firstCall] = prisma.instanceSettings.upsert.mock.calls;
-      expect(firstCall?.[0].update).toMatchObject({ smtpPasswordEncrypted: "enc(secret-password)" });
+      expect(firstCall?.[0].update).toMatchObject({
+        smtpPasswordEncrypted: "enc(secret-password)",
+      });
     });
 
     it("clears password when user is empty or clearPassword is true", async () => {
@@ -173,7 +188,9 @@ describe("email-settings actions", () => {
     });
 
     it("enforces the 10-second cooldown and maps delivery errors to DELIVERY_FAILED", async () => {
-      getSmtpConfig.mockRejectedValueOnce(new SmtpPasswordUnreadableError("Cannot decrypt SMTP password"));
+      getSmtpConfig.mockRejectedValueOnce(
+        new SmtpPasswordUnreadableError("Cannot decrypt SMTP password"),
+      );
       await expect(sendSmtpTestEmailAction({})).resolves.toStrictEqual({
         ok: false,
         error: { code: "DELIVERY_FAILED", message: "Cannot decrypt SMTP password" },

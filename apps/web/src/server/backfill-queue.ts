@@ -16,7 +16,10 @@ import { getReleaseBackfillQueue, withRedisTimeout } from "@/server/realtime";
  *
  * Rejects with `RealtimeUnavailableError` when Redis is not configured or does not answer.
  */
-export const enqueueReleaseBackfill = async (data: ReleaseBackfillJobData, priority: number): Promise<void> => {
+export const enqueueReleaseBackfill = async (
+  data: ReleaseBackfillJobData,
+  priority: number,
+): Promise<void> => {
   const queue = getReleaseBackfillQueue();
   await withRedisTimeout(
     enqueueDeduplicated({

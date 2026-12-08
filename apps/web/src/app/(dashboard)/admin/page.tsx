@@ -1,4 +1,11 @@
-import { BotIcon, ChevronRightIcon, MailIcon, PackageIcon, RotateCcwClockIcon, UsersIcon } from "lucide-react";
+import {
+  BotIcon,
+  ChevronRightIcon,
+  MailIcon,
+  PackageIcon,
+  RotateCcwClockIcon,
+  UsersIcon,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Metadata, Route } from "next";
 import Link from "next/link";
@@ -70,11 +77,19 @@ const AdminOverviewPage = async () => {
     getMemberCount(),
     prisma.repository.count({ where: { subscriptions: { some: {} } } }),
   ]);
-  const { publicRegistration, smtp, backfillOverrides, pollIntervalMinutes, githubApp, depsEnabled } = settings;
+  const {
+    publicRegistration,
+    smtp,
+    backfillOverrides,
+    pollIntervalMinutes,
+    githubApp,
+    depsEnabled,
+  } = settings;
   const backfill = applyBackfillOverrides(readBackfillConfig(), backfillOverrides);
   const pollSchedule = resolvePollSchedule(process.env, pollIntervalMinutes);
   const customCount =
-    Object.values(backfillOverrides).filter((v) => v !== null).length + (pollIntervalMinutes === null ? 0 : 1);
+    Object.values(backfillOverrides).filter((v) => v !== null).length +
+    (pollIntervalMinutes === null ? 0 : 1);
   const maxAge = backfill.maxAgeDays;
   const smtpEnabled = Boolean(smtp.host);
 
@@ -88,7 +103,9 @@ const AdminOverviewPage = async () => {
         ].map((stat) => (
           <div key={stat.label} className="rounded-lg border bg-card px-4 py-3">
             <dt className="text-xs text-muted-foreground">{stat.label}</dt>
-            <dd className="mt-1 text-2xl font-semibold tabular-nums">{numberFormat.format(stat.value)}</dd>
+            <dd className="mt-1 text-2xl font-semibold tabular-nums">
+              {numberFormat.format(stat.value)}
+            </dd>
           </div>
         ))}
       </dl>
@@ -105,7 +122,11 @@ const AdminOverviewPage = async () => {
           href="/admin/email"
           icon={MailIcon}
           title="Email (SMTP)"
-          status={smtpEnabled ? `Sending through ${smtp.host}:${smtp.port}` : "Not set up: email notifications are off"}
+          status={
+            smtpEnabled
+              ? `Sending through ${smtp.host}:${smtp.port}`
+              : "Not set up: email notifications are off"
+          }
           details="The SMTP server email notifications go through."
         />
         <SectionCard

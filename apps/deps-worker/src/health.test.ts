@@ -56,7 +56,9 @@ const startMockRedisServer = async (options?: { authOk?: boolean; pingReply?: st
 describe(pingRedis, () => {
   it("rejects invalid URLs and unsupported protocols", async () => {
     await expect(pingRedis("not-a-url")).rejects.toThrow(/not a valid URL/u);
-    await expect(pingRedis("http://localhost:6379")).rejects.toThrow(/unsupported REDIS_URL protocol/u);
+    await expect(pingRedis("http://localhost:6379")).rejects.toThrow(
+      /unsupported REDIS_URL protocol/u,
+    );
   });
 
   it("sends AUTH (when password is set) and PING over a raw TCP socket", async () => {
@@ -65,7 +67,9 @@ describe(pingRedis, () => {
       await expect(pingRedis(`redis://127.0.0.1:${server.port}`)).resolves.toBeUndefined();
       expect(server.received[0]).toContain("*1\r\n$4\r\nPING\r\n");
 
-      await expect(pingRedis(`redis://default:s3cr3t@127.0.0.1:${server.port}`)).resolves.toBeUndefined();
+      await expect(
+        pingRedis(`redis://default:s3cr3t@127.0.0.1:${server.port}`),
+      ).resolves.toBeUndefined();
       expect(server.received[1]).toContain("AUTH");
       expect(server.received[1]).toContain("s3cr3t");
     } finally {
@@ -76,11 +80,15 @@ describe(pingRedis, () => {
   it("rejects when redis AUTH fails or PING returns an unexpected reply", async () => {
     const server = await startMockRedisServer({ authOk: false });
     try {
-      await expect(pingRedis(`redis://:badpass@127.0.0.1:${server.port}`)).rejects.toThrow(/redis AUTH failed/u);
+      await expect(pingRedis(`redis://:badpass@127.0.0.1:${server.port}`)).rejects.toThrow(
+        /redis AUTH failed/u,
+      );
 
       server.state.authOk = true;
       server.state.pingReply = "-LOADING\r\n";
-      await expect(pingRedis(`redis://127.0.0.1:${server.port}`)).rejects.toThrow(/unexpected redis PING reply/u);
+      await expect(pingRedis(`redis://127.0.0.1:${server.port}`)).rejects.toThrow(
+        /unexpected redis PING reply/u,
+      );
     } finally {
       await server.close();
     }

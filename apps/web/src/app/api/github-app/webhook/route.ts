@@ -38,7 +38,10 @@ const respond = (status: number, body?: Record<string, unknown>): Response =>
 
 export const POST = async (request: NextRequest): Promise<Response> => {
   try {
-    const result = await handleGitHubAppWebhook({ headers: request.headers, body: request.body }, deps);
+    const result = await handleGitHubAppWebhook(
+      { headers: request.headers, body: request.body },
+      deps,
+    );
     return respond(result.status, result.body);
   } catch (error) {
     if (error instanceof GitHubAppKeyUnreadableError) {
@@ -51,7 +54,10 @@ export const POST = async (request: NextRequest): Promise<Response> => {
       console.warn("[github-app-webhook] could not enqueue a scan: Redis is unavailable");
       return respond(503, { error: "queue unavailable" });
     }
-    console.error("[github-app-webhook] delivery failed", error instanceof Error ? error.message : error);
+    console.error(
+      "[github-app-webhook] delivery failed",
+      error instanceof Error ? error.message : error,
+    );
     return respond(503, { error: "temporarily unavailable" });
   }
 };

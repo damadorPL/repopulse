@@ -28,7 +28,11 @@ const resolveLogLevel = (override?: string): string =>
   override ?? process.env.LOG_LEVEL ?? (process.env.NODE_ENV === "test" ? "silent" : "info");
 
 const resolvePrettyTransport = (): LoggerOptions["transport"] | undefined => {
-  if (process.env.NODE_ENV === "production" || process.env.NODE_ENV === "test" || !process.stdout.isTTY) {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.NODE_ENV === "test" ||
+    !process.stdout.isTTY
+  ) {
     return undefined;
   }
   try {

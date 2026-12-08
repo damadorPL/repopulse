@@ -84,7 +84,9 @@ export const validateCommitMessage = (
   const bodyLines = lines.slice(1).filter((line) => line.trim().length > 0);
 
   if (requiresBody && bodyLines.length === 0) {
-    const reason = isReleaseCommit ? "release commits" : `commits touching ${options.stagedFileCount} staged files`;
+    const reason = isReleaseCommit
+      ? "release commits"
+      : `commits touching ${options.stagedFileCount} staged files`;
     errors.push(
       `A descriptive commit body is required for ${reason}. Include why/context, grouped changes by workspace/area, and operational impact (Migration:, Env:, Deploy:, BREAKING CHANGE:) when applicable (or set SKIP_COMMIT_MSG_HOOK=1 to bypass).`,
     );
@@ -144,7 +146,9 @@ const isDirectExecution = (metaUrl: string): boolean => {
     return false;
   }
   const entryUrl = pathToFileURL(path.resolve(entry)).href;
-  return process.platform === "win32" ? entryUrl.toLowerCase() === metaUrl.toLowerCase() : entryUrl === metaUrl;
+  return process.platform === "win32"
+    ? entryUrl.toLowerCase() === metaUrl.toLowerCase()
+    : entryUrl === metaUrl;
 };
 
 if (isDirectExecution(import.meta.url)) {

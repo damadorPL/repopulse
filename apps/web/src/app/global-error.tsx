@@ -9,7 +9,13 @@ import "./globals.css";
  * Root-level error boundary rendered when the root layout itself fails.
  * Must define its own `<html>` and `<body>` tags.
  */
-const GlobalError = ({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) => {
+const GlobalError = ({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) => {
   useEffect(() => {
     console.error("[global-error]", error);
   }, [error]);

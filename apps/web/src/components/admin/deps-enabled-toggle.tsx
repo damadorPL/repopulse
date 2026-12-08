@@ -43,7 +43,13 @@ export const DepsEnabledToggle = ({ enabled: savedEnabled }: { enabled: boolean 
             : "Off: the Dependencies page is hidden and no checks run. Projects and their settings are kept for when it is turned on again."}
         </p>
       </div>
-      <Switch id="deps-enabled" className="mt-1" checked={enabled} disabled={pending} onCheckedChange={toggle} />
+      <Switch
+        id="deps-enabled"
+        className="mt-1"
+        checked={enabled}
+        disabled={pending}
+        onCheckedChange={toggle}
+      />
     </section>
   );
 };

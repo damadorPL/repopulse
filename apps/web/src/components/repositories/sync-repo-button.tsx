@@ -16,7 +16,10 @@ export const SyncRepoButton = ({
   label = "Sync now",
   iconOnly = false,
   ...props
-}: { repositoryId: string; label?: string; iconOnly?: boolean } & Omit<ComponentProps<typeof Button>, "onClick">) => {
+}: { repositoryId: string; label?: string; iconOnly?: boolean } & Omit<
+  ComponentProps<typeof Button>,
+  "onClick"
+>) => {
   const [pending, startTransition] = useTransition();
 
   const sync = () => {
@@ -35,7 +38,10 @@ export const SyncRepoButton = ({
       }
       // The worker reports the outcome over SSE (SseListener), replacing this toast by id.
       // Loading toasts never expire on their own, so cap it in case no worker picks the job up.
-      toast.loading(`Syncing ${data.fullName}…`, { id: syncToastId(repositoryId), duration: 60_000 });
+      toast.loading(`Syncing ${data.fullName}…`, {
+        id: syncToastId(repositoryId),
+        duration: 60_000,
+      });
     });
   };
 

@@ -36,7 +36,10 @@ export const githubAppStateCookieOptions = (maxAge = GITHUB_APP_STATE_MAX_AGE_SE
 export const createManifestState = (): string => randomBytes(32).toString("base64url");
 
 /** Constant-time comparison of the cookie and the `state` query parameter (hashed first, so lengths don't leak). */
-export const statesMatch = (expected: string | undefined | null, received: string | undefined | null): boolean => {
+export const statesMatch = (
+  expected: string | undefined | null,
+  received: string | undefined | null,
+): boolean => {
   if (
     expected === undefined ||
     expected === null ||
@@ -63,7 +66,9 @@ export const saveConvertedApp = async (
     githubAppOwner: app.owner,
     githubAppPrivateKeyEncrypted: encryptToken(app.pem),
     githubAppWebhookSecretEncrypted:
-      app.webhookSecret !== null && app.webhookSecret !== "" ? encryptToken(app.webhookSecret) : null,
+      app.webhookSecret !== null && app.webhookSecret !== ""
+        ? encryptToken(app.webhookSecret)
+        : null,
   };
   await prisma.instanceSettings.upsert({
     where: { id: INSTANCE_SETTINGS_ID },
@@ -83,7 +88,8 @@ export interface ManifestCallbackDeps {
   save: (app: ConvertedAppManifest) => Promise<void>;
 }
 
-const errorPath = (code: GitHubAppCallbackError): Route => `${GITHUB_APP_ADMIN_PATH}?error=${code}` as Route;
+const errorPath = (code: GitHubAppCallbackError): Route =>
+  `${GITHUB_APP_ADMIN_PATH}?error=${code}` as Route;
 
 /**
  * The manifest callback after the super admin check: verifies `state`, exchanges the code and stores
@@ -108,13 +114,19 @@ export const completeManifestCallback = async (
     if (error instanceof GitHubRateLimitError) {
       return errorPath("rate_limited");
     }
-    console.warn("[github-app] manifest conversion failed", error instanceof Error ? error.message : error);
+    console.warn(
+      "[github-app] manifest conversion failed",
+      error instanceof Error ? error.message : error,
+    );
     return errorPath("conversion");
   }
   try {
     await deps.save(app);
   } catch (error) {
-    console.error("[github-app] could not store the GitHub App", error instanceof Error ? error.message : error);
+    console.error(
+      "[github-app] could not store the GitHub App",
+      error instanceof Error ? error.message : error,
+    );
     return errorPath("unknown");
   }
   return `${GITHUB_APP_ADMIN_PATH}?created=1` as Route;

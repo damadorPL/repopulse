@@ -76,12 +76,14 @@ export const isValidNpmName = (name: string): boolean => name.length <= 214 && N
 /** PEP 508 distribution name: letters / digits, with `.`, `_`, `-` only between them. */
 const PYTHON_NAME = /^(?:[A-Za-z0-9]|[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9])$/u;
 
-export const isValidPythonName = (name: string): boolean => name.length <= 214 && PYTHON_NAME.test(name);
+export const isValidPythonName = (name: string): boolean =>
+  name.length <= 214 && PYTHON_NAME.test(name);
 
 /** A version token (npm semver or PEP 440 public / local version). Starts with a digit or `v`, no spaces. */
 const VERSION = /^v?[0-9][A-Za-z0-9.+!_-]*$/u;
 
-export const isValidVersion = (version: string): boolean => version.length <= 128 && VERSION.test(version);
+export const isValidVersion = (version: string): boolean =>
+  version.length <= 128 && VERSION.test(version);
 
 export interface Upgrade {
   name: string;
@@ -89,7 +91,10 @@ export interface Upgrade {
 }
 
 /** Validate every upgrade for the ecosystem of `pm` and drop duplicates (first one wins). */
-export const validateUpgrades = (pm: SandboxPackageManager, upgrades: readonly Upgrade[]): Upgrade[] => {
+export const validateUpgrades = (
+  pm: SandboxPackageManager,
+  upgrades: readonly Upgrade[],
+): Upgrade[] => {
   const python = pm === "UV" || pm === "POETRY";
   const seen = new Set<string>();
   const out: Upgrade[] = [];
@@ -143,7 +148,10 @@ export const buildCommands = (input: CommandInput, ctx: CommandContext): Command
   const names = upgrades.map((u) => u.name);
   const needsNames = input.lockfileOnly && input.packageManager !== "UV";
   if (needsNames && names.length === 0) {
-    throw new LockJobError("BAD_REQUEST", "lockfileOnly needs at least one package in the upgrade list");
+    throw new LockJobError(
+      "BAD_REQUEST",
+      "lockfileOnly needs at least one package in the upgrade list",
+    );
   }
 
   switch (input.packageManager) {
@@ -162,7 +170,9 @@ export const buildCommands = (input: CommandInput, ctx: CommandContext): Command
         // `--no-save` keeps the package.json ranges (and so the lockfile specifiers) unchanged. pnpm 12's
         // `update` rejects `--no-frozen-lockfile` (verified against 12.18.0).
         const recursive = ctx.workspace ? ["--recursive"] : [];
-        return [{ command: "pnpm", args: ["update", ...recursive, "--no-save", ...flags, ...names] }];
+        return [
+          { command: "pnpm", args: ["update", ...recursive, "--no-save", ...flags, ...names] },
+        ];
       }
       // pnpm defaults to `--frozen-lockfile` when CI is set, so `install` turns it off explicitly.
       return [{ command: "pnpm", args: ["install", "--no-frozen-lockfile", ...flags] }];
@@ -259,7 +269,9 @@ export const lockfileFormat = (pm: SandboxPackageManager, content: string): stri
       break;
     }
     case "PNPM": {
-      const matches = [...content.matchAll(/^lockfileVersion:[ \t]*['"]?(?<version>[0-9][0-9.]*)['"]?[ \t]*$/gmu)];
+      const matches = [
+        ...content.matchAll(/^lockfileVersion:[ \t]*['"]?(?<version>[0-9][0-9.]*)['"]?[ \t]*$/gmu),
+      ];
       const first = matches[0]?.groups?.version;
       if (first === undefined) {
         return null;
@@ -397,7 +409,10 @@ export const checkToolVersions = (input: ToolCheckInput, tools: ToolVersions): v
       if (spec.name !== tool) {
         // A project managed by another tool (e.g. `yarn@4`) must not be re-locked with this one.
         if (["npm", "pnpm", "bun", "yarn"].includes(spec.name)) {
-          throw new LockJobError("UNSUPPORTED_TOOL_VERSION", `package.json declares ${spec.name}, not ${tool}`);
+          throw new LockJobError(
+            "UNSUPPORTED_TOOL_VERSION",
+            `package.json declares ${spec.name}, not ${tool}`,
+          );
         }
         continue;
       }

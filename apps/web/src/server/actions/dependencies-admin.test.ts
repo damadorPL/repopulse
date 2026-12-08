@@ -25,7 +25,8 @@ vi.mock("@repopulse/github", () => ({
 }));
 
 const { readDepsEnabledCached } = await import("@/server/deps-enabled-cache");
-const { setDepsDefaultScanIntervalAction, setDepsEnabledAction } = await import("./dependencies-admin");
+const { setDepsDefaultScanIntervalAction, setDepsEnabledAction } =
+  await import("./dependencies-admin");
 
 describe("setDepsEnabledAction", () => {
   beforeEach(() => {
@@ -35,7 +36,10 @@ describe("setDepsEnabledAction", () => {
 
   it("turns the module on and off and invalidates the depsEnabled cache", async () => {
     await expect(readDepsEnabledCached(async () => false)).resolves.toBeFalsy();
-    await expect(setDepsEnabledAction({ enabled: true })).resolves.toStrictEqual({ ok: true, data: { enabled: true } });
+    await expect(setDepsEnabledAction({ enabled: true })).resolves.toStrictEqual({
+      ok: true,
+      data: { enabled: true },
+    });
     await expect(readDepsEnabledCached(async () => true)).resolves.toBeTruthy();
     expect(prisma.instanceSettings.upsert).toHaveBeenCalledWith({
       where: { id: 1 },
@@ -62,10 +66,12 @@ describe("setDepsEnabledAction", () => {
       ok: false,
       error: { code: "INVALID_INPUT" },
     });
-    await expect(setDepsEnabledAction({ enabled: true, extra: 1 } as never)).resolves.toMatchObject({
-      ok: false,
-      error: { code: "INVALID_INPUT" },
-    });
+    await expect(setDepsEnabledAction({ enabled: true, extra: 1 } as never)).resolves.toMatchObject(
+      {
+        ok: false,
+        error: { code: "INVALID_INPUT" },
+      },
+    );
     expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
   });
 });
@@ -77,7 +83,9 @@ describe("setDepsDefaultScanIntervalAction", () => {
   });
 
   it("saves a valid default scan interval", async () => {
-    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 12 })).resolves.toStrictEqual({
+    await expect(
+      setDepsDefaultScanIntervalAction({ scanIntervalHours: 12 }),
+    ).resolves.toStrictEqual({
       ok: true,
       data: { scanIntervalHours: 12 },
     });
@@ -90,19 +98,25 @@ describe("setDepsDefaultScanIntervalAction", () => {
 
   it("is super admin only", async () => {
     currentUser.isSuperAdmin = false;
-    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 6 })).resolves.toMatchObject({
-      ok: false,
-      error: { code: "FORBIDDEN" },
-    });
+    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 6 })).resolves.toMatchObject(
+      {
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      },
+    );
     expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
   });
 
   it("rejects unsupported scan intervals", async () => {
-    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 8 })).resolves.toMatchObject({
-      ok: false,
-      error: { code: "INVALID_INPUT" },
-    });
-    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 6, extra: 1 } as never)).resolves.toMatchObject({
+    await expect(setDepsDefaultScanIntervalAction({ scanIntervalHours: 8 })).resolves.toMatchObject(
+      {
+        ok: false,
+        error: { code: "INVALID_INPUT" },
+      },
+    );
+    await expect(
+      setDepsDefaultScanIntervalAction({ scanIntervalHours: 6, extra: 1 } as never),
+    ).resolves.toMatchObject({
       ok: false,
       error: { code: "INVALID_INPUT" },
     });

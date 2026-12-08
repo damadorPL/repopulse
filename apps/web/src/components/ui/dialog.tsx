@@ -29,7 +29,11 @@ const DialogOverlay = ({ className, ...props }: ComponentProps<typeof DialogPrim
   />
 );
 
-const DialogContent = ({ className, children, ...props }: ComponentProps<typeof DialogPrimitive.Content>) => (
+const DialogContent = ({
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Content>) => (
   <DialogPrimitive.Portal>
     <DialogOverlay />
     <DialogPrimitive.Content
@@ -51,7 +55,11 @@ const DialogContent = ({ className, children, ...props }: ComponentProps<typeof 
 );
 
 const DialogHeader = ({ className, ...props }: ComponentProps<"div">) => (
-  <div data-slot="dialog-header" className={cn("flex flex-col gap-2 text-center sm:text-left", className)} {...props} />
+  <div
+    data-slot="dialog-header"
+    className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+    {...props}
+  />
 );
 
 const DialogFooter = ({ className, ...props }: ComponentProps<"div">) => (
@@ -70,7 +78,10 @@ const DialogTitle = ({ className, ...props }: ComponentProps<typeof DialogPrimit
   />
 );
 
-const DialogDescription = ({ className, ...props }: ComponentProps<typeof DialogPrimitive.Description>) => (
+const DialogDescription = ({
+  className,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Description>) => (
   <DialogPrimitive.Description
     data-slot="dialog-description"
     className={cn("text-sm text-muted-foreground", className)}

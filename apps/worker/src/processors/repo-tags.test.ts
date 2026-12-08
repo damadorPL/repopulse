@@ -106,7 +106,14 @@ const compareStub = () =>
     base,
     htmlUrl: `https://github.com/acme/widget/compare/${base}...${head}`,
     totalCommits: 1,
-    commits: [{ sha: "c0ffee12345", subject: `work towards ${head}`, htmlUrl: "https://x/c", authorLogin: "octo" }],
+    commits: [
+      {
+        sha: "c0ffee12345",
+        subject: `work towards ${head}`,
+        htmlUrl: "https://x/c",
+        authorLogin: "octo",
+      },
+    ],
   }));
 
 describe(pollRepoTags, () => {
@@ -198,7 +205,12 @@ describe(pollRepoTags, () => {
     const db = fakePrisma({ subscribers: [] });
     const fetchTags = vi.fn();
     await expect(
-      pollRepoTags({ prisma: db.prisma as never, fetchTags }, REPO, [{ userId: null, token: undefined }], null),
+      pollRepoTags(
+        { prisma: db.prisma as never, fetchTags },
+        REPO,
+        [{ userId: null, token: undefined }],
+        null,
+      ),
     ).resolves.toBeNull();
     expect(fetchTags).not.toHaveBeenCalled();
   });
@@ -208,7 +220,9 @@ describe(pollRepoTags, () => {
     const fetchTags = vi.fn(async () => {
       throw new GitHubRateLimitError(null);
     });
-    await expect(pollRepoTags({ prisma: db.prisma as never, fetchTags }, REPO, TOKENS, null)).resolves.toBeNull();
+    await expect(
+      pollRepoTags({ prisma: db.prisma as never, fetchTags }, REPO, TOKENS, null),
+    ).resolves.toBeNull();
     expect(db.repoUpdates).toStrictEqual([]);
   });
 
@@ -322,7 +336,13 @@ describe("tracksTags, tracksReleases, and loadSubscribers", () => {
             tags: [{ tagId: "t1" }],
             user: {
               notificationRules: [
-                { id: "r1", tagId: "t1", channel: "DISCORD_WEBHOOK", onlyMajorReleases: true, events: ["RELEASES"] },
+                {
+                  id: "r1",
+                  tagId: "t1",
+                  channel: "DISCORD_WEBHOOK",
+                  onlyMajorReleases: true,
+                  events: ["RELEASES"],
+                },
               ],
             },
           },
@@ -340,7 +360,15 @@ describe("tracksTags, tracksReleases, and loadSubscribers", () => {
         notificationLevel: "ALL",
         snoozedUntil: null,
         tagIds: ["t1"],
-        rules: [{ id: "r1", tagId: "t1", channel: "DISCORD_WEBHOOK", onlyMajorReleases: true, events: ["RELEASES"] }],
+        rules: [
+          {
+            id: "r1",
+            tagId: "t1",
+            channel: "DISCORD_WEBHOOK",
+            onlyMajorReleases: true,
+            events: ["RELEASES"],
+          },
+        ],
       },
     ]);
   });

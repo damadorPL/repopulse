@@ -29,7 +29,9 @@ export const tokenCandidates = async (
     orderBy: { user: { updatedAt: "desc" } },
     take: MAX_TOKEN_CANDIDATES + 1,
   });
-  subscriptions.sort((a, b) => Number(b.userId === preferredUserId) - Number(a.userId === preferredUserId));
+  subscriptions.sort(
+    (a, b) => Number(b.userId === preferredUserId) - Number(a.userId === preferredUserId),
+  );
 
   const candidates: TokenCandidate[] = [];
   for (const { userId, user } of subscriptions) {

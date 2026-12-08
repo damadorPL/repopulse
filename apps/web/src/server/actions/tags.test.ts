@@ -36,7 +36,8 @@ vi.mock("@repopulse/github", () => ({
   InvalidRepositoryInputError: makeErrorClass("InvalidRepositoryInputError"),
 }));
 
-const { assignTagsAction, createTagAction, deleteTagAction, updateTagAction } = await import("./tags");
+const { assignTagsAction, createTagAction, deleteTagAction, updateTagAction } =
+  await import("./tags");
 
 describe("tag actions", () => {
   beforeEach(() => {
@@ -118,10 +119,15 @@ describe("tag actions", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
-      expect(prisma.tag.deleteMany).toHaveBeenCalledWith({ where: { id: "t-other", userId: "u1" } });
+      expect(prisma.tag.deleteMany).toHaveBeenCalledWith({
+        where: { id: "t-other", userId: "u1" },
+      });
 
       prisma.tag.deleteMany.mockResolvedValueOnce({ count: 1 });
-      await expect(deleteTagAction({ tagId: "t1" })).resolves.toStrictEqual({ ok: true, data: { tagId: "t1" } });
+      await expect(deleteTagAction({ tagId: "t1" })).resolves.toStrictEqual({
+        ok: true,
+        data: { tagId: "t1" },
+      });
     });
   });
 
@@ -135,7 +141,9 @@ describe("tag actions", () => {
 
     it("returns NOT_FOUND when any tag belongs to another user or does not exist", async () => {
       prisma.userSubscription.findFirst.mockResolvedValueOnce({ id: "sub1" });
-      prisma.tag.findMany.mockResolvedValueOnce([{ id: "t1", name: "Mine", slug: "mine", colorHex: "#EF4444" }]);
+      prisma.tag.findMany.mockResolvedValueOnce([
+        { id: "t1", name: "Mine", slug: "mine", colorHex: "#EF4444" },
+      ]);
 
       const result = await assignTagsAction({ subscriptionId: "sub1", tagIds: ["t1", "t-other"] });
       expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
@@ -175,7 +183,9 @@ describe("tag actions", () => {
 
       const result = await assignTagsAction({ subscriptionId: "sub1", tagIds: [] });
       expect(result).toStrictEqual({ ok: true, data: { subscriptionId: "sub1", tags: [] } });
-      expect(prisma.subscriptionTag.deleteMany).toHaveBeenCalledWith({ where: { subscriptionId: "sub1" } });
+      expect(prisma.subscriptionTag.deleteMany).toHaveBeenCalledWith({
+        where: { subscriptionId: "sub1" },
+      });
       expect(prisma.subscriptionTag.createMany).not.toHaveBeenCalled();
     });
   });

@@ -17,7 +17,8 @@ export interface ParsedVersion {
 }
 
 /** Matches the first `major[.minor[.patch]][-pre]` in a tag, after any prefix such as `v`, `release-` or `pkg@`. */
-const VERSION_RE = /(?<major>\d+)(?:\.(?<minor>\d+))?(?:\.(?<patch>\d+))?(?:-(?<prerelease>[0-9A-Za-z.-]+))?/u;
+const VERSION_RE =
+  /(?<major>\d+)(?:\.(?<minor>\d+))?(?:\.(?<patch>\d+))?(?:-(?<prerelease>[0-9A-Za-z.-]+))?/u;
 
 const toNumber = (value: string | undefined): number => (value === undefined ? 0 : Number(value));
 
@@ -32,7 +33,11 @@ export const parseVersion = (tagName: string): ParsedVersion | null => {
     return null;
   }
   const { groups } = match;
-  const [major, minor, patch] = [toNumber(groups?.major), toNumber(groups?.minor), toNumber(groups?.patch)];
+  const [major, minor, patch] = [
+    toNumber(groups?.major),
+    toNumber(groups?.minor),
+    toNumber(groups?.patch),
+  ];
   if (![major, minor, patch].every(Number.isSafeInteger)) {
     return null;
   }
@@ -121,7 +126,10 @@ export interface VersionRow {
 }
 
 /** The stored row matching the user's version: an exact `tagName` first, then a `v`-prefix variant. */
-export const findVersionRow = <T extends VersionRow>(rows: readonly T[], currentVersion: string): T | null => {
+export const findVersionRow = <T extends VersionRow>(
+  rows: readonly T[],
+  currentVersion: string,
+): T | null => {
   const candidates = versionTagCandidates(currentVersion);
   const byTag = new Map<string, T>();
   for (const row of rows) {
@@ -182,7 +190,9 @@ export const computeVersionStatus = (
   if (!anchor && !parseVersion(currentVersion)) {
     return null;
   }
-  const newer = rows.filter((row) => isNewerThanVersion(row, currentVersion, anchor?.publishedAt ?? null));
+  const newer = rows.filter((row) =>
+    isNewerThanVersion(row, currentVersion, anchor?.publishedAt ?? null),
+  );
   return {
     behind: newer.length,
     major: newer.filter((row) => row.semverType === "MAJOR").length,

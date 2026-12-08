@@ -36,7 +36,8 @@ vi.mock("@repopulse/github", () => ({
 }));
 
 const { revalidatePath } = await import("next/cache");
-const { buildFeedWhereForSubscriptions, visibleReleasesWhere } = await import("@/server/queries/feed");
+const { buildFeedWhereForSubscriptions, visibleReleasesWhere } =
+  await import("@/server/queries/feed");
 const { markAllReadAction, toggleReleaseReadAction } = await import("./release-state");
 
 describe("release-state actions", () => {
@@ -79,7 +80,11 @@ describe("release-state actions", () => {
 
     it("skips revalidation when skipRevalidate is true", async () => {
       prisma.release.findFirst.mockResolvedValue({ id: "rel1" });
-      const skipped = await toggleReleaseReadAction({ releaseId: "rel1", isRead: true, skipRevalidate: true });
+      const skipped = await toggleReleaseReadAction({
+        releaseId: "rel1",
+        isRead: true,
+        skipRevalidate: true,
+      });
       expect(skipped).toStrictEqual({ ok: true, data: { releaseId: "rel1", isRead: true } });
       expect(revalidatePath).not.toHaveBeenCalled();
     });

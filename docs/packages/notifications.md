@@ -6,16 +6,16 @@
 
 ## Files (Cross-Package Map)
 
-| Concern | File |
-| --- | --- |
-| Browser-safe channel metadata (labels, placeholders, hints, masking) | `packages/notifications/src/channels.ts` |
-| Release & dependency dispatchers | `packages/notifications/src/{dispatcher,dependency-dispatcher}.ts` |
-| Formatters (Discord, Slack, ntfy, Gotify, email, custom, dependencies) | `packages/notifications/src/formatters/{discord,slack,ntfy-gotify,email,custom,dependencies}.ts`, `packages/notifications/src/markdown.ts` |
-| HTTP sender & two-layer SSRF guard | `packages/notifications/src/{http,ssrf-guard}.ts` |
-| Worker rule matching (`ruleMatches`) & delivery | `apps/worker/src/processors/{fan-out.ts,notification.processor.ts}` |
-| Dependency worker notification jobs & delivery | `apps/deps-worker/src/processors/{notify-jobs,deps-notify.processor}.ts` |
-| Rule CRUD, events & Send Test | `apps/web/src/server/actions/notifications.ts`, `server/notification-destination.ts`, `lib/notification-events.ts`, `components/notifications/*` |
-| SMTP settings (super admin) | `apps/web/src/server/actions/email-settings.ts`, `server/smtp-settings.ts`, `lib/smtp*.ts`, `components/email/smtp-settings-form.tsx`, `app/(dashboard)/admin/email/page.tsx`, `packages/db/src/instance-settings.ts` |
+| Concern                                                                | File                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Browser-safe channel metadata (labels, placeholders, hints, masking)   | `packages/notifications/src/channels.ts`                                                                                                                                                                              |
+| Release & dependency dispatchers                                       | `packages/notifications/src/{dispatcher,dependency-dispatcher}.ts`                                                                                                                                                    |
+| Formatters (Discord, Slack, ntfy, Gotify, email, custom, dependencies) | `packages/notifications/src/formatters/{discord,slack,ntfy-gotify,email,custom,dependencies}.ts`, `packages/notifications/src/markdown.ts`                                                                            |
+| HTTP sender & two-layer SSRF guard                                     | `packages/notifications/src/{http,ssrf-guard}.ts`                                                                                                                                                                     |
+| Worker rule matching (`ruleMatches`) & delivery                        | `apps/worker/src/processors/{fan-out.ts,notification.processor.ts}`                                                                                                                                                   |
+| Dependency worker notification jobs & delivery                         | `apps/deps-worker/src/processors/{notify-jobs,deps-notify.processor}.ts`                                                                                                                                              |
+| Rule CRUD, events & Send Test                                          | `apps/web/src/server/actions/notifications.ts`, `server/notification-destination.ts`, `lib/notification-events.ts`, `components/notifications/*`                                                                      |
+| SMTP settings (super admin)                                            | `apps/web/src/server/actions/email-settings.ts`, `server/smtp-settings.ts`, `lib/smtp*.ts`, `components/email/smtp-settings-form.tsx`, `app/(dashboard)/admin/email/page.tsx`, `packages/db/src/instance-settings.ts` |
 
 ## Rules
 
@@ -30,16 +30,16 @@
 
 ## Channels
 
-| Channel | Destination | Delivery |
-| --- | --- | --- |
-| `DISCORD_WEBHOOK` | webhook URL | JSON embed, colored by SemVer (`DISCORD_COLORS`) |
-| `SLACK_WEBHOOK` | incoming webhook URL | Block Kit JSON |
-| `NTFY_WEBHOOK` | topic URL | Markdown body; `Title`, `Priority` (`high` for MAJOR), tags, and click headers |
-| `GOTIFY_WEBHOOK` | server URL with `?token=` | JSON message (priority 8 for MAJOR, else 5). Token moves to `X-Gotify-Key`; `/message` added if missing |
-| `EMAIL_INSTANT` | optional recipient (empty = account email) | Nodemailer (`pool: true`, `TLSv1.2`), multipart text + inline-styled HTML |
-| `CUSTOM_WEBHOOK` | any URL | JSON payload + `X-RepoPulse-Event` header ([../CONTRACTS.md](../CONTRACTS.md#custom-notification-webhook-payloads)) |
-| `IN_APP` | none | Never dispatched: unread state + SSE are the in-app notification |
-| `EMAIL_DIGEST` | none | Not built yet: no jobs queued |
+| Channel           | Destination                                | Delivery                                                                                                            |
+| ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `DISCORD_WEBHOOK` | webhook URL                                | JSON embed, colored by SemVer (`DISCORD_COLORS`)                                                                    |
+| `SLACK_WEBHOOK`   | incoming webhook URL                       | Block Kit JSON                                                                                                      |
+| `NTFY_WEBHOOK`    | topic URL                                  | Markdown body; `Title`, `Priority` (`high` for MAJOR), tags, and click headers                                      |
+| `GOTIFY_WEBHOOK`  | server URL with `?token=`                  | JSON message (priority 8 for MAJOR, else 5). Token moves to `X-Gotify-Key`; `/message` added if missing             |
+| `EMAIL_INSTANT`   | optional recipient (empty = account email) | Nodemailer (`pool: true`, `TLSv1.2`), multipart text + inline-styled HTML                                           |
+| `CUSTOM_WEBHOOK`  | any URL                                    | JSON payload + `X-RepoPulse-Event` header ([../CONTRACTS.md](../CONTRACTS.md#custom-notification-webhook-payloads)) |
+| `IN_APP`          | none                                       | Never dispatched: unread state + SSE are the in-app notification                                                    |
+| `EMAIL_DIGEST`    | none                                       | Not built yet: no jobs queued                                                                                       |
 
 ## Lifecycle & Rule Events
 
@@ -68,12 +68,12 @@
 
 ## Public Exports (`packages/notifications/src/index.ts`)
 
-| Export / Subpath | What |
-| --- | --- |
-| `@repopulse/notifications/channels` | Browser-safe `CHANNEL_INFO`, `DELIVERABLE_CHANNELS`, `isDeliverableChannel`, `channelLabel`, `maskDestination` |
-| `dispatchNotification`, `dispatchDependencyNotification` | Release and dependency notification dispatchers (`NotificationDeliveryError`, `WebhookUrlError`, `isNotificationDeliveryError`) |
-| `buildTestRelease`, `resolveAppBaseUrl`, `releaseReaderUrl` | Test payload and link builders (`APP_BASE_URL` → `AUTH_URL` → `NEXTAUTH_URL`) |
-| `toSmtpConfig`, `defaultSmtpFrom`, `createSmtpSender`, `renderReleaseEmail`, `verifySmtpConfig`, `closeSmtpTransports`, `SMTP_NOT_CONFIGURED_MESSAGE` | Email formatting, pooled transport, verification, and shutdown cleanup |
-| `DISCORD_COLORS`, `format{Discord,Slack,CustomWebhook}Payload`, `build{Ntfy,Gotify}Request`, `formatGotifyMessage`, `resolveGotifyEndpoint` | Release channel formatters |
-| `formatDependency*Payload`, `formatDependencyGotifyMessage`, `buildDependency*Request`, `renderDependencyEmail`, `buildDependencyContext`, `dependencyHeadline`, `dependencyLevelLabel`, `DIGEST_MAX_ITEMS` | Dependency channel formatters |
-| `validateWebhookUrl`, `createGuardedLookup`, `classifyAddress`, `parseInternalHostsPolicy`, `internalHostsPolicyFromEnv`, `postWebhook` | Two-layer SSRF guard and HTTP webhook sender |
+| Export / Subpath                                                                                                                                                                                            | What                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `@repopulse/notifications/channels`                                                                                                                                                                         | Browser-safe `CHANNEL_INFO`, `DELIVERABLE_CHANNELS`, `isDeliverableChannel`, `channelLabel`, `maskDestination`                  |
+| `dispatchNotification`, `dispatchDependencyNotification`                                                                                                                                                    | Release and dependency notification dispatchers (`NotificationDeliveryError`, `WebhookUrlError`, `isNotificationDeliveryError`) |
+| `buildTestRelease`, `resolveAppBaseUrl`, `releaseReaderUrl`                                                                                                                                                 | Test payload and link builders (`APP_BASE_URL` → `AUTH_URL` → `NEXTAUTH_URL`)                                                   |
+| `toSmtpConfig`, `defaultSmtpFrom`, `createSmtpSender`, `renderReleaseEmail`, `verifySmtpConfig`, `closeSmtpTransports`, `SMTP_NOT_CONFIGURED_MESSAGE`                                                       | Email formatting, pooled transport, verification, and shutdown cleanup                                                          |
+| `DISCORD_COLORS`, `format{Discord,Slack,CustomWebhook}Payload`, `build{Ntfy,Gotify}Request`, `formatGotifyMessage`, `resolveGotifyEndpoint`                                                                 | Release channel formatters                                                                                                      |
+| `formatDependency*Payload`, `formatDependencyGotifyMessage`, `buildDependency*Request`, `renderDependencyEmail`, `buildDependencyContext`, `dependencyHeadline`, `dependencyLevelLabel`, `DIGEST_MAX_ITEMS` | Dependency channel formatters                                                                                                   |
+| `validateWebhookUrl`, `createGuardedLookup`, `classifyAddress`, `parseInternalHostsPolicy`, `internalHostsPolicyFromEnv`, `postWebhook`                                                                     | Two-layer SSRF guard and HTTP webhook sender                                                                                    |

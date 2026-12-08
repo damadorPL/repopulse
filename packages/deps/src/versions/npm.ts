@@ -54,7 +54,8 @@ export const isSupportedNpmRange = (spec: string): boolean => npmUnsupportedReas
 
 export const compareNpm = (a: string, b: string): number => semver.compare(a, b);
 
-export const isNpmPrerelease = (version: string): boolean => (semver.prerelease(version)?.length ?? 0) > 0;
+export const isNpmPrerelease = (version: string): boolean =>
+  (semver.prerelease(version)?.length ?? 0) > 0;
 
 /** `version` is inside `range` (pre-releases are not filtered: the planner decides). Invalid input → `false`. */
 export const npmSatisfies = (version: string, range: string): boolean => {

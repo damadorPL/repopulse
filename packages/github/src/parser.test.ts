@@ -25,8 +25,14 @@ describe(parseRepoInput, () => {
 
   it("keeps dots, dashes and underscores in names", () => {
     expect(parseRepoInput("vercel/next.js")).toStrictEqual({ owner: "vercel", name: "next.js" });
-    expect(parseRepoInput("coollabsio/coolify")).toStrictEqual({ owner: "coollabsio", name: "coolify" });
-    expect(parseRepoInput("my_org/my-repo_v2")).toStrictEqual({ owner: "my_org", name: "my-repo_v2" });
+    expect(parseRepoInput("coollabsio/coolify")).toStrictEqual({
+      owner: "coollabsio",
+      name: "coolify",
+    });
+    expect(parseRepoInput("my_org/my-repo_v2")).toStrictEqual({
+      owner: "my_org",
+      name: "my-repo_v2",
+    });
   });
 
   it.each([

@@ -18,27 +18,27 @@ The first GitHub account to sign in becomes the super admin. After pulling chang
 
 ## Commands
 
-| Command | Does |
-| --- | --- |
-| `pnpm verify` | Run all static, build, typecheck, lint, format, test, docs, and web build gates |
-| `pnpm dev` | All `dev` tasks (`web` `:3000`, `worker` `:3001`, `deps-worker` `:3002`, `deps-sandbox` `:3003`) |
-| `pnpm build` | Build every package and app (`db:generate` runs first) |
-| `pnpm typecheck` / `pnpm typecheck:scripts` | `tsc --noEmit` everywhere (`web` runs `next typegen` first) and in `scripts/` |
-| `pnpm lint` / `pnpm check` / `pnpm fix` | Oxlint (`typeAware`, `denyWarnings`, `oxlint.config.ts`) and Ultracite `check` / `fix` |
-| `pnpm check:guardrails` | RepoPulse pinned-deps, SQL/secret safety, migration, and isolation guardrails |
-| `pnpm format` / `pnpm format:check` | Format / verify formatting with Oxfmt (`oxfmt.config.ts`) |
-| `pnpm docs:check` | Validate relative links/anchors (including `CHANGELOG.md`), `AGENTS.md` hygiene, workspace doc coverage, and no `PRD/` folder |
-| `pnpm test` / `pnpm test:scripts` / `pnpm test:coverage` | Vitest 5 across all workspaces and `scripts/tests/` (with V8 coverage for `test:coverage`) |
-| `pnpm --filter <pkg> <script>` | Run a script in one workspace (e.g., `pnpm --filter @repopulse/worker test`) |
-| `pnpm --filter "./packages/*" build` | Rebuild workspace library `dist/` outputs (required before apps/tests pick up package edits) |
-| `pnpm db:generate` | Regenerate Prisma Client into `packages/db/src/generated/prisma` |
-| `pnpm db:migrate:deploy` | Apply pending migrations to `DATABASE_URL` |
-| `cd packages/db && npx prisma migrate dev --create-only --name x` | Scaffold a new Prisma migration |
-| `pnpm env:setup` / `pnpm env:sync` | Bootstrap or update root `.env` / `.env.example` |
-| `pnpm deps:check` / `pnpm deps:sandbox:check` | Check upstream dependency / sandbox tool updates |
-| `pnpm --filter @repopulse/web analyze` | Run Next.js bundle analysis (`next analyze`) |
-| `pnpm services:up` / `pnpm services:down` | Start or stop dev Postgres & Redis (`down -v` wipes data) |
-| `npx vitest run path/to/file.test.ts` (inside workspace) | Run a single test file |
+| Command                                                           | Does                                                                                                                          |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm verify`                                                     | Run all static, build, typecheck, lint, format, test, docs, and web build gates                                               |
+| `pnpm dev`                                                        | All `dev` tasks (`web` `:3000`, `worker` `:3001`, `deps-worker` `:3002`, `deps-sandbox` `:3003`)                              |
+| `pnpm build`                                                      | Build every package and app (`db:generate` runs first)                                                                        |
+| `pnpm typecheck` / `pnpm typecheck:scripts`                       | `tsc --noEmit` everywhere (`web` runs `next typegen` first) and in `scripts/`                                                 |
+| `pnpm lint` / `pnpm check` / `pnpm fix`                           | Oxlint (`.oxlintrc.json`) and Oxfmt (`check` / `fix`)                                                                         |
+| `pnpm check:guardrails`                                           | RepoPulse pinned-deps, SQL/secret safety, migration, and isolation guardrails                                                 |
+| `pnpm format` / `pnpm format:check`                               | Format / verify formatting with Oxfmt (`.oxfmtrc.json`)                                                                       |
+| `pnpm docs:check`                                                 | Validate relative links/anchors (including `CHANGELOG.md`), `AGENTS.md` hygiene, workspace doc coverage, and no `PRD/` folder |
+| `pnpm test` / `pnpm test:scripts` / `pnpm test:coverage`          | Vitest 5 across all workspaces and `scripts/tests/` (with V8 coverage for `test:coverage`)                                    |
+| `pnpm --filter <pkg> <script>`                                    | Run a script in one workspace (e.g., `pnpm --filter @repopulse/worker test`)                                                  |
+| `pnpm --filter "./packages/*" build`                              | Rebuild workspace library `dist/` outputs (required before apps/tests pick up package edits)                                  |
+| `pnpm db:generate`                                                | Regenerate Prisma Client into `packages/db/src/generated/prisma`                                                              |
+| `pnpm db:migrate:deploy`                                          | Apply pending migrations to `DATABASE_URL`                                                                                    |
+| `cd packages/db && npx prisma migrate dev --create-only --name x` | Scaffold a new Prisma migration                                                                                               |
+| `pnpm env:setup` / `pnpm env:sync`                                | Bootstrap or update root `.env` / `.env.example`                                                                              |
+| `pnpm deps:check` / `pnpm deps:sandbox:check`                     | Check upstream dependency / sandbox tool updates                                                                              |
+| `pnpm --filter @repopulse/web analyze`                            | Run Next.js bundle analysis (`next analyze`)                                                                                  |
+| `pnpm services:up` / `pnpm services:down`                         | Start or stop dev Postgres & Redis (`down -v` wipes data)                                                                     |
+| `npx vitest run path/to/file.test.ts` (inside workspace)          | Run a single test file                                                                                                        |
 
 ## Tooling, Gotchas & Testing
 

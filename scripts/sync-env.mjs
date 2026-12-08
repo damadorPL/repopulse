@@ -29,7 +29,9 @@ const ADDITIONS = [
   {
     key: "POSTGRES_APP_PASSWORD",
     after: "POSTGRES_APP_USER",
-    lines: ({ example }) => [`POSTGRES_APP_PASSWORD=${example ? "" : randomBytes(18).toString("base64url")}`],
+    lines: ({ example }) => [
+      `POSTGRES_APP_PASSWORD=${example ? "" : randomBytes(18).toString("base64url")}`,
+    ],
   },
   {
     key: "SERVICE_PASSWORD_64_POSTGRESAPP",
@@ -44,7 +46,10 @@ const ADDITIONS = [
   {
     key: "DATABASE_POOL_MAX",
     after: "SERVICE_PASSWORD_64_POSTGRESAPP",
-    lines: ["# Optional pool sizing and application_name overrides (defaults shown).", "# DATABASE_POOL_MAX=10"],
+    lines: [
+      "# Optional pool sizing and application_name overrides (defaults shown).",
+      "# DATABASE_POOL_MAX=10",
+    ],
   },
   {
     key: "DATABASE_APP_NAME",
@@ -148,9 +153,17 @@ const ADDITIONS = [
   },
   { key: "DEPS_SCAN_CRON", after: "DEPS_SANDBOX_URL", lines: ["# DEPS_SCAN_CRON=17 * * * *"] },
   { key: "DEPS_SCAN_CONCURRENCY", after: "DEPS_SCAN_CRON", lines: ["# DEPS_SCAN_CONCURRENCY=3"] },
-  { key: "DEPS_UPDATE_CONCURRENCY", after: "DEPS_SCAN_CONCURRENCY", lines: ["# DEPS_UPDATE_CONCURRENCY=1"] },
+  {
+    key: "DEPS_UPDATE_CONCURRENCY",
+    after: "DEPS_SCAN_CONCURRENCY",
+    lines: ["# DEPS_UPDATE_CONCURRENCY=1"],
+  },
   { key: "DEPS_HEALTH_PORT", after: "DEPS_UPDATE_CONCURRENCY", lines: ["# DEPS_HEALTH_PORT=3002"] },
-  { key: "DEPS_SANDBOX_TIMEOUT_MS", after: "DEPS_HEALTH_PORT", lines: ["# DEPS_SANDBOX_TIMEOUT_MS=300000"] },
+  {
+    key: "DEPS_SANDBOX_TIMEOUT_MS",
+    after: "DEPS_HEALTH_PORT",
+    lines: ["# DEPS_SANDBOX_TIMEOUT_MS=300000"],
+  },
 ];
 
 /** Settings that are no longer read. Reported, never deleted: the file is yours. */
@@ -206,7 +219,9 @@ const sync = (text, { example = false } = {}) => {
     added.push(key);
   }
   const obsolete = OBSOLETE.flatMap(({ keys, note }) => {
-    const found = keys.filter((key) => lines.some((line) => new RegExp(`^\\s*${key}=\\S`, "u").test(line)));
+    const found = keys.filter((key) =>
+      lines.some((line) => new RegExp(`^\\s*${key}=\\S`, "u").test(line)),
+    );
     return found.length ? [`${found.join(", ")} (${note})`] : [];
   });
   return { text: lines.join(eol), added, obsolete };
@@ -215,7 +230,8 @@ const sync = (text, { example = false } = {}) => {
 let missingAnything = false;
 for (const file of files) {
   const relative = path.relative(root, file);
-  const label = relative && !relative.startsWith("..") && !path.isAbsolute(relative) ? relative : file;
+  const label =
+    relative && !relative.startsWith("..") && !path.isAbsolute(relative) ? relative : file;
   if (!existsSync(file)) {
     if (explicitFiles.length) {
       console.error(`✖ ${label} does not exist`);
@@ -226,7 +242,9 @@ for (const file of files) {
     continue;
   }
 
-  const { text, added, obsolete } = sync(readFileSync(file, "utf-8"), { example: file.endsWith(".example") });
+  const { text, added, obsolete } = sync(readFileSync(file, "utf-8"), {
+    example: file.endsWith(".example"),
+  });
   for (const line of obsolete) {
     console.log(`! ${label}: no longer used: ${line}. You can delete these lines.`);
   }

@@ -102,7 +102,10 @@ export const mapGitTreeEntries = (
   };
 };
 
-const rethrow: (error: unknown, label: { owner: string; name: string }) => never = (error, label) => {
+const rethrow: (error: unknown, label: { owner: string; name: string }) => never = (
+  error,
+  label,
+) => {
   const rateLimited = toRateLimitError(error);
   if (rateLimited) {
     throw rateLimited;
@@ -123,7 +126,8 @@ interface RepoData {
   owner: { login: string };
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 const parseRepoData = (raw: unknown): RepoData => {
   if (
@@ -159,7 +163,11 @@ const fetchRepositoryMetadata = async (
   try {
     const response =
       params.repositoryId === undefined
-        ? await octokit.request("GET /repos/{owner}/{repo}", { owner: params.owner, repo: params.name, ...request })
+        ? await octokit.request("GET /repos/{owner}/{repo}", {
+            owner: params.owner,
+            repo: params.name,
+            ...request,
+          })
         : await octokit.request("GET /repositories/{repository_id}", {
             repository_id: params.repositoryId,
             ...request,
@@ -195,7 +203,9 @@ const fetchBranchHeadSha = async (
       ...request,
     });
     const data = response.data as { ref?: string; object?: { sha?: string } };
-    return data.ref === undefined || data.ref === `refs/heads/${defaultBranch}` ? (data.object?.sha ?? null) : null;
+    return data.ref === undefined || data.ref === `refs/heads/${defaultBranch}`
+      ? (data.object?.sha ?? null)
+      : null;
   } catch (error) {
     // 409 "Git Repository is empty", 404 for a default branch without commits.
     if (isGitHubHttpError(error) && (error.status === 409 || error.status === 404)) {

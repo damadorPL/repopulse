@@ -7,7 +7,8 @@ import { deepEqual, isRecord } from "../util.js";
 import { applyReplacements, assertSafeSpec, ManifestRewriteError } from "./common.js";
 import type { ManifestEdit, SpanReplacement } from "./common.js";
 
-const stripBom = (value: string): string => (value.codePointAt(0) === 0xfe_ff ? value.slice(1) : value);
+const stripBom = (value: string): string =>
+  value.codePointAt(0) === 0xfe_ff ? value.slice(1) : value;
 
 const MAX_YAML_ALIASES = 50;
 
@@ -24,7 +25,11 @@ const assertSafeYamlScalar = (value: string, style: YamlScalarQuote, path: strin
     case "PLAIN": {
       assertSafeSpec(value, path, /["'\\#,[\]{}\r\n]/u);
       if (/^(?:[\s>|!&*%@`?]|-\s)|\s$|:\s|:$/u.test(value)) {
-        throw new ManifestRewriteError("INVALID_VALUE", path, `unsafe plain YAML spec ${JSON.stringify(value)}`);
+        throw new ManifestRewriteError(
+          "INVALID_VALUE",
+          path,
+          `unsafe plain YAML spec ${JSON.stringify(value)}`,
+        );
       }
       return;
     }
@@ -35,18 +40,36 @@ const assertSafeYamlScalar = (value: string, style: YamlScalarQuote, path: strin
   }
 };
 
-const setYamlStringAtPath = (root: unknown, yamlPath: readonly string[], value: string, filePath: string): void => {
+const setYamlStringAtPath = (
+  root: unknown,
+  yamlPath: readonly string[],
+  value: string,
+  filePath: string,
+): void => {
   let node: unknown = root;
   for (let i = 0; i < yamlPath.length - 1; i += 1) {
     const key = yamlPath[i];
     if (key === undefined || !isRecord(node) || !Object.hasOwn(node, key)) {
-      throw new ManifestRewriteError("VERIFY_FAILED", filePath, `value at ${yamlPath.join(".")} not found`);
+      throw new ManifestRewriteError(
+        "VERIFY_FAILED",
+        filePath,
+        `value at ${yamlPath.join(".")} not found`,
+      );
     }
     node = node[key];
   }
   const last = yamlPath.at(-1);
-  if (last === undefined || !isRecord(node) || !Object.hasOwn(node, last) || typeof node[last] !== "string") {
-    throw new ManifestRewriteError("VERIFY_FAILED", filePath, `value at ${yamlPath.join(".")} not found`);
+  if (
+    last === undefined ||
+    !isRecord(node) ||
+    !Object.hasOwn(node, last) ||
+    typeof node[last] !== "string"
+  ) {
+    throw new ManifestRewriteError(
+      "VERIFY_FAILED",
+      filePath,
+      `value at ${yamlPath.join(".")} not found`,
+    );
   }
   node[last] = value;
 };
@@ -66,7 +89,10 @@ export const rewritePnpmWorkspace = (
 
   for (const edit of edits) {
     const dependency = manifest.dependencies.find(
-      (candidate) => candidate.name === edit.name && candidate.kind === edit.kind && candidate.group === edit.group,
+      (candidate) =>
+        candidate.name === edit.name &&
+        candidate.kind === edit.kind &&
+        candidate.group === edit.group,
     );
     if (!dependency) {
       throw new ManifestRewriteError(
@@ -92,7 +118,10 @@ export const rewritePnpmWorkspace = (
 
   const next = applyReplacements(text, replacements, path);
 
-  const expected: unknown = parseYaml(stripBom(text), { maxAliasCount: MAX_YAML_ALIASES, uniqueKeys: true });
+  const expected: unknown = parseYaml(stripBom(text), {
+    maxAliasCount: MAX_YAML_ALIASES,
+    uniqueKeys: true,
+  });
   let actual: unknown;
   try {
     actual = parseYaml(stripBom(next), { maxAliasCount: MAX_YAML_ALIASES, uniqueKeys: true });
@@ -103,7 +132,11 @@ export const rewritePnpmWorkspace = (
     setYamlStringAtPath(expected, change.yamlPath, change.to, path);
   }
   if (!deepEqual(expected, actual)) {
-    throw new ManifestRewriteError("VERIFY_FAILED", path, "the rewritten file differs from the plan");
+    throw new ManifestRewriteError(
+      "VERIFY_FAILED",
+      path,
+      "the rewritten file differs from the plan",
+    );
   }
   return next;
 };

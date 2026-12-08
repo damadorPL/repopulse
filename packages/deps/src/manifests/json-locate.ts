@@ -204,7 +204,9 @@ export const locateJsonStrings = (
       }
       return;
     }
-    const literal = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/u.exec(text.slice(i, i + 64));
+    const literal = /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/u.exec(
+      text.slice(i, i + 64),
+    );
     if (!literal) {
       return fail("Unexpected token");
     }
@@ -231,6 +233,10 @@ export const locateJsonStrings = (
 
 /** `JSON.parse` for JSONC-ish text (trailing commas, comments), as written by Bun in `bun.lock`. */
 export const parseJsonWithTrailingCommas = (text: string): unknown => {
-  const { cleaned } = locateJsonStrings(text, { maxDepth: 0, allowTrailingCommas: true, allowComments: true });
+  const { cleaned } = locateJsonStrings(text, {
+    maxDepth: 0,
+    allowTrailingCommas: true,
+    allowComments: true,
+  });
   return JSON.parse(cleaned.codePointAt(0) === 0xfe_ff ? cleaned.slice(1) : cleaned);
 };

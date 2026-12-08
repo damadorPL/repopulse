@@ -27,7 +27,12 @@ const REPO = {
 
 /** Minimal stand-in for the Prisma calls made by the processor (no transaction path). */
 const fakePrisma = (
-  options: { errorCount?: number; subscribers?: number; tokens?: [string, string][]; polledPaths?: string[] } = {},
+  options: {
+    errorCount?: number;
+    subscribers?: number;
+    tokens?: [string, string][];
+    polledPaths?: string[];
+  } = {},
 ) => {
   const repo = { ...REPO, errorCount: options.errorCount ?? 0, pollStatus: "IDLE" as string };
   const updates: Record<string, unknown>[] = [];
@@ -55,7 +60,10 @@ const fakePrisma = (
     },
     userSubscription: {
       findMany: vi.fn(async () =>
-        (options.tokens ?? []).map(([userId, enc]) => ({ userId, user: { githubAccessTokenEncrypted: enc } })),
+        (options.tokens ?? []).map(([userId, enc]) => ({
+          userId,
+          user: { githubAccessTokenEncrypted: enc },
+        })),
       ),
     },
   };
@@ -90,7 +98,10 @@ describe(processRepoPoll, () => {
     const { prisma } = fakePrisma();
     prisma.repository.findUnique.mockResolvedValueOnce(null as never);
     const d = deps(prisma, notModified);
-    await expect(processRepoPoll(job(), d)).resolves.toStrictEqual({ status: "SKIPPED", reason: "REPOSITORY_GONE" });
+    await expect(processRepoPoll(job(), d)).resolves.toStrictEqual({
+      status: "SKIPPED",
+      reason: "REPOSITORY_GONE",
+    });
     expect(prisma.repository.update).not.toHaveBeenCalled();
     expect(notModified).not.toHaveBeenCalled();
   });
@@ -98,7 +109,10 @@ describe(processRepoPoll, () => {
   it("skips repositories nobody subscribes to any more", async () => {
     const { prisma } = fakePrisma({ subscribers: 0 });
     const d = deps(prisma, notModified);
-    await expect(processRepoPoll(job(), d)).resolves.toStrictEqual({ status: "SKIPPED", reason: "NO_SUBSCRIBERS" });
+    await expect(processRepoPoll(job(), d)).resolves.toStrictEqual({
+      status: "SKIPPED",
+      reason: "NO_SUBSCRIBERS",
+    });
     expect(prisma.repository.update).not.toHaveBeenCalled();
   });
 
@@ -106,7 +120,9 @@ describe(processRepoPoll, () => {
     const { prisma, repo, updates } = fakePrisma({ errorCount: 3 });
     const d = deps(prisma, notModified);
 
-    await expect(processRepoPoll(job({ trigger: "manual", requestedByUserId: "u1" }), d)).resolves.toStrictEqual({
+    await expect(
+      processRepoPoll(job({ trigger: "manual", requestedByUserId: "u1" }), d),
+    ).resolves.toStrictEqual({
       status: "NOT_MODIFIED",
     });
 
@@ -139,7 +155,12 @@ describe(processRepoPoll, () => {
       if (accessToken === "plain:t1") {
         throw Object.assign(new Error("Bad credentials"), { status: 401 });
       }
-      return { status: "NOT_MODIFIED" as const, etag: null, releases: [] as [], rateLimitRemaining: null };
+      return {
+        status: "NOT_MODIFIED" as const,
+        etag: null,
+        releases: [] as [],
+        rateLimitRemaining: null,
+      };
     });
 
     await processRepoPoll(job({ requestedByUserId: "u1" }), deps(prisma, poll));
@@ -167,8 +188,13 @@ describe(processRepoPoll, () => {
       throw authErr;
     });
     const { prisma: prisma401 } = fakePrisma({ tokens: [["u1", "t1"]] });
-    await expect(processRepoPoll(job(), deps(prisma401, pollAll401 as never))).rejects.toBe(authErr);
-    expect(pollAll401.mock.calls.map(([p]) => p.accessToken)).toStrictEqual(["plain:t1", undefined]);
+    await expect(processRepoPoll(job(), deps(prisma401, pollAll401 as never))).rejects.toBe(
+      authErr,
+    );
+    expect(pollAll401.mock.calls.map(([p]) => p.accessToken)).toStrictEqual([
+      "plain:t1",
+      undefined,
+    ]);
   });
 
   it("on a rate limit pauses the queue until the reset and re-queues the job", async () => {
@@ -185,7 +211,10 @@ describe(processRepoPoll, () => {
     expect(d.repoPollQueue.rateLimit).toHaveBeenCalledWith(10 * 60_000 + 1000);
     expect(repo.pollStatus).toBe("IDLE");
     expect(repo.errorCount).toBe(0);
-    expect(d.redis.publish).toHaveBeenCalledWith("user:u1:events", expect.stringContaining('"reason":"RATE_LIMITED"'));
+    expect(d.redis.publish).toHaveBeenCalledWith(
+      "user:u1:events",
+      expect.stringContaining('"reason":"RATE_LIMITED"'),
+    );
   });
 
   it("on 404 increments errorCount and notifies manual sync requester below threshold", async () => {
@@ -271,14 +300,21 @@ describe(processRepoPoll, () => {
     });
 
     const early = fakePrisma();
-    await expect(processRepoPoll(job({}, 0), deps(early.prisma, poll))).rejects.toThrow("socket hang up");
+    await expect(processRepoPoll(job({}, 0), deps(early.prisma, poll))).rejects.toThrow(
+      "socket hang up",
+    );
     expect(early.repo).toMatchObject({ pollStatus: "IDLE", errorCount: 0 });
 
     const last = fakePrisma();
     const d = deps(last.prisma, poll);
-    await expect(processRepoPoll(job({ requestedByUserId: "u1" }, 2), d)).rejects.toThrow("socket hang up");
+    await expect(processRepoPoll(job({ requestedByUserId: "u1" }, 2), d)).rejects.toThrow(
+      "socket hang up",
+    );
     expect(last.repo.errorCount).toBe(1);
-    expect(d.redis.publish).toHaveBeenCalledWith("user:u1:events", expect.stringContaining('"reason":"ERROR"'));
+    expect(d.redis.publish).toHaveBeenCalledWith(
+      "user:u1:events",
+      expect.stringContaining('"reason":"ERROR"'),
+    );
   });
 
   it("tolerates recordFailure errors on final attempt", async () => {
@@ -294,9 +330,9 @@ describe(processRepoPoll, () => {
       }
       return { errorCount: 0 };
     });
-    await expect(processRepoPoll(job({}, 2), deps(failingUpdate.prisma, poll as never))).rejects.toThrow(
-      "socket hang up",
-    );
+    await expect(
+      processRepoPoll(job({}, 2), deps(failingUpdate.prisma, poll as never)),
+    ).rejects.toThrow("socket hang up");
   });
 });
 
@@ -314,21 +350,32 @@ describe("processRepoPoll release → tag promotion", () => {
     });
     const prisma = {
       repository: {
-        findUnique: vi.fn(async () => ({ ...REPO, polledPaths: [], _count: { subscriptions: 4 }, subscriptions: [] })),
+        findUnique: vi.fn(async () => ({
+          ...REPO,
+          polledPaths: [],
+          _count: { subscriptions: 4 },
+          subscriptions: [],
+        })),
         update: vi.fn(async () => ({})),
       },
       release: {
         findFirst: vi.fn(async () => ({ publishedAt: new Date("2026-10-01T00:00:00Z") })),
-        findMany: vi.fn(async ({ where }: { where: { githubReleaseId?: unknown; tagName?: { in: string[] } } }) =>
-          where.githubReleaseId === undefined ? [{ id: "tagrow", tagName: "v2.0.0", source: "TAG" }] : [],
+        findMany: vi.fn(
+          async ({ where }: { where: { githubReleaseId?: unknown; tagName?: { in: string[] } } }) =>
+            where.githubReleaseId === undefined
+              ? [{ id: "tagrow", tagName: "v2.0.0", source: "TAG" }]
+              : [],
         ),
-        createManyAndReturn: vi.fn(async ({ data }: { data: { tagName: string; publishedAt: Date }[] }) =>
-          data.map((r) => stored(`new-${r.tagName}`, r.tagName, r.publishedAt.toISOString())),
+        createManyAndReturn: vi.fn(
+          async ({ data }: { data: { tagName: string; publishedAt: Date }[] }) =>
+            data.map((r) => stored(`new-${r.tagName}`, r.tagName, r.publishedAt.toISOString())),
         ),
-        update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-          updatedRows.push({ id: where.id, data });
-          return stored(where.id, "v2.0.0", "2026-10-30T00:00:00Z");
-        }),
+        update: vi.fn(
+          async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+            updatedRows.push({ id: where.id, data });
+            return stored(where.id, "v2.0.0", "2026-10-30T00:00:00Z");
+          },
+        ),
       },
       userSubscription: {
         findMany: vi.fn(async (args: { select: Record<string, unknown> }): Promise<unknown[]> =>
@@ -400,7 +447,10 @@ describe("processRepoPoll release → tag promotion", () => {
     const poll = vi.fn(async () => ({
       status: "UPDATED" as const,
       etag: '"new"',
-      releases: [mapped(200, "v2.0.0", "2026-10-30T00:00:00Z"), mapped(201, "v2.1.0", "2026-10-31T00:00:00Z")],
+      releases: [
+        mapped(200, "v2.0.0", "2026-10-30T00:00:00Z"),
+        mapped(201, "v2.1.0", "2026-10-31T00:00:00Z"),
+      ],
       rateLimitRemaining: 4000,
     }));
 
@@ -408,7 +458,10 @@ describe("processRepoPoll release → tag promotion", () => {
 
     expect(outcome).toMatchObject({ status: "UPDATED", stored: 1, promoted: 1, fresh: 2 });
     expect(db.updatedRows).toStrictEqual([
-      { id: "tagrow", data: expect.objectContaining({ source: "RELEASE", githubReleaseId: 200n, tagSha: null }) },
+      {
+        id: "tagrow",
+        data: expect.objectContaining({ source: "RELEASE", githubReleaseId: 200n, tagSha: null }),
+      },
     ]);
     // v2.1.0 is new for everyone; the promoted v2.0.0 only for the release-mode subscriber.
     expect(db.states).toStrictEqual(
@@ -448,7 +501,13 @@ describe("processRepoPoll release → tag promotion", () => {
 
     const outcome = await processRepoPoll(job(), deps(db.prisma, poll));
 
-    expect(outcome).toMatchObject({ status: "UPDATED", received: 4, stored: 1, promoted: 1, fresh: 2 });
+    expect(outcome).toMatchObject({
+      status: "UPDATED",
+      received: 4,
+      stored: 1,
+      promoted: 1,
+      fresh: 2,
+    });
     expect(db.prisma.release.createManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
         data: [expect.objectContaining({ tagName: "v2.1.0", githubReleaseId: 201n })],
@@ -463,7 +522,10 @@ describe("processRepoPoll release → tag promotion", () => {
       status: "UPDATED" as const,
       etag: '"new"',
       // Both older than newestKnownAt (2026-10-01T00:00:00Z).
-      releases: [mapped(90, "v0.9.0", "2026-09-15T00:00:00Z"), mapped(80, "v0.8.0", "2026-09-01T00:00:00Z")],
+      releases: [
+        mapped(90, "v0.9.0", "2026-09-15T00:00:00Z"),
+        mapped(80, "v0.8.0", "2026-09-01T00:00:00Z"),
+      ],
       rateLimitRemaining: 4000,
     }));
 
@@ -483,28 +545,29 @@ describe("processRepoPoll release → tag promotion", () => {
 
   it("dispatches NEW_RELEASE, SYNC_COMPLETED, and notification jobs, surviving Redis and queue errors", async () => {
     const db = promotionDb();
-    db.prisma.userSubscription.findMany.mockImplementation(async (args: { select: Record<string, unknown> }) =>
-      "trackMode" in args.select
-        ? [
-            {
-              userId: "u1",
-              includePrereleases: false,
-              trackMode: "RELEASES",
-              tags: [],
-              user: {
-                notificationRules: [
-                  {
-                    id: "rule-1",
-                    tagId: null,
-                    channel: "DISCORD_WEBHOOK",
-                    onlyMajorReleases: false,
-                    events: ["RELEASES"],
-                  },
-                ],
+    db.prisma.userSubscription.findMany.mockImplementation(
+      async (args: { select: Record<string, unknown> }) =>
+        "trackMode" in args.select
+          ? [
+              {
+                userId: "u1",
+                includePrereleases: false,
+                trackMode: "RELEASES",
+                tags: [],
+                user: {
+                  notificationRules: [
+                    {
+                      id: "rule-1",
+                      tagId: null,
+                      channel: "DISCORD_WEBHOOK",
+                      onlyMajorReleases: false,
+                      events: ["RELEASES"],
+                    },
+                  ],
+                },
               },
-            },
-          ]
-        : [],
+            ]
+          : [],
     );
     const poll = vi.fn(async () => ({
       status: "UPDATED" as const,
@@ -578,7 +641,12 @@ describe("processRepoPoll release → tag promotion", () => {
           async ({
             data,
           }: {
-            data: { tagName: string; publishedAt: Date; tagSha?: string; changedPaths?: string[] }[];
+            data: {
+              tagName: string;
+              publishedAt: Date;
+              tagSha?: string;
+              changedPaths?: string[];
+            }[];
           }) =>
             data.map((r) => ({
               id: `id-${r.tagName}`,
@@ -661,7 +729,9 @@ describe("processRepoPoll release → tag promotion", () => {
       paths: { paths: 1, received: 1, stored: 1, fresh: 1, imported: 0 },
     });
     // loadSubscribers is shared across tag + path steps (1 subscriber query + 1 token query).
-    const subscriberLoads = prisma.userSubscription.findMany.mock.calls.filter(([args]) => "trackMode" in args.select);
+    const subscriberLoads = prisma.userSubscription.findMany.mock.calls.filter(
+      ([args]) => "trackMode" in args.select,
+    );
     expect(subscriberLoads).toHaveLength(1);
     // Only two repository updates: POLLING at start, then ONE consolidated IDLE update at the end.
     // Preserves polledPaths (omits it from the update) when unchanged.
@@ -696,24 +766,29 @@ describe("processRepoPoll release → tag promotion", () => {
       _count: { subscriptions: 1 },
       subscriptions: [{ trackMode: "RELEASES", trackPaths: true }],
     } as never);
-    db.prisma.repository.update.mockImplementation((async ({ data }: { data: Record<string, unknown> }) => {
+    db.prisma.repository.update.mockImplementation((async ({
+      data,
+    }: {
+      data: Record<string, unknown>;
+    }) => {
       repoUpdates.push(data);
       return {};
     }) as never);
-    db.prisma.userSubscription.findMany.mockImplementation(async (args: { select: Record<string, unknown> }) =>
-      "trackMode" in args.select
-        ? [
-            {
-              userId: "both",
-              includePrereleases: false,
-              trackMode: "RELEASES",
-              trackPaths: true,
-              watchedPaths: ["src"],
-              tags: [],
-              user: { notificationRules: [] },
-            },
-          ]
-        : [{ userId: "both", user: { githubAccessTokenEncrypted: "t1" } }],
+    db.prisma.userSubscription.findMany.mockImplementation(
+      async (args: { select: Record<string, unknown> }) =>
+        "trackMode" in args.select
+          ? [
+              {
+                userId: "both",
+                includePrereleases: false,
+                trackMode: "RELEASES",
+                trackPaths: true,
+                watchedPaths: ["src"],
+                tags: [],
+                user: { notificationRules: [] },
+              },
+            ]
+          : [{ userId: "both", user: { githubAccessTokenEncrypted: "t1" } }],
     );
     Object.assign(db.prisma.userReleaseState, { findMany: vi.fn(async () => []) });
 

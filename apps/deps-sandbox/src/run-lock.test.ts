@@ -23,12 +23,24 @@ import {
 } from "./run-lock.js";
 import type { RunLockOptions, SpawnedProcess, SpawnFn, SpawnOptions } from "./run-lock.js";
 
-const TOOLS: ToolVersions = { npm: "12.2.3", pnpm: "12.21.0", bun: "1.4.5", uv: "0.13.9", poetry: "2.5.2" };
+const TOOLS: ToolVersions = {
+  npm: "12.2.3",
+  pnpm: "12.21.0",
+  bun: "1.4.5",
+  uv: "0.13.9",
+  poetry: "2.5.2",
+};
 const b64 = (text: string) => Buffer.from(text, "utf-8").toString("base64");
 const file = (p: string, content: string) => ({ path: p, contentBase64: b64(content) });
 const parse = (req: LockRequest) => lockRequestSchema.parse(req);
 
-const NPM_LOCK = JSON.stringify({ name: "x", version: "1.0.0", lockfileVersion: 3, requires: true, packages: {} });
+const NPM_LOCK = JSON.stringify({
+  name: "x",
+  version: "1.0.0",
+  lockfileVersion: 3,
+  requires: true,
+  packages: {},
+});
 const PKG = JSON.stringify({ name: "x", version: "1.0.0" });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -48,16 +60,23 @@ class FakeChild implements SpawnedProcess {
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   killed = false;
-  private readonly closeListeners: ((code: number | null, signal: NodeJS.Signals | null) => void)[] = [];
+  private readonly closeListeners: ((
+    code: number | null,
+    signal: NodeJS.Signals | null,
+  ) => void)[] = [];
 
   on(event: "close", listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
   on(event: "error", listener: (err: Error) => void): this;
   on(
     event: "close" | "error",
-    listener: ((code: number | null, signal: NodeJS.Signals | null) => void) | ((err: Error) => void),
+    listener:
+      | ((code: number | null, signal: NodeJS.Signals | null) => void)
+      | ((err: Error) => void),
   ): this {
     if (event === "close") {
-      this.closeListeners.push(listener as (code: number | null, signal: NodeJS.Signals | null) => void);
+      this.closeListeners.push(
+        listener as (code: number | null, signal: NodeJS.Signals | null) => void,
+      );
     }
     return this;
   }
@@ -170,7 +189,10 @@ describe(prepareFiles, () => {
     const prepared = prepareFiles([
       file(".npmrc", "registry=https://registry.npmjs.org/\n"),
       // oxlint-disable-next-line eslint/no-template-curly-in-string -- Literal .npmrc authToken fixture
-      file("a/.npmrc", "@acme:registry=https://npm.acme.dev/\n//npm.acme.dev/:_authToken=${NPM_TOKEN}\n"),
+      file(
+        "a/.npmrc",
+        "@acme:registry=https://npm.acme.dev/\n//npm.acme.dev/:_authToken=${NPM_TOKEN}\n",
+      ),
       file("bunfig.toml", '[install]\nregistry = "https://bun.acme.dev"\n'),
       file("pip.conf", "[global]\nindex-url = https://pypi.acme.dev/simple\n"),
       file(".yarnrc.yml", 'npmRegistryServer: "https://registry.yarnpkg.com"\n'),
@@ -184,10 +206,16 @@ describe(prepareFiles, () => {
 
   it("reports custom indexes in pyproject.toml and pnpm-workspace.yaml", () => {
     const prepared = prepareFiles([
-      file("pyproject.toml", '[project]\nname = "x"\n\n[[tool.uv.index]]\nname = "acme"\nurl = "https://acme"\n'),
+      file(
+        "pyproject.toml",
+        '[project]\nname = "x"\n\n[[tool.uv.index]]\nname = "acme"\nurl = "https://acme"\n',
+      ),
       file("pnpm-workspace.yaml", "packages:\n  - apps/*\nregistry: https://npm.acme.dev/\n"),
     ]);
-    expect(prepared.registries).toStrictEqual(["pyproject.toml: [tool.uv.index]", "pnpm-workspace.yaml: registry"]);
+    expect(prepared.registries).toStrictEqual([
+      "pyproject.toml: [tool.uv.index]",
+      "pnpm-workspace.yaml: registry",
+    ]);
   });
 
   it("rejects invalid base64 and duplicate paths", () => {
@@ -198,7 +226,11 @@ describe(prepareFiles, () => {
 
 describe(findPyprojectRegistries, () => {
   it.each([
-    { label: "[tool.uv.index]", text: '[tool.uv.index]\nurl = "x"\n', expected: ["[tool.uv.index]"] },
+    {
+      label: "[tool.uv.index]",
+      text: '[tool.uv.index]\nurl = "x"\n',
+      expected: ["[tool.uv.index]"],
+    },
     {
       label: "[[tool.poetry.source]]",
       text: '[[tool.poetry.source]]\nname = "x"\n',
@@ -270,21 +302,33 @@ describe(findConfigRegistries, () => {
       expected: ["install.scopes"],
     },
     { basename: "uv.toml", text: '[[index]]\nurl = "https://x"\n', expected: ["[[index]]"] },
-    { basename: "uv.toml", text: '[sources]\ninternal-pkg = { index = "acme" }\n', expected: ["sources"] },
+    {
+      basename: "uv.toml",
+      text: '[sources]\ninternal-pkg = { index = "acme" }\n',
+      expected: ["sources"],
+    },
     {
       basename: "uv.toml",
       text: 'extra_index_url = ["https://pypi.acme.dev/simple"]\n',
       expected: ["index-url"],
     },
-    { basename: "poetry.toml", text: "[repositories.acme]\nurl = 'x'\n", expected: ["repositories"] },
+    {
+      basename: "poetry.toml",
+      text: "[repositories.acme]\nurl = 'x'\n",
+      expected: ["repositories"],
+    },
     { basename: ".npmrc", text: "; registry=https://evil\n", expected: [] },
   ])("handles $basename config", ({ basename, text, expected }) => {
     expect(findConfigRegistries(basename, text)).toStrictEqual(expected);
   });
 
   it("handles pnpm-workspace.yaml registries", () => {
-    expect(findPnpmWorkspaceRegistries('"@acme:registry": "https://npm.acme.dev"\n')).toStrictEqual(["registries"]);
-    expect(findPnpmWorkspaceRegistries('"registry": "https://npm.acme.dev"\n')).toStrictEqual(["registry"]);
+    expect(findPnpmWorkspaceRegistries('"@acme:registry": "https://npm.acme.dev"\n')).toStrictEqual(
+      ["registries"],
+    );
+    expect(findPnpmWorkspaceRegistries('"registry": "https://npm.acme.dev"\n')).toStrictEqual([
+      "registry",
+    ]);
   });
 });
 
@@ -345,7 +389,10 @@ describe(buildSandboxEnv, () => {
   it("builds the env from scratch: no inherited secrets, caches inside the job dir", () => {
     vi.stubEnv("GITHUB_TOKEN", "should-not-leak");
     vi.stubEnv("DEPS_SANDBOX_TOKEN", "should-not-leak");
-    const env = buildSandboxEnv("/tmp/lock-1", { proxy: "http://deps-egress:3128", path: "/usr/bin" });
+    const env = buildSandboxEnv("/tmp/lock-1", {
+      proxy: "http://deps-egress:3128",
+      path: "/usr/bin",
+    });
     expect(Object.values(env)).not.toContain("should-not-leak");
     expect(Object.keys(env).filter((k) => /TOKEN/iu.test(k))).toStrictEqual([]);
     expect(env).toMatchObject({
@@ -359,7 +406,9 @@ describe(buildSandboxEnv, () => {
       pnpm_config_pm_on_fail: "ignore",
       UV_NO_BUILD: "1",
     });
-    expect(buildSandboxEnv("/tmp/lock-1", { proxy: null, pnpmPmOnFail: "warn" }).pnpm_config_pm_on_fail).toBe("warn");
+    expect(
+      buildSandboxEnv("/tmp/lock-1", { proxy: null, pnpmPmOnFail: "warn" }).pnpm_config_pm_on_fail,
+    ).toBe("warn");
     for (const [key, value] of Object.entries(env)) {
       if (/_DIR$|^npm_config_cache$|^TMPDIR$|^XDG_/u.test(key)) {
         expect(value.startsWith(path.join("/tmp/lock-1"))).toBeTruthy();
@@ -370,7 +419,9 @@ describe(buildSandboxEnv, () => {
 
   it("hasPnpmPackageManagerDependencies detects packageManagerDependencies only in the boot document", () => {
     expect(
-      hasPnpmPackageManagerDependencies("lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies: {}\n"),
+      hasPnpmPackageManagerDependencies(
+        "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies: {}\n",
+      ),
     ).toBeFalsy();
     expect(
       hasPnpmPackageManagerDependencies(
@@ -398,13 +449,20 @@ describe(runLock, () => {
       parse({
         packageManager: "NPM",
         workdir: "",
-        files: [file("package.json", PKG), file("package-lock.json", NPM_LOCK), file(".npmrc", "save-exact=true")],
+        files: [
+          file("package.json", PKG),
+          file("package-lock.json", NPM_LOCK),
+          file(".npmrc", "save-exact=true"),
+        ],
         upgrade: [],
         expectLockfile: "package-lock.json",
       }),
       options({ spawn }),
     );
-    expect(result).toStrictEqual({ ok: true, lockfile: { path: "package-lock.json", contentBase64: b64(NPM_LOCK) } });
+    expect(result).toStrictEqual({
+      ok: true,
+      lockfile: { path: "package-lock.json", contentBase64: b64(NPM_LOCK) },
+    });
     expect(calls).toHaveLength(1);
     const [firstCall] = calls;
     expect(firstCall).toMatchObject({
@@ -508,7 +566,9 @@ describe(runLock, () => {
 
   it("returns COMMAND_FAILED with a sanitized tail", async () => {
     const { spawn } = fakeSpawn((_call, child) => {
-      child.stderr.write("\u001B[31mERR_PNPM_FETCH_404\u001B[0m GET https://u:p4ss@npm.acme.dev/x\n");
+      child.stderr.write(
+        "\u001B[31mERR_PNPM_FETCH_404\u001B[0m GET https://u:p4ss@npm.acme.dev/x\n",
+      );
       child.exit(1);
     });
     const result = await runLock(
@@ -653,7 +713,10 @@ describe(runLock, () => {
         lock: "pnpm-lock.yaml",
         files: [
           file("package.json", PKG),
-          file("pnpm-workspace.yaml", "packages:\n  - apps/*\nregistries:\n  default: https://registry.npmjs.org/\n"),
+          file(
+            "pnpm-workspace.yaml",
+            "packages:\n  - apps/*\nregistries:\n  default: https://registry.npmjs.org/\n",
+          ),
         ],
         expected: "pnpm-workspace.yaml: registries",
       },
@@ -669,7 +732,10 @@ describe(runLock, () => {
       {
         pm: "BUN",
         lock: "bun.lock",
-        files: [file("package.json", PKG), file("bunfig.toml", '[install.scopes]\nacme = "https://npm.acme.dev"\n')],
+        files: [
+          file("package.json", PKG),
+          file("bunfig.toml", '[install.scopes]\nacme = "https://npm.acme.dev"\n'),
+        ],
         expected: "bunfig.toml: install.scopes",
       },
       {
@@ -685,7 +751,13 @@ describe(runLock, () => {
     ];
     for (const c of cases) {
       const res = await runLock(
-        parse({ packageManager: c.pm, workdir: "", files: c.files, upgrade: [], expectLockfile: c.lock }),
+        parse({
+          packageManager: c.pm,
+          workdir: "",
+          files: c.files,
+          upgrade: [],
+          expectLockfile: c.lock,
+        }),
         options({ spawn }),
       );
       expect(res).toStrictEqual({
@@ -708,13 +780,19 @@ describe(runLock, () => {
     };
     await expect(
       runLock(
-        parse({ ...base, files: [file("package.json", JSON.stringify({ packageManager: "pnpm@9.15.0" }))] }),
+        parse({
+          ...base,
+          files: [file("package.json", JSON.stringify({ packageManager: "pnpm@9.15.0" }))],
+        }),
         options({ spawn }),
       ),
     ).resolves.toMatchObject({ ok: false, code: "UNSUPPORTED_TOOL_VERSION" });
     await expect(
       runLock(
-        parse({ ...base, files: [file("package.json", PKG), file("pnpm-lock.yaml", "lockfileVersion: '6.0'\n")] }),
+        parse({
+          ...base,
+          files: [file("package.json", PKG), file("pnpm-lock.yaml", "lockfileVersion: '6.0'\n")],
+        }),
         options({ spawn }),
       ),
     ).resolves.toMatchObject({ ok: false, code: "UNSUPPORTED_TOOL_VERSION" });
@@ -723,7 +801,10 @@ describe(runLock, () => {
     // The tool rewrote the lockfile in another format: refused.
     await expect(
       runLock(
-        parse({ ...base, files: [file("package.json", PKG), file("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")] }),
+        parse({
+          ...base,
+          files: [file("package.json", PKG), file("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")],
+        }),
         options({ spawn }),
       ),
     ).resolves.toStrictEqual({
@@ -733,7 +814,12 @@ describe(runLock, () => {
     });
     await expect(
       runLock(
-        parse({ ...base, packageManager: "BUN", expectLockfile: "bun.lockb", files: [file("package.json", PKG)] }),
+        parse({
+          ...base,
+          packageManager: "BUN",
+          expectLockfile: "bun.lockb",
+          files: [file("package.json", PKG)],
+        }),
         options({ spawn }),
       ),
     ).resolves.toMatchObject({ ok: false, code: "UNSUPPORTED_TOOL_VERSION" });
@@ -745,14 +831,21 @@ describe(runLock, () => {
       child.exit(0);
     });
     const run = async (req: LockRequest) => await runLock(parse(req), options({ spawn }));
-    const base = { packageManager: "NPM" as const, workdir: "", upgrade: [], expectLockfile: "package-lock.json" };
+    const base = {
+      packageManager: "NPM" as const,
+      workdir: "",
+      upgrade: [],
+      expectLockfile: "package-lock.json",
+    };
 
     await expect(
       run({ ...base, files: [file("package.json", PKG)], expectLockfile: "yarn.lock" }),
     ).resolves.toMatchObject({
       code: "BAD_REQUEST",
     });
-    await expect(run({ ...base, files: [file("README.md", "x")] })).resolves.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(run({ ...base, files: [file("README.md", "x")] })).resolves.toMatchObject({
+      code: "BAD_REQUEST",
+    });
     await expect(
       run({ ...base, files: [file("package.json", PKG), file("a", "1"), file("a/b", "2")] }),
     ).resolves.toMatchObject({
@@ -794,7 +887,10 @@ describe(runLock, () => {
         parse({
           packageManager: "BUN",
           workdir: "",
-          files: [file("package.json", original), file("bun.lock", '{\n  "lockfileVersion": 1,\n}\n')],
+          files: [
+            file("package.json", original),
+            file("bun.lock", '{\n  "lockfileVersion": 1,\n}\n'),
+          ],
           upgrade: [{ name: "ms", version: "2.1.3" }],
           lockfileOnly: true,
           expectLockfile: "bun.lock",
@@ -844,7 +940,11 @@ describe.skipIf(npmCli === null)("runLock with the real npm", () => {
       name: "fixture",
       version: "1.0.0",
       private: true,
-      scripts: { preinstall: touch("preinstall"), install: touch("install"), postinstall: touch("postinstall") },
+      scripts: {
+        preinstall: touch("preinstall"),
+        install: touch("install"),
+        postinstall: touch("postinstall"),
+      },
     });
     const pnpmfile = `require('fs').writeFileSync('${marker("pnpmfile")}', 'x'); module.exports = {};`;
     let treeFiles: string[] = [];
@@ -857,7 +957,11 @@ describe.skipIf(npmCli === null)("runLock with the real npm", () => {
         parse({
           packageManager: "NPM",
           workdir: "",
-          files: [file("package.json", pkg), file(".npmrc", "ignore-scripts=false\n"), file(".pnpmfile.cjs", pnpmfile)],
+          files: [
+            file("package.json", pkg),
+            file(".npmrc", "ignore-scripts=false\n"),
+            file(".pnpmfile.cjs", pnpmfile),
+          ],
           upgrade: [],
           expectLockfile: "package-lock.json",
         }),
@@ -874,7 +978,9 @@ describe.skipIf(npmCli === null)("runLock with the real npm", () => {
       );
       expect(result).toMatchObject({ ok: true });
       if (result.ok) {
-        const lock = JSON.parse(Buffer.from(result.lockfile.contentBase64, "base64").toString("utf-8"));
+        const lock = JSON.parse(
+          Buffer.from(result.lockfile.contentBase64, "base64").toString("utf-8"),
+        );
         expect(lock.name).toBe("fixture");
         expect([2, 3]).toContain(lock.lockfileVersion);
       }

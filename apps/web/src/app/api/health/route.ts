@@ -18,7 +18,10 @@ export const GET = async (): Promise<Response> => {
     return Response.json({ status: "ok", timestamp }, { status: 200 });
   } catch (error) {
     console.error("[health] database check failed:", error);
-    return Response.json({ status: "error", message: "database unavailable", timestamp }, { status: 503 });
+    return Response.json(
+      { status: "error", message: "database unavailable", timestamp },
+      { status: 503 },
+    );
   } finally {
     clearTimeout(timer);
   }

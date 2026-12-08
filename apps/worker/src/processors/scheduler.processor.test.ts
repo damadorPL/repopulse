@@ -10,8 +10,17 @@ import {
 const fakePrisma = (due: string[], pendingBackfills: { id: string; backfillStatus: string }[]) => ({
   repository: {
     findMany: vi.fn(
-      async (args: { where: unknown; take?: number; skip?: number; cursor?: { id: string }; orderBy?: unknown }) => {
-        if (args.where === undefined || JSON.stringify(args.where) === JSON.stringify(backfillSweepWhere())) {
+      async (args: {
+        where: unknown;
+        take?: number;
+        skip?: number;
+        cursor?: { id: string };
+        orderBy?: unknown;
+      }) => {
+        if (
+          args.where === undefined ||
+          JSON.stringify(args.where) === JSON.stringify(backfillSweepWhere())
+        ) {
           return pendingBackfills;
         }
         let items = due.map((id) => ({ id }));
@@ -44,7 +53,11 @@ describe("processSchedulerTick backfill sweep", () => {
     const repoPollQueue = { addBulk: vi.fn(async (_jobs: unknown[]) => []) };
     const releaseBackfillQueue = { addBulk: vi.fn(async () => []) };
 
-    const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
+    const result = await processSchedulerTick({
+      prisma: prisma as never,
+      repoPollQueue,
+      releaseBackfillQueue,
+    });
 
     expect(result).toStrictEqual({ due: 1, backfills: 1 });
     expect(releaseBackfillQueue.addBulk).toHaveBeenCalledWith([
@@ -64,7 +77,9 @@ describe("processSchedulerTick backfill sweep", () => {
       where: { id: { in: ["a"] }, backfillStatus: "NONE" },
       data: { backfillStatus: "QUEUED" },
     });
-    expect(prisma.repository.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: BACKFILL_SWEEP_BATCH }));
+    expect(prisma.repository.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: BACKFILL_SWEEP_BATCH }),
+    );
   });
 
   it("re-asserts QUEUED and RUNNING backfills without calling updateMany when no NONE rows exist", async () => {
@@ -78,7 +93,11 @@ describe("processSchedulerTick backfill sweep", () => {
     const repoPollQueue = { addBulk: vi.fn(async (_jobs: unknown[]) => []) };
     const releaseBackfillQueue = { addBulk: vi.fn(async () => []) };
 
-    const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
+    const result = await processSchedulerTick({
+      prisma: prisma as never,
+      repoPollQueue,
+      releaseBackfillQueue,
+    });
 
     expect(result).toStrictEqual({ due: 0, backfills: 0 });
     expect(repoPollQueue.addBulk).not.toHaveBeenCalled();
@@ -92,10 +111,17 @@ describe("processSchedulerTick backfill sweep", () => {
     const repoPollQueue = { addBulk: vi.fn(async (_jobs: unknown[]) => []) };
     const releaseBackfillQueue = { addBulk: vi.fn(async () => []) };
 
-    const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
+    const result = await processSchedulerTick({
+      prisma: prisma as never,
+      repoPollQueue,
+      releaseBackfillQueue,
+    });
 
     expect(result).toStrictEqual({ due: 505, backfills: 0 });
-    expect(repoPollQueue.addBulk.mock.calls.map(([jobs]) => jobs.length)).toStrictEqual([ENQUEUE_BATCH_SIZE, 5]);
+    expect(repoPollQueue.addBulk.mock.calls.map(([jobs]) => jobs.length)).toStrictEqual([
+      ENQUEUE_BATCH_SIZE,
+      5,
+    ]);
     expect(prisma.repository.findMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -121,7 +147,11 @@ describe("processSchedulerTick backfill sweep", () => {
     const repoPollQueue = { addBulk: vi.fn(async (_jobs: unknown[]) => []) };
     const releaseBackfillQueue = { addBulk: vi.fn(async () => []) };
 
-    const result = await processSchedulerTick({ prisma: prisma as never, repoPollQueue, releaseBackfillQueue });
+    const result = await processSchedulerTick({
+      prisma: prisma as never,
+      repoPollQueue,
+      releaseBackfillQueue,
+    });
 
     expect(result).toStrictEqual({ due: ENQUEUE_BATCH_SIZE, backfills: 0 });
     expect(repoPollQueue.addBulk).toHaveBeenCalledOnce();

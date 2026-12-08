@@ -77,12 +77,21 @@ interface CommitListItem {
 interface CommitDetailData {
   sha: string;
   stats?: { additions?: number; deletions?: number; total?: number };
-  files?: { filename: string; status: string; additions: number; deletions: number; previous_filename?: string }[];
+  files?: {
+    filename: string;
+    status: string;
+    additions: number;
+    deletions: number;
+    previous_filename?: string;
+  }[];
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
-const parseCommitAuthorBlock = (raw: unknown): { name?: string | null; date?: string | null } | null => {
+const parseCommitAuthorBlock = (
+  raw: unknown,
+): { name?: string | null; date?: string | null } | null => {
   if (!isRecord(raw)) {
     return null;
   }
@@ -110,7 +119,10 @@ const parseCommitList = (raw: unknown): CommitListItem[] => {
         author: parseCommitAuthorBlock(commit.author),
         committer: parseCommitAuthorBlock(commit.committer),
       },
-      author: isRecord(entry.author) && typeof entry.author.login === "string" ? { login: entry.author.login } : null,
+      author:
+        isRecord(entry.author) && typeof entry.author.login === "string"
+          ? { login: entry.author.login }
+          : null,
     });
   }
   return items;
@@ -137,7 +149,9 @@ const parseCommitDetail = (raw: unknown): CommitDetailData => {
         status: file.status,
         additions: file.additions,
         deletions: file.deletions,
-        ...(typeof file.previous_filename === "string" ? { previous_filename: file.previous_filename } : {}),
+        ...(typeof file.previous_filename === "string"
+          ? { previous_filename: file.previous_filename }
+          : {}),
       });
     }
   }
@@ -161,7 +175,8 @@ export const mapCommitListItem = (item: CommitListItem): PathCommitSummary => {
     sha: item.sha,
     htmlUrl: item.html_url,
     message: item.commit.message,
-    committedDate: date !== undefined && date !== null && date !== "" ? new Date(date) : new Date(0),
+    committedDate:
+      date !== undefined && date !== null && date !== "" ? new Date(date) : new Date(0),
     authorName: authorTrimmed !== undefined && authorTrimmed.length > 0 ? authorTrimmed : null,
     authorLogin: item.author?.login ?? null,
   };
@@ -244,7 +259,8 @@ export const fetchCommitDetail = async (params: {
       }
       return entry;
     });
-    const linkHeader = typeof response.headers.link === "string" ? response.headers.link : undefined;
+    const linkHeader =
+      typeof response.headers.link === "string" ? response.headers.link : undefined;
     return {
       sha: data.sha,
       stats: {
@@ -286,7 +302,11 @@ const fileLine = (file: CommitFileChange): string => {
     notes.push("added");
   } else if (file.status === "removed") {
     notes.push("removed");
-  } else if (file.status === "renamed" && file.previousFilename !== undefined && file.previousFilename !== "") {
+  } else if (
+    file.status === "renamed" &&
+    file.previousFilename !== undefined &&
+    file.previousFilename !== ""
+  ) {
     notes.push(`renamed from ${code(file.previousFilename)}`);
   }
   return `- ${code(file.filename)} (${notes.join(", ")})`;
@@ -334,14 +354,20 @@ export const buildCommitChangelog = (
     if (hidden > 0 || isTruncated) {
       lines.push(isTruncated ? "- …and more files" : `- …and ${plural(hidden, "more file")}`);
     }
-    const fileCount = isTruncated ? `${files.length}+ files changed` : `${plural(files.length, "file")} changed`;
+    const fileCount = isTruncated
+      ? `${files.length}+ files changed`
+      : `${plural(files.length, "file")} changed`;
     parts.push(
       "### Changed files",
       lines.length > 0 ? lines.join("\n") : "_No file changes listed._",
       `${link} · ${fileCount} (+${detail.stats.additions} / -${detail.stats.deletions})`,
     );
   } else {
-    parts.push("### Watched paths", matchedPaths.map((path) => `- ${code(path)}`).join("\n") || "_None._", link);
+    parts.push(
+      "### Watched paths",
+      matchedPaths.map((path) => `- ${code(path)}`).join("\n") || "_None._",
+      link,
+    );
   }
   return parts.join("\n\n");
 };

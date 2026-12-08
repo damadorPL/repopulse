@@ -2,6 +2,11 @@
   "name": "@repopulse/db",
   "version": "0.0.0",
   "private": true,
+  "files": [
+    "dist",
+    "prisma",
+    "src"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./src/index.ts",
@@ -11,11 +16,6 @@
       "default": "./dist/index.js"
     }
   },
-  "files": [
-    "dist",
-    "prisma",
-    "src"
-  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "db:generate": "prisma generate",

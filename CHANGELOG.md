@@ -5,6 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.4] — 2026-12-08 — Default Oxlint and Oxfmt configs
+
+### Changed
+
+- **Tooling (`.oxlintrc.json`, `.oxfmtrc.json`)**: Switched Oxlint and Oxfmt to their `--init` default configurations (`oxlint --init` and `oxfmt --init`), removed `oxlint.config.ts` and `oxfmt.config.ts`, reformatted the codebase to match the default Oxfmt settings, and updated `AGENTS.md` and `docs/`.
+
 ## [0.9.9.3] — 2026-12-08 — Anonymous public PRs & standalone Oxlint/Oxfmt config
 
 ### Changed
@@ -405,6 +411,7 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 ## [0.9.6.1] — 2026-11-18 — Dependency and sandbox runtime updates
 
 ### Changed
+
 - Updated dependencies across workspace packages to their latest releases:
   - `turbo` 2.11.11 → 2.11.12 (`package.json`, Dockerfile builder stages)
   - `lucide-react` 1.74.0 → 1.75.0 (`apps/web`)
@@ -416,6 +423,7 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 ## [0.9.6] — 2026-11-17 — CodeQL security fixes and dependency updates
 
 ### Changed
+
 - Updated dependencies across workspace packages to their latest releases:
   - `bullmq` 6.7.6 → 6.7.7 (`apps/deps-worker`, `apps/web`, `apps/worker`, `packages/queue`)
   - `lucide-react` 1.73.0 → 1.74.0 (`apps/web`)
@@ -978,7 +986,6 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [0.3.0] — 2026-10-31 — Slice 03: Dashboard panel UI, tags & Markdown changelog reader
 
-
 ### Added
 
 - **Dashboard UI** (`apps/web`, Tailwind CSS v4, shadcn/ui on `radix-ui`, light/dark):
@@ -1016,7 +1023,6 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 - Every action is scoped to the signed-in user: tags, subscriptions and read state can only belong to the current user.
 
 ## [0.2.0] — 2026-10-31 — Slice 02: GitHub OAuth & shared GitHub ingestion package
-
 
 ### Added
 

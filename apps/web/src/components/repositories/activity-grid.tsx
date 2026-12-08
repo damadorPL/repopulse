@@ -109,7 +109,8 @@ const ActivityHeatmap = ({
               className={cn(
                 "size-2.5 rounded-[2px] outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default",
                 LEVEL_CLASSES[level],
-                bucket?.hasMajor === true && "ring-1 ring-amber-500 ring-offset-1 ring-offset-card dark:ring-amber-400",
+                bucket?.hasMajor === true &&
+                  "ring-1 ring-amber-500 ring-offset-1 ring-offset-card dark:ring-amber-400",
               )}
             />
           );
@@ -119,7 +120,13 @@ const ActivityHeatmap = ({
   </div>
 );
 
-const ClientActivityHeatmap = ({ repositoryId, items }: { repositoryId: string; items: ActivityItem[] }) => {
+const ClientActivityHeatmap = ({
+  repositoryId,
+  items,
+}: {
+  repositoryId: string;
+  items: ActivityItem[];
+}) => {
   use(CLIENT_ACTIVITY_GRID);
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -169,7 +176,8 @@ const ClientActivityHistoryNote = ({
   const weeks = buildWeeks(getClientNow());
   // "Shallow" history: the stored rows start inside the grid window, so older squares are empty for lack of data.
   const firstDay = weeks[0]?.[0];
-  const firstStored = firstStoredAt !== null && firstStoredAt !== "" ? new Date(firstStoredAt) : null;
+  const firstStored =
+    firstStoredAt !== null && firstStoredAt !== "" ? new Date(firstStoredAt) : null;
   const shallow = firstDay !== undefined && firstStored !== null && firstStored > firstDay.date;
 
   if (!shallow && !truncated) {
@@ -216,7 +224,9 @@ export const ActivityGrid = ({
   const [source, setSource] = useState<ActivitySource | "ALL">("ALL");
 
   const filtered = source === "ALL" ? items : items.filter((item) => item.source === source);
-  const filterOptions = SOURCE_FILTERS.filter((option) => option.value === "ALL" || sources.includes(option.value));
+  const filterOptions = SOURCE_FILTERS.filter(
+    (option) => option.value === "ALL" || sources.includes(option.value),
+  );
 
   return (
     <div className="space-y-3">
@@ -232,7 +242,11 @@ export const ActivityGrid = ({
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         {filterOptions.length > 2 ? (
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Show updates of">
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label="Show updates of"
+          >
             {filterOptions.map((option) => (
               <button
                 key={option.value}

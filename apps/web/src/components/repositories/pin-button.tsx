@@ -31,7 +31,10 @@ export const PinButton = ({
     const nextPinned = !pinned;
     startTransition(async () => {
       setPinned(nextPinned);
-      const result = await updateSubscriptionSettingsAction({ subscriptionId, isPinned: nextPinned });
+      const result = await updateSubscriptionSettingsAction({
+        subscriptionId,
+        isPinned: nextPinned,
+      });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");

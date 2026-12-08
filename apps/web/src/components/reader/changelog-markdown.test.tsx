@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { ChangelogMarkdown } from "./changelog-markdown";
 
-const render = (markdown: string) => renderToStaticMarkup(<ChangelogMarkdown markdown={markdown} />);
+const render = (markdown: string) =>
+  renderToStaticMarkup(<ChangelogMarkdown markdown={markdown} />);
 
 describe("ChangelogMarkdown — XSS sanitization", () => {
   it("strips <script> tags and their content", () => {
@@ -39,7 +40,9 @@ describe("ChangelogMarkdown — XSS sanitization", () => {
   });
 
   it("does not allow data: or vbscript: image sources", () => {
-    const html = render(`<img src="data:text/html;base64,PHNjcmlwdD4=">\n<img src="vbscript:msgbox(1)">`);
+    const html = render(
+      `<img src="data:text/html;base64,PHNjcmlwdD4=">\n<img src="vbscript:msgbox(1)">`,
+    );
     expect(html).not.toMatch(/data:text|vbscript:/iu);
   });
 

@@ -20,7 +20,13 @@ import type {
   SandboxPackageManager,
 } from "@repopulse/deps/sandbox-contract";
 
-import { buildCommands, checkToolVersions, LOCKFILE_NAMES, LockJobError, lockfileFormat } from "./commands.js";
+import {
+  buildCommands,
+  checkToolVersions,
+  LOCKFILE_NAMES,
+  LockJobError,
+  lockfileFormat,
+} from "./commands.js";
 import type { CommandStep, ToolVersions } from "./commands.js";
 import { log } from "./logger.js";
 
@@ -237,13 +243,17 @@ export const findPnpmWorkspaceRegistries = (text: string): string[] => {
     if (/^\s*#/u.test(line)) {
       continue;
     }
-    const match = /^\s*["']?(?<key>(?:@[^:"'\s]+:)?registry|registries)["']?\s*:\s*(?<value>.*)$/u.exec(line);
+    const match =
+      /^\s*["']?(?<key>(?:@[^:"'\s]+:)?registry|registries)["']?\s*:\s*(?<value>.*)$/u.exec(line);
     const key = match?.groups?.key;
     if (key === undefined) {
       continue;
     }
     const label = key.startsWith("@") ? "registries" : key;
-    if ((label === "registries" || !isDefaultRegistryValue(match?.groups?.value ?? "")) && !found.includes(label)) {
+    if (
+      (label === "registries" || !isDefaultRegistryValue(match?.groups?.value ?? "")) &&
+      !found.includes(label)
+    ) {
       found.push(label);
     }
   }
@@ -266,7 +276,9 @@ export interface PreparedFiles {
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/u;
 
 /** Decode the uploaded files, drop risky config and directories, and collect custom registry settings. */
-export const prepareFiles = (files: readonly { path: string; contentBase64: string }[]): PreparedFiles => {
+export const prepareFiles = (
+  files: readonly { path: string; contentBase64: string }[],
+): PreparedFiles => {
   const out: PreparedFiles = { files: [], stripped: [], registries: [] };
   const seen = new Set<string>();
   for (const file of files) {
@@ -335,7 +347,10 @@ export const hasPnpmPackageManagerDependencies = (lockfileText: string): boolean
  * The complete child environment. Built from scratch: nothing is inherited, so no `*_TOKEN`, no
  * `DEPS_SANDBOX_TOKEN`, no `npm_config_*` from the server. Every cache and config dir is inside the job dir.
  */
-export const buildSandboxEnv = (jobDir: string, opts: SandboxEnvOptions): Record<string, string> => {
+export const buildSandboxEnv = (
+  jobDir: string,
+  opts: SandboxEnvOptions,
+): Record<string, string> => {
   const home = path.join(jobDir, "home");
   const cache = path.join(jobDir, "cache");
   const env: Record<string, string> = {
@@ -435,8 +450,9 @@ export class TailBuffer {
   }
 }
 
-// oxlint-disable-next-line no-control-regex
-const ANSI = /\u001B\[[0-?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)?|\u001B[@-Z\\-_]/gu;
+const ANSI =
+  // oxlint-disable-next-line no-control-regex
+  /\u001B\[[0-?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)?|\u001B[@-Z\\-_]/gu;
 // oxlint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/gu;
 const KNOWN_TOKENS =
@@ -449,7 +465,11 @@ const SECRET_ASSIGNMENT =
  * bearer tokens, `token=` / `_authToken=` style assignments, well-known token shapes and long opaque strings,
  * replace the job dir with `<job>`, and keep the last {@link MAX_SANDBOX_STDERR_TAIL_BYTES} bytes.
  */
-export const sanitizeOutput = (raw: string, jobDir?: string, maxBytes = MAX_SANDBOX_STDERR_TAIL_BYTES): string => {
+export const sanitizeOutput = (
+  raw: string,
+  jobDir?: string,
+  maxBytes = MAX_SANDBOX_STDERR_TAIL_BYTES,
+): string => {
   let text = raw.replaceAll(ANSI, "").replaceAll(/\r\n?/gu, "\n").replaceAll(CONTROL, "");
   if (jobDir !== undefined && jobDir.length > 0) {
     text = text.split(jobDir).join("<job>");
@@ -460,7 +480,9 @@ export const sanitizeOutput = (raw: string, jobDir?: string, maxBytes = MAX_SAND
     .replaceAll(KNOWN_TOKENS, "***")
     .replaceAll(SECRET_ASSIGNMENT, "$<key>$<sep>***")
     .replaceAll(/\b[a-f0-9]{32,}\b/giu, "***")
-    .replaceAll(/[A-Za-z0-9+_-]{40,}={0,2}/gu, (s) => (/\d/u.test(s) && /[A-Za-z]/u.test(s) ? "***" : s));
+    .replaceAll(/[A-Za-z0-9+_-]{40,}={0,2}/gu, (s) =>
+      /\d/u.test(s) && /[A-Za-z]/u.test(s) ? "***" : s,
+    );
   text = text.replaceAll(/\n{3,}/gu, "\n\n").trim();
 
   const buf = Buffer.from(text, "utf-8");
@@ -489,7 +511,10 @@ export interface SpawnedProcess {
   readonly stdout: Readable | null;
   readonly stderr: Readable | null;
   on: {
-    (event: "close", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+    (
+      event: "close",
+      listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+    ): unknown;
     (event: "error", listener: (err: Error) => void): unknown;
   };
   kill: (signal?: NodeJS.Signals | number) => boolean;
@@ -502,7 +527,11 @@ export interface SpawnOptions {
   detached: boolean;
 }
 
-export type SpawnFn = (command: string, args: readonly string[], options: SpawnOptions) => SpawnedProcess;
+export type SpawnFn = (
+  command: string,
+  args: readonly string[],
+  options: SpawnOptions,
+) => SpawnedProcess;
 
 export const defaultSpawn: SpawnFn = (command, args, options) =>
   nodeSpawn(command, [...args], {
@@ -655,7 +684,11 @@ const resolveInside = (root: string, relPath: string): string => {
   return target;
 };
 
-const failure = (code: LockErrorCode, stderrTail = ""): ParsedLockResponse => ({ ok: false, code, stderrTail });
+const failure = (code: LockErrorCode, stderrTail = ""): ParsedLockResponse => ({
+  ok: false,
+  code,
+  stderrTail,
+});
 
 const joinPath = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
 
@@ -676,7 +709,8 @@ const writeTree = async (treeRoot: string, files: readonly DecodedFile[]): Promi
       if (error instanceof LockJobError) {
         throw error;
       }
-      const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+      const code =
+        typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
       if (code === "EEXIST" || code === "ENOTDIR" || code === "EISDIR") {
         throw new LockJobError("BAD_REQUEST", "conflicting file paths in the upload");
       }
@@ -686,7 +720,10 @@ const writeTree = async (treeRoot: string, files: readonly DecodedFile[]): Promi
 };
 
 /** Read the expected lockfile: a regular file (no symlink) inside the tree, at most MAX_LOCKFILE_BYTES. */
-const readLockfile = async (treeRoot: string, relPath: string): Promise<Buffer | "missing" | "too-large"> => {
+const readLockfile = async (
+  treeRoot: string,
+  relPath: string,
+): Promise<Buffer | "missing" | "too-large"> => {
   const target = resolveInside(treeRoot, relPath);
   let stat;
   try {
@@ -735,10 +772,16 @@ const readLockfile = async (treeRoot: string, relPath: string): Promise<Buffer |
 const lockfileMatches = (pm: SandboxPackageManager, relPath: string): void => {
   const basename = relPath.split("/").at(-1) ?? relPath;
   if (pm === "BUN" && basename === "bun.lockb") {
-    throw new LockJobError("UNSUPPORTED_TOOL_VERSION", "binary bun.lockb is not supported; switch to bun.lock");
+    throw new LockJobError(
+      "UNSUPPORTED_TOOL_VERSION",
+      "binary bun.lockb is not supported; switch to bun.lock",
+    );
   }
   if (!LOCKFILE_NAMES[pm].includes(basename)) {
-    throw new LockJobError("BAD_REQUEST", `expectLockfile must be one of ${LOCKFILE_NAMES[pm].join(", ")}`);
+    throw new LockJobError(
+      "BAD_REQUEST",
+      `expectLockfile must be one of ${LOCKFILE_NAMES[pm].join(", ")}`,
+    );
   }
 };
 
@@ -769,7 +812,10 @@ const isWorkspaceProject = (
   return false;
 };
 
-const restoreManifestFiles = async (treeRoot: string, manifests: readonly DecodedFile[]): Promise<void> => {
+const restoreManifestFiles = async (
+  treeRoot: string,
+  manifests: readonly DecodedFile[],
+): Promise<void> => {
   for (const file of manifests) {
     // Remove first: never follow a symlink the tool may have left in place of the manifest.
     const target = resolveInside(treeRoot, file.path);
@@ -813,7 +859,10 @@ const executeSteps = async (params: {
       return failure("BUSY", "sandbox is shutting down");
     }
     if (outcome.kind === "spawn-error") {
-      return failure("UNSUPPORTED_TOOL_VERSION", sanitizeOutput(`${step.command} could not be started`));
+      return failure(
+        "UNSUPPORTED_TOOL_VERSION",
+        sanitizeOutput(`${step.command} could not be started`),
+      );
     }
     if (outcome.code !== 0) {
       return failure("COMMAND_FAILED", tail());
@@ -839,7 +888,9 @@ const readAndVerifyLockfile = async (params: {
   }
 
   const outputFormat = lockfileFormat(params.pm, lockfile.toString("utf-8"));
-  const inputFormat = params.inputLockfile ? lockfileFormat(params.pm, params.inputLockfile.toString("utf-8")) : null;
+  const inputFormat = params.inputLockfile
+    ? lockfileFormat(params.pm, params.inputLockfile.toString("utf-8"))
+    : null;
   if (outputFormat === null || (inputFormat !== null && outputFormat !== inputFormat)) {
     return failure(
       "UNSUPPORTED_TOOL_VERSION",
@@ -847,7 +898,10 @@ const readAndVerifyLockfile = async (params: {
     );
   }
 
-  return { ok: true, lockfile: { path: params.expectLockfile, contentBase64: lockfile.toString("base64") } };
+  return {
+    ok: true,
+    lockfile: { path: params.expectLockfile, contentBase64: lockfile.toString("base64") },
+  };
 };
 
 const prepareJobWorkspace = async (params: {
@@ -889,7 +943,10 @@ const prepareJobWorkspace = async (params: {
  * Run one lockfile job. Never throws for job-level problems: every outcome is a {@link ParsedLockResponse}.
  * Unexpected errors (fs failures) are returned as `INTERNAL` without details.
  */
-export const runLock = async (request: ParsedLockRequest, options: RunLockOptions): Promise<ParsedLockResponse> => {
+export const runLock = async (
+  request: ParsedLockRequest,
+  options: RunLockOptions,
+): Promise<ParsedLockResponse> => {
   const spawn = options.spawn ?? defaultSpawn;
   const killTree = options.killTree ?? killProcessTree;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -947,7 +1004,9 @@ export const runLock = async (request: ParsedLockRequest, options: RunLockOption
     // ---- run
     const output = new TailBuffer();
     const deadline = Date.now() + timeoutMs;
-    const manifests = prepared.files.filter((f) => f.path === "package.json" || f.path.endsWith("/package.json"));
+    const manifests = prepared.files.filter(
+      (f) => f.path === "package.json" || f.path.endsWith("/package.json"),
+    );
     const stepFailure = await executeSteps({
       steps,
       treeRoot,
@@ -982,9 +1041,11 @@ export const runLock = async (request: ParsedLockRequest, options: RunLockOption
     return failure("INTERNAL");
   } finally {
     if (jobDir !== null) {
-      await fs.rm(jobDir, { recursive: true, force: true, maxRetries: 3 }).catch((error: unknown) => {
-        log.error({ jobDir, err: error }, `could not remove ${jobDir}`);
-      });
+      await fs
+        .rm(jobDir, { recursive: true, force: true, maxRetries: 3 })
+        .catch((error: unknown) => {
+          log.error({ jobDir, err: error }, `could not remove ${jobDir}`);
+        });
     }
   }
 };

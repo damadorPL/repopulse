@@ -38,7 +38,9 @@ export type PollSettingsInput = z.input<typeof pollSettingsInput>;
  * resets to `POLL_INTERVAL_CRON` / default). Updates the BullMQ `repo-scheduler` immediately when
  * Redis is available; otherwise the worker applies the change on its next tick.
  */
-export const savePollSettingsAction = async (input: PollSettingsInput): Promise<ActionResult<PollSettingsView>> => {
+export const savePollSettingsAction = async (
+  input: PollSettingsInput,
+): Promise<ActionResult<PollSettingsView>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = pollSettingsInput.safeParse(input);

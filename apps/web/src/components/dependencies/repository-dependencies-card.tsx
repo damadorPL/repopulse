@@ -26,7 +26,12 @@ export const RepositoryDependenciesCard = ({
 }: {
   subscriptionId: string;
   fullName: string;
-  project: { fullName: string; outdated: LevelCounts; lastScannedAt: Date | null; scanStatus: string } | null;
+  project: {
+    fullName: string;
+    outdated: LevelCounts;
+    lastScannedAt: Date | null;
+    scanStatus: string;
+  } | null;
 }) => {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -74,8 +79,10 @@ export const RepositoryDependenciesCard = ({
           </>
         ) : (
           <>
-            <span className="font-medium text-foreground">{formatOutdatedCounts(project.outdated)}</span> outdated ·
-            checked <RelativeTime date={project.lastScannedAt} />
+            <span className="font-medium text-foreground">
+              {formatOutdatedCounts(project.outdated)}
+            </span>{" "}
+            outdated · checked <RelativeTime date={project.lastScannedAt} />
           </>
         );
     }
@@ -96,11 +103,15 @@ export const RepositoryDependenciesCard = ({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-muted-foreground">
-        If {fullName} is your own repository, RepoPulse can check its npm, Bun and Python dependencies and tell you when
-        they are outdated.
+        If {fullName} is your own repository, RepoPulse can check its npm, Bun and Python
+        dependencies and tell you when they are outdated.
       </p>
       <Button size="sm" onClick={add} disabled={pending}>
-        {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <PackageSearchIcon />}
+        {pending ? (
+          <LoaderCircleIcon className="motion-safe:animate-spin" />
+        ) : (
+          <PackageSearchIcon />
+        )}
         Check this repository&apos;s dependencies
       </Button>
     </div>

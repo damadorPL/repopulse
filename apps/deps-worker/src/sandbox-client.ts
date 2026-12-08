@@ -9,7 +9,13 @@ import {
   readLockfile,
   sandboxHealthSchema,
 } from "@repopulse/deps";
-import type { DependencyEcosystem, LockErrorCode, LockRequest, PackageManager, SandboxHealth } from "@repopulse/deps";
+import type {
+  DependencyEcosystem,
+  LockErrorCode,
+  LockRequest,
+  PackageManager,
+  SandboxHealth,
+} from "@repopulse/deps";
 
 import { SandboxBusyError } from "./sandbox-busy-error.js";
 import { SandboxUnavailableError } from "./sandbox-unavailable-error.js";
@@ -50,8 +56,10 @@ const USER_MESSAGES: Record<LockErrorCode, string> = {
   UNAUTHORIZED: "The lockfile sandbox rejected the worker's token (check DEPS_SANDBOX_TOKEN).",
   BUSY: "The lockfile sandbox is busy.",
   TOO_LARGE: "The project is too large for lockfile regeneration.",
-  UNSUPPORTED_REGISTRY: "The project uses a custom package registry, which lockfile regeneration does not support.",
-  UNSUPPORTED_TOOL_VERSION: "The project needs a package manager version the sandbox does not provide.",
+  UNSUPPORTED_REGISTRY:
+    "The project uses a custom package registry, which lockfile regeneration does not support.",
+  UNSUPPORTED_TOOL_VERSION:
+    "The project needs a package manager version the sandbox does not provide.",
   TIMEOUT: "Regenerating the lockfile timed out.",
   COMMAND_FAILED: "The package manager could not regenerate the lockfile with these versions.",
   LOCKFILE_MISSING: "The package manager did not write a lockfile.",
@@ -103,9 +111,12 @@ export const createSandboxClient = (options: SandboxClientOptions): SandboxClien
         if (signal?.aborted === true) {
           throw error;
         }
-        const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+        const timedOut =
+          error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
         throw new SandboxUnavailableError(
-          timedOut ? "The lockfile sandbox did not answer in time." : "The lockfile sandbox is unreachable.",
+          timedOut
+            ? "The lockfile sandbox did not answer in time."
+            : "The lockfile sandbox is unreachable.",
         );
       }
 
@@ -152,7 +163,9 @@ export const createSandboxClient = (options: SandboxClientOptions): SandboxClien
 
     async health() {
       try {
-        const response = await fetchImpl(`${base}/health`, { signal: AbortSignal.timeout(SANDBOX_HEALTH_TIMEOUT_MS) });
+        const response = await fetchImpl(`${base}/health`, {
+          signal: AbortSignal.timeout(SANDBOX_HEALTH_TIMEOUT_MS),
+        });
         if (!response.ok) {
           return null;
         }
@@ -176,12 +189,20 @@ export interface LockfileExpectation {
     importer: string;
     ecosystem: DependencyEcosystem;
     dependencies: readonly { name: string; declared: string; group?: string }[];
-    expected: readonly { name: string; version: string; group?: string; optionalInLockfile?: boolean }[];
+    expected: readonly {
+      name: string;
+      version: string;
+      group?: string;
+      optionalInLockfile?: boolean;
+    }[];
   }[];
 }
 
 const failLockfileValidation: (detail: string) => never = (detail) => {
-  throw new SandboxLockError("INVALID_LOCKFILE", `The regenerated lockfile was rejected: ${detail}.`);
+  throw new SandboxLockError(
+    "INVALID_LOCKFILE",
+    `The regenerated lockfile was rejected: ${detail}.`,
+  );
 };
 
 /**
@@ -189,7 +210,10 @@ const failLockfileValidation: (detail: string) => never = (detail) => {
  * `readLockfile`, the same format version as the input, and every planned dependency resolves to its target.
  * Throws {@link SandboxLockError} (`INVALID_LOCKFILE`) otherwise.
  */
-export const validateLockfile = (result: { path: string; text: string }, expectation: LockfileExpectation): void => {
+export const validateLockfile = (
+  result: { path: string; text: string },
+  expectation: LockfileExpectation,
+): void => {
   if (result.path !== expectation.expectLockfile) {
     failLockfileValidation(`unexpected path ${JSON.stringify(result.path)}`);
   }
@@ -225,7 +249,9 @@ export const validateLockfile = (result: { path: string; text: string }, expecta
         failLockfileValidation(`${planned.name} resolves to nothing instead of ${planned.version}`);
       }
       if (compareVersions(importer.ecosystem, resolved, planned.version) !== 0) {
-        failLockfileValidation(`${planned.name} resolves to ${resolved} instead of ${planned.version}`);
+        failLockfileValidation(
+          `${planned.name} resolves to ${resolved} instead of ${planned.version}`,
+        );
       }
     }
   }

@@ -61,14 +61,20 @@ export const basename = (path: string): string => {
 };
 
 /** Joins repo-relative path parts, dropping empty ones. */
-export const joinPath = (...parts: string[]): string => parts.filter((part) => part !== "").join("/");
+export const joinPath = (...parts: string[]): string =>
+  parts.filter((part) => part !== "").join("/");
 
 /**
  * Resolves `relative` against directory `dir` (both repo-relative, POSIX). Returns `null` when the result escapes
  * the repository root or is absolute.
  */
 export const resolveRelativePath = (dir: string, relative: string): string | null => {
-  if (relative.startsWith("/") || /^[A-Za-z]:/u.test(relative) || relative.includes("\\") || relative.includes("\0")) {
+  if (
+    relative.startsWith("/") ||
+    /^[A-Za-z]:/u.test(relative) ||
+    relative.includes("\\") ||
+    relative.includes("\0")
+  ) {
     return null;
   }
   const segments = dir === "" ? [] : dir.split("/");

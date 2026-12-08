@@ -16,14 +16,18 @@ const SEMVER_LABELS: Record<SemverType, string> = {
 const semverLabel = (type: SemverType): string => SEMVER_LABELS[type];
 
 /** "Major release", "Pre-release", "Git tag", "Commit", … */
-export const releaseKindLabel = (release: Pick<NotificationReleaseInput, "semverType" | "source">): string => {
+export const releaseKindLabel = (
+  release: Pick<NotificationReleaseInput, "semverType" | "source">,
+): string => {
   if (release.source === "COMMIT") {
     return "Commit";
   }
   if (release.source === "TAG") {
     return release.semverType === "OTHER" ? "Git tag" : `${semverLabel(release.semverType)} tag`;
   }
-  return release.semverType === "PRERELEASE" ? "Pre-release" : `${semverLabel(release.semverType)} release`;
+  return release.semverType === "PRERELEASE"
+    ? "Pre-release"
+    : `${semverLabel(release.semverType)} release`;
 };
 
 /** Label of the "open on GitHub" button: tags and commits have no release notes page. */
@@ -61,9 +65,11 @@ const BLOCK_HTML_TAGS = new Set([
   "tr",
 ]);
 
-const isAsciiLetter = (code: number): boolean => (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+const isAsciiLetter = (code: number): boolean =>
+  (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
-const isTagNameChar = (code: number): boolean => isAsciiLetter(code) || (code >= 48 && code <= 57) || code === 45;
+const isTagNameChar = (code: number): boolean =>
+  isAsciiLetter(code) || (code >= 48 && code <= 57) || code === 45;
 
 const isAsciiWhitespace = (code: number): boolean =>
   code === 32 || code === 9 || code === 10 || code === 11 || code === 12 || code === 13;
@@ -79,7 +85,10 @@ const consumeBrTag = (text: string, pos: number): number | null => {
   return text.codePointAt(brPos) === 62 ? brPos + 1 : null;
 };
 
-const tryConsumeHtmlTag = (text: string, lt: number): { replacement: string; nextIndex: number } | null => {
+const tryConsumeHtmlTag = (
+  text: string,
+  lt: number,
+): { replacement: string; nextIndex: number } | null => {
   if (text.startsWith("<!--", lt)) {
     const end = text.indexOf("-->", lt + 4);
     if (end !== -1) {
@@ -217,10 +226,13 @@ export const markdownToSlack = (markdown: string): string => {
   /* oxlint-disable no-control-regex -- null/SOH delimiters protect fenced and inline code during conversion. */
   const sanitized = markdown.replaceAll(/\u0000|\u0001/gu, "");
 
-  const withoutFences = sanitized.replaceAll(/```[^\n]*\n(?<code>[\s\S]*?)```/gu, (_match, code: string) => {
-    fences.push(code.replace(/\n$/u, ""));
-    return `\u0000${fences.length - 1}\u0000`;
-  });
+  const withoutFences = sanitized.replaceAll(
+    /```[^\n]*\n(?<code>[\s\S]*?)```/gu,
+    (_match, code: string) => {
+      fences.push(code.replace(/\n$/u, ""));
+      return `\u0000${fences.length - 1}\u0000`;
+    },
+  );
 
   const withoutCode = withoutFences.replaceAll(/`(?<code>[^`\n]+)`/gu, (_match, code: string) => {
     inlineCodes.push(code);
@@ -245,7 +257,10 @@ export const markdownToSlack = (markdown: string): string => {
       /\[(?<text>[^\]]+)\]\((?<url>https?:\/\/[^)\s]+)\)/gu,
       (_m, text: string, url: string) => `<${url}|${formatSlackLinkText(text)}>`,
     )
-    .replaceAll(/^#{1,6}\s+(?<heading>.+?)\s*#*$/gmu, (_m, heading: string) => `*${heading.replaceAll("**", "")}*`)
+    .replaceAll(
+      /^#{1,6}\s+(?<heading>.+?)\s*#*$/gmu,
+      (_m, heading: string) => `*${heading.replaceAll("**", "")}*`,
+    )
     .replaceAll(/\*\*(?<a>.+?)\*\*|__(?<b>.+?)__/gu, (_m, a?: string, b?: string) => `*${a ?? b}*`)
     .replaceAll(/~~(?<strike>.+?)~~/gu, "~$<strike>~")
     .replaceAll(/^(?<indent>\s*)[-*+]\s+/gmu, "$<indent>• ");
@@ -291,23 +306,34 @@ export const safeHexColor = (colorHex: string, fallback = "#475569"): string =>
 /** Inline Markdown on already-escaped text: code, bold, italics, http(s) links. */
 const inlineHtml = (escaped: string): string => {
   const codeSpans: string[] = [];
-  const withPlaceholders = escaped.replaceAll("\0", "").replaceAll(/`(?<code>[^`]+)`/gu, (_m, code: string) => {
-    codeSpans.push(
-      `<code style="font-family:SFMono-Regular,Consolas,monospace;background:#f1f5f9;border-radius:4px;padding:1px 4px;font-size:13px">${code}</code>`,
-    );
-    return `\u0000${codeSpans.length - 1}\u0000`;
-  });
+  const withPlaceholders = escaped
+    .replaceAll("\0", "")
+    .replaceAll(/`(?<code>[^`]+)`/gu, (_m, code: string) => {
+      codeSpans.push(
+        `<code style="font-family:SFMono-Regular,Consolas,monospace;background:#f1f5f9;border-radius:4px;padding:1px 4px;font-size:13px">${code}</code>`,
+      );
+      return `\u0000${codeSpans.length - 1}\u0000`;
+    });
 
   const formatted = withPlaceholders
-    .replaceAll(/\*\*(?<a>.+?)\*\*|__(?<b>.+?)__/gu, (_m, a?: string, b?: string) => `<strong>${a ?? b}</strong>`)
-    .replaceAll(/(?<prefix>^|[\s(])[*_](?<inner>[^*_\s][^*_]*?)[*_](?=[\s).,!?:;]|$)/gu, "$<prefix><em>$<inner></em>")
+    .replaceAll(
+      /\*\*(?<a>.+?)\*\*|__(?<b>.+?)__/gu,
+      (_m, a?: string, b?: string) => `<strong>${a ?? b}</strong>`,
+    )
+    .replaceAll(
+      /(?<prefix>^|[\s(])[*_](?<inner>[^*_\s][^*_]*?)[*_](?=[\s).,!?:;]|$)/gu,
+      "$<prefix><em>$<inner></em>",
+    )
     .replaceAll(
       /!?\[(?<text>[^\]]+)\]\((?<url>https?:\/\/[^)\s"]+)\)/gu,
       (_m, text: string, url: string) => `<a href="${url}" style="color:#2563eb">${text}</a>`,
     );
 
-  // oxlint-disable-next-line no-control-regex -- null delimiters protect inline code spans during formatting.
-  return formatted.replaceAll(/\u0000(?<index>\d+)\u0000/gu, (_m, index: string) => codeSpans[Number(index)] ?? "");
+  return formatted.replaceAll(
+    // oxlint-disable-next-line no-control-regex -- null delimiters protect inline code spans during formatting.
+    /\u0000(?<index>\d+)\u0000/gu,
+    (_m, index: string) => codeSpans[Number(index)] ?? "",
+  );
 };
 
 const renderEmailHeading = (line: string): string | null => {
@@ -335,7 +361,9 @@ export const markdownToEmailHtml = (markdown: string): string => {
 
   const flushParagraph = () => {
     if (paragraph.length) {
-      html.push(`<p style="margin:0 0 12px">${paragraph.map((l) => inlineHtml(escapeHtml(l))).join("<br>")}</p>`);
+      html.push(
+        `<p style="margin:0 0 12px">${paragraph.map((l) => inlineHtml(escapeHtml(l))).join("<br>")}</p>`,
+      );
     }
     paragraph = [];
   };

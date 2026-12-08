@@ -44,7 +44,10 @@ if (!/^\d+(?:\.\d+){2,3}(?:-[A-Za-z0-9.]+)?$/u.test(version)) {
 }
 
 const tag = `v${version}`;
-const changelog = readFileSync(path.join(root, "CHANGELOG.md"), "utf-8").replaceAll(/\r\n?/gu, "\n");
+const changelog = readFileSync(path.join(root, "CHANGELOG.md"), "utf-8").replaceAll(
+  /\r\n?/gu,
+  "\n",
+);
 const lines = changelog.split("\n");
 
 const parseSectionHeading = (line) => {
@@ -129,5 +132,11 @@ if (writeGithubOutput) {
   ].join("\n");
   appendFileSync(outputFile, block, "utf-8");
 } else {
-  console.log(JSON.stringify({ version, tag, title, prevVersion: prevVersion || null, hasNotes, notes }, null, 2));
+  console.log(
+    JSON.stringify(
+      { version, tag, title, prevVersion: prevVersion || null, hasNotes, notes },
+      null,
+      2,
+    ),
+  );
 }

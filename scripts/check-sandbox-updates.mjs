@@ -58,7 +58,9 @@ const tools = [
     current: readArg("NPM_VERSION"),
     source: "npm",
     fetchLatest: async () => {
-      const res = await fetch("https://registry.npmjs.org/npm/latest", { signal: AbortSignal.timeout(15_000) });
+      const res = await fetch("https://registry.npmjs.org/npm/latest", {
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
@@ -72,7 +74,9 @@ const tools = [
     current: readArg("PNPM_VERSION"),
     source: "npm",
     fetchLatest: async () => {
-      const res = await fetch("https://registry.npmjs.org/pnpm/latest", { signal: AbortSignal.timeout(15_000) });
+      const res = await fetch("https://registry.npmjs.org/pnpm/latest", {
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
@@ -86,7 +90,9 @@ const tools = [
     current: readArg("BUN_VERSION"),
     source: "npm",
     fetchLatest: async () => {
-      const res = await fetch("https://registry.npmjs.org/bun/latest", { signal: AbortSignal.timeout(15_000) });
+      const res = await fetch("https://registry.npmjs.org/bun/latest", {
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
@@ -100,7 +106,9 @@ const tools = [
     current: readArg("POETRY_VERSION"),
     source: "pypi",
     fetchLatest: async () => {
-      const res = await fetch("https://pypi.org/pypi/poetry/json", { signal: AbortSignal.timeout(15_000) });
+      const res = await fetch("https://pypi.org/pypi/poetry/json", {
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: ${res.statusText}`);
       }
@@ -189,7 +197,11 @@ const report = await Promise.all(
   }),
 );
 
-const { outdated = [], "up-to-date": upToDate = [], error: errors = [] } = Object.groupBy(report, (r) => r.status);
+const {
+  outdated = [],
+  "up-to-date": upToDate = [],
+  error: errors = [],
+} = Object.groupBy(report, (r) => r.status);
 
 if (outputJson) {
   console.log(JSON.stringify(report, null, 2));
@@ -197,7 +209,9 @@ if (outputJson) {
   if (outdated.length > 0) {
     console.log("OUTDATED SANDBOX TOOLS:");
     for (const item of outdated) {
-      console.log(`  ✖ ${item.tool}: ${item.current} → ${item.latest} (${item.arg}, source: ${item.source})`);
+      console.log(
+        `  ✖ ${item.tool}: ${item.current} → ${item.latest} (${item.arg}, source: ${item.source})`,
+      );
     }
     console.log("");
   }
@@ -218,7 +232,9 @@ if (outputJson) {
     console.log("");
   }
 
-  console.log(`Summary: ${upToDate.length} up-to-date, ${outdated.length} outdated, ${errors.length} errors.`);
+  console.log(
+    `Summary: ${upToDate.length} up-to-date, ${outdated.length} outdated, ${errors.length} errors.`,
+  );
 }
 
 if (outdated.length > 0 && !noFail) {

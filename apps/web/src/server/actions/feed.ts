@@ -36,7 +36,10 @@ export const getReleaseDrawerAction = async (input: {
     }
 
     const { bodyMarkdown, repositoryLastPolledAt: _polled, ...item } = detail;
-    return ok({ detail: item, content: createElement(ChangelogMarkdown, { markdown: bodyMarkdown }) });
+    return ok({
+      detail: item,
+      content: createElement(ChangelogMarkdown, { markdown: bodyMarkdown }),
+    });
   } catch (error) {
     return toActionError(error, "getReleaseDrawerAction");
   }
@@ -53,7 +56,8 @@ export const loadMoreReleasesAction = async (input: {
   try {
     const user = await getCurrentUserOrThrow();
     const query = typeof input.query === "string" ? input.query.slice(0, 1000) : "";
-    const cursor = typeof input.cursor === "string" && input.cursor.length <= 100 ? input.cursor : null;
+    const cursor =
+      typeof input.cursor === "string" && input.cursor.length <= 100 ? input.cursor : null;
     if (cursor === null || cursor === "") {
       return ok({ items: [], nextCursor: null });
     }

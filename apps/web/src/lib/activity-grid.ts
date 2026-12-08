@@ -56,7 +56,10 @@ export const dayKey = (date: Date, timeZone?: string): string => {
 };
 
 /** Groups items by local day, with per-source counts, a major-release flag and the newest item of each day. */
-export const bucketByLocalDay = (items: readonly ActivityItem[], timeZone?: string): Map<string, DayBucket> => {
+export const bucketByLocalDay = (
+  items: readonly ActivityItem[],
+  timeZone?: string,
+): Map<string, DayBucket> => {
   const buckets = new Map<string, DayBucket>();
   for (const item of items) {
     const at = new Date(item.at);
@@ -125,7 +128,9 @@ export const buildWeeks = (today: Date, weekStartsOn = 0): GridDay[][] => {
  * Level thresholds from the quartiles of the non-zero day counts (GitHub-style), so a repository
  * with 3 releases a year and one with 30 commits a week both use the whole color scale.
  */
-export const activityThresholds = (counts: Iterable<number>): { q1: number; q2: number; q3: number; max: number } => {
+export const activityThresholds = (
+  counts: Iterable<number>,
+): { q1: number; q2: number; q3: number; max: number } => {
   const values = [...counts].filter((c) => c > 0).toSorted((a, b) => a - b);
   if (values.length === 0) {
     return { q1: 0, q2: 0, q3: 0, max: 0 };
@@ -218,26 +223,39 @@ const computeMedianReleaseGap = (times: readonly TimedActivityItem[]): number | 
   return gaps.length % 2 === 1 ? midGap : ((gaps[mid - 1] ?? midGap) + midGap) / 2;
 };
 
-const computeBusiestMonth = (times: readonly TimedActivityItem[]): ActivityStats["busiestMonth"] => {
+const computeBusiestMonth = (
+  times: readonly TimedActivityItem[],
+): ActivityStats["busiestMonth"] => {
   const byMonth = new Map<string, { date: Date; count: number }>();
   for (const item of times) {
     const date = new Date(item.time);
     const key = `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
-    const entry = byMonth.get(key) ?? { date: new Date(date.getFullYear(), date.getMonth(), 1), count: 0 };
+    const entry = byMonth.get(key) ?? {
+      date: new Date(date.getFullYear(), date.getMonth(), 1),
+      count: 0,
+    };
     entry.count += 1;
     byMonth.set(key, entry);
   }
   let busiest: ActivityStats["busiestMonth"] = null;
   for (const [key, entry] of byMonth) {
     // Ties go to the more recent month.
-    if (!busiest || entry.count > busiest.count || (entry.count === busiest.count && key > busiest.key)) {
+    if (
+      !busiest ||
+      entry.count > busiest.count ||
+      (entry.count === busiest.count && key > busiest.key)
+    ) {
       busiest = { key, ...entry };
     }
   }
   return busiest;
 };
 
-const computeStreakWeeks = (times: readonly TimedActivityItem[], now: Date, weekStartsOn: number): number => {
+const computeStreakWeeks = (
+  times: readonly TimedActivityItem[],
+  now: Date,
+  weekStartsOn: number,
+): number => {
   const weekKey = (time: number) => {
     const date = new Date(time);
     const offset = (date.getDay() - weekStartsOn + 7) % 7;
@@ -260,12 +278,18 @@ const computeStreakWeeks = (times: readonly TimedActivityItem[], now: Date, week
 };
 
 /** Summary numbers shown next to the grid. Local time zone, like the grid. */
-export const computeActivityStats = (items: readonly ActivityItem[], now: Date, weekStartsOn = 0): ActivityStats => {
+export const computeActivityStats = (
+  items: readonly ActivityItem[],
+  now: Date,
+  weekStartsOn = 0,
+): ActivityStats => {
   const times = items
     .map((item) => ({ ...item, time: new Date(item.at).getTime() }))
     .filter((item) => !Number.isNaN(item.time));
   const yearAgo = now.getTime() - 365 * DAY_MS;
-  const lastYear = times.filter((item) => item.time >= yearAgo && item.time <= now.getTime()).length;
+  const lastYear = times.filter(
+    (item) => item.time >= yearAgo && item.time <= now.getTime(),
+  ).length;
   let lastUpdate: number | null = null;
   for (const item of times) {
     if (lastUpdate === null || item.time > lastUpdate) {

@@ -14,7 +14,13 @@ import {
 } from "./commands.js";
 import type { ToolVersions } from "./commands.js";
 
-const TOOLS: ToolVersions = { npm: "12.2.3", pnpm: "12.21.0", bun: "1.4.5", uv: "0.13.9", poetry: "2.5.2" };
+const TOOLS: ToolVersions = {
+  npm: "12.2.3",
+  pnpm: "12.21.0",
+  bun: "1.4.5",
+  uv: "0.13.9",
+  poetry: "2.5.2",
+};
 
 const codeOf = (fn: () => unknown): string | null => {
   try {
@@ -30,7 +36,14 @@ const codeOf = (fn: () => unknown): string | null => {
 
 describe("package name validation", () => {
   it("accepts npm names, scoped names and legacy uppercase names", () => {
-    for (const name of ["react", "@types/node", "lodash.merge", "JSONStream", "@scope/a-b_c~d", "7zip-bin"]) {
+    for (const name of [
+      "react",
+      "@types/node",
+      "lodash.merge",
+      "JSONStream",
+      "@scope/a-b_c~d",
+      "7zip-bin",
+    ]) {
       expect(isValidNpmName(name)).toBeTruthy();
     }
   });
@@ -82,8 +95,12 @@ describe("package name validation", () => {
         { name: "typing--extensions", version: "4.15.0" },
       ]),
     ).toStrictEqual([{ name: "Typing_Extensions", version: "4.12.0" }]);
-    expect(codeOf(() => validateUpgrades("NPM", [{ name: "--global", version: "1.0.0" }]))).toBe("BAD_REQUEST");
-    expect(codeOf(() => validateUpgrades("UV", [{ name: "ok", version: "--x" }]))).toBe("BAD_REQUEST");
+    expect(codeOf(() => validateUpgrades("NPM", [{ name: "--global", version: "1.0.0" }]))).toBe(
+      "BAD_REQUEST",
+    );
+    expect(codeOf(() => validateUpgrades("UV", [{ name: "ok", version: "--x" }]))).toBe(
+      "BAD_REQUEST",
+    );
   });
 });
 
@@ -91,27 +108,51 @@ describe(buildCommands, () => {
   const plain = { workspace: false };
 
   it("npm install / update", () => {
-    expect(buildCommands({ packageManager: "NPM", upgrade: [], lockfileOnly: false }, plain)).toStrictEqual([
-      { command: "npm", args: ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"] },
+    expect(
+      buildCommands({ packageManager: "NPM", upgrade: [], lockfileOnly: false }, plain),
+    ).toStrictEqual([
+      {
+        command: "npm",
+        args: ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
+      },
     ]);
     expect(
       buildCommands(
-        { packageManager: "NPM", upgrade: [{ name: "@types/node", version: "26.1.0" }], lockfileOnly: true },
+        {
+          packageManager: "NPM",
+          upgrade: [{ name: "@types/node", version: "26.1.0" }],
+          lockfileOnly: true,
+        },
         plain,
       ),
     ).toStrictEqual([
       {
         command: "npm",
-        args: ["update", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund", "@types/node"],
+        args: [
+          "update",
+          "--package-lock-only",
+          "--ignore-scripts",
+          "--no-audit",
+          "--no-fund",
+          "@types/node",
+        ],
       },
     ]);
   });
 
   it("pnpm install / update (recursive in a workspace, never saving ranges)", () => {
-    expect(buildCommands({ packageManager: "PNPM", upgrade: [], lockfileOnly: false }, plain)).toStrictEqual([
+    expect(
+      buildCommands({ packageManager: "PNPM", upgrade: [], lockfileOnly: false }, plain),
+    ).toStrictEqual([
       {
         command: "pnpm",
-        args: ["install", "--no-frozen-lockfile", "--lockfile-only", "--ignore-scripts", "--ignore-pnpmfile"],
+        args: [
+          "install",
+          "--no-frozen-lockfile",
+          "--lockfile-only",
+          "--ignore-scripts",
+          "--ignore-pnpmfile",
+        ],
       },
     ]);
     const [step] = buildCommands(
@@ -130,7 +171,9 @@ describe(buildCommands, () => {
   });
 
   it("bun install, and update + manifest restore + install for lockfileOnly (with --recursive in workspaces)", () => {
-    expect(buildCommands({ packageManager: "BUN", upgrade: [], lockfileOnly: false }, plain)).toStrictEqual([
+    expect(
+      buildCommands({ packageManager: "BUN", upgrade: [], lockfileOnly: false }, plain),
+    ).toStrictEqual([
       { command: "bun", args: ["install", "--lockfile-only", "--ignore-scripts", "--no-env-file"] },
     ]);
     const steps = buildCommands(
@@ -138,7 +181,10 @@ describe(buildCommands, () => {
       plain,
     );
     expect(steps).toStrictEqual([
-      { command: "bun", args: ["update", "--lockfile-only", "--ignore-scripts", "--no-env-file", "ms"] },
+      {
+        command: "bun",
+        args: ["update", "--lockfile-only", "--ignore-scripts", "--no-env-file", "ms"],
+      },
       {
         command: "bun",
         args: ["install", "--lockfile-only", "--ignore-scripts", "--no-env-file"],
@@ -176,40 +222,67 @@ describe(buildCommands, () => {
     ).toStrictEqual([
       {
         command: "uv",
-        args: ["lock", "--upgrade-package", "requests==2.33.0", "--upgrade-package", "ruff==0.14.2"],
+        args: [
+          "lock",
+          "--upgrade-package",
+          "requests==2.33.0",
+          "--upgrade-package",
+          "ruff==0.14.2",
+        ],
       },
     ]);
-    expect(buildCommands({ packageManager: "UV", upgrade: [], lockfileOnly: false }, plain)).toStrictEqual([
-      { command: "uv", args: ["lock"] },
-    ]);
+    expect(
+      buildCommands({ packageManager: "UV", upgrade: [], lockfileOnly: false }, plain),
+    ).toStrictEqual([{ command: "uv", args: ["lock"] }]);
   });
 
   it("poetry lock / update --lock, plugins disabled", () => {
-    expect(buildCommands({ packageManager: "POETRY", upgrade: [], lockfileOnly: false }, plain)).toStrictEqual([
+    expect(
+      buildCommands({ packageManager: "POETRY", upgrade: [], lockfileOnly: false }, plain),
+    ).toStrictEqual([
       { command: "poetry", args: ["--no-plugins", "--no-interaction", "--no-ansi", "lock"] },
     ]);
     expect(
       buildCommands(
-        { packageManager: "POETRY", upgrade: [{ name: "django", version: "5.3.0" }], lockfileOnly: true },
+        {
+          packageManager: "POETRY",
+          upgrade: [{ name: "django", version: "5.3.0" }],
+          lockfileOnly: true,
+        },
         plain,
       )[0]?.args,
-    ).toStrictEqual(["--no-plugins", "--no-interaction", "--no-ansi", "update", "--lock", "django"]);
+    ).toStrictEqual([
+      "--no-plugins",
+      "--no-interaction",
+      "--no-ansi",
+      "update",
+      "--lock",
+      "django",
+    ]);
   });
 
   it("refuses lockfileOnly without names for NPM/PNPM/BUN/POETRY, allows it for UV, and refuses names that look like flags", () => {
-    expect(codeOf(() => buildCommands({ packageManager: "NPM", upgrade: [], lockfileOnly: true }, plain))).toBe(
-      "BAD_REQUEST",
-    );
-    expect(codeOf(() => buildCommands({ packageManager: "POETRY", upgrade: [], lockfileOnly: true }, plain))).toBe(
-      "BAD_REQUEST",
-    );
-    expect(buildCommands({ packageManager: "UV", upgrade: [], lockfileOnly: true }, plain)).toStrictEqual([
-      { command: "uv", args: ["lock"] },
-    ]);
+    expect(
+      codeOf(() =>
+        buildCommands({ packageManager: "NPM", upgrade: [], lockfileOnly: true }, plain),
+      ),
+    ).toBe("BAD_REQUEST");
+    expect(
+      codeOf(() =>
+        buildCommands({ packageManager: "POETRY", upgrade: [], lockfileOnly: true }, plain),
+      ),
+    ).toBe("BAD_REQUEST");
+    expect(
+      buildCommands({ packageManager: "UV", upgrade: [], lockfileOnly: true }, plain),
+    ).toStrictEqual([{ command: "uv", args: ["lock"] }]);
     expect(
       codeOf(() =>
         buildCommands(
-          { packageManager: "PNPM", upgrade: [{ name: "-r", version: "1.0.0" }], lockfileOnly: true },
+          {
+            packageManager: "PNPM",
+            upgrade: [{ name: "-r", version: "1.0.0" }],
+            lockfileOnly: true,
+          },
           plain,
         ),
       ),
@@ -218,9 +291,16 @@ describe(buildCommands, () => {
 
   it("only ever produces argument arrays of plain strings", () => {
     for (const pm of ["NPM", "PNPM", "BUN", "UV", "POETRY"] as const) {
-      const upgrade = [{ name: pm === "UV" || pm === "POETRY" ? "requests" : "react", version: "1.0.0" }];
-      for (const step of buildCommands({ packageManager: pm, upgrade, lockfileOnly: true }, plain)) {
-        expect(step.args.every((arg) => typeof arg === "string" && !/[;&|`$]/u.test(arg))).toBeTruthy();
+      const upgrade = [
+        { name: pm === "UV" || pm === "POETRY" ? "requests" : "react", version: "1.0.0" },
+      ];
+      for (const step of buildCommands(
+        { packageManager: pm, upgrade, lockfileOnly: true },
+        plain,
+      )) {
+        expect(
+          step.args.every((arg) => typeof arg === "string" && !/[;&|`$]/u.test(arg)),
+        ).toBeTruthy();
       }
     }
   });
@@ -302,16 +382,21 @@ describe("tool version checks", () => {
     },
     {
       pm: "NPM" as const,
-      packageJson: JSON.stringify({ devEngines: { packageManager: { name: "npm", version: ">=13" } } }),
+      packageJson: JSON.stringify({
+        devEngines: { packageManager: { name: "npm", version: ">=13" } },
+      }),
       expected: "UNSUPPORTED_TOOL_VERSION",
     },
-  ])("refuses a packageManager major different from the installed tool ($pm)", ({ pm, packageJson, expected }) => {
-    expect(
-      codeOf(() => {
-        checkToolVersions({ packageManager: pm, packageJson }, TOOLS);
-      }),
-    ).toBe(expected);
-  });
+  ])(
+    "refuses a packageManager major different from the installed tool ($pm)",
+    ({ pm, packageJson, expected }) => {
+      expect(
+        codeOf(() => {
+          checkToolVersions({ packageManager: pm, packageJson }, TOOLS);
+        }),
+      ).toBe(expected);
+    },
+  );
 
   it("refuses a missing tool and invalid package.json", () => {
     expect(
@@ -332,33 +417,68 @@ describe("tool version checks", () => {
       lockfile: '{\n  "name": "x",\n  "lockfileVersion": 1,\n}',
       expected: "UNSUPPORTED_TOOL_VERSION",
     },
-    { pm: "NPM" as const, lockfile: '{\n  "name": "x",\n  "lockfileVersion": 3,\n}', expected: null },
-    { pm: "PNPM" as const, lockfile: "lockfileVersion: '6.0'\n", expected: "UNSUPPORTED_TOOL_VERSION" },
-    { pm: "PNPM" as const, lockfile: "---\nlockfileVersion: '9.0'\n\nimporters: {}\n", expected: null },
-    { pm: "PNPM" as const, lockfile: "---\nlockfileVersion: '9.0'\n---\nlockfileVersion: '9.0'\n", expected: null },
+    {
+      pm: "NPM" as const,
+      lockfile: '{\n  "name": "x",\n  "lockfileVersion": 3,\n}',
+      expected: null,
+    },
+    {
+      pm: "PNPM" as const,
+      lockfile: "lockfileVersion: '6.0'\n",
+      expected: "UNSUPPORTED_TOOL_VERSION",
+    },
+    {
+      pm: "PNPM" as const,
+      lockfile: "---\nlockfileVersion: '9.0'\n\nimporters: {}\n",
+      expected: null,
+    },
+    {
+      pm: "PNPM" as const,
+      lockfile: "---\nlockfileVersion: '9.0'\n---\nlockfileVersion: '9.0'\n",
+      expected: null,
+    },
     {
       pm: "PNPM" as const,
       lockfile: "---\nlockfileVersion: '9.0'\n---\nlockfileVersion: '6.0'\n",
       expected: "UNSUPPORTED_TOOL_VERSION",
     },
-    { pm: "BUN" as const, lockfile: '{\n  "lockfileVersion": 1,\n  "workspaces": {}\n}', expected: null },
-    { pm: "BUN" as const, lockfile: '{\n  "lockfileVersion": 0,\n}', expected: "UNSUPPORTED_TOOL_VERSION" },
-    { pm: "UV" as const, lockfile: 'version = 1\nrevision = 3\nrequires-python = ">=3.12"\n', expected: null },
+    {
+      pm: "BUN" as const,
+      lockfile: '{\n  "lockfileVersion": 1,\n  "workspaces": {}\n}',
+      expected: null,
+    },
+    {
+      pm: "BUN" as const,
+      lockfile: '{\n  "lockfileVersion": 0,\n}',
+      expected: "UNSUPPORTED_TOOL_VERSION",
+    },
+    {
+      pm: "UV" as const,
+      lockfile: 'version = 1\nrevision = 3\nrequires-python = ">=3.12"\n',
+      expected: null,
+    },
     { pm: "UV" as const, lockfile: "version = 2\n", expected: "UNSUPPORTED_TOOL_VERSION" },
     {
       pm: "POETRY" as const,
       lockfile: '[[package]]\nname = "a"\n\n[metadata]\nlock-version = "2.1"\n',
       expected: null,
     },
-    { pm: "POETRY" as const, lockfile: '[metadata]\nlock-version = "1.1"\n', expected: "UNSUPPORTED_TOOL_VERSION" },
+    {
+      pm: "POETRY" as const,
+      lockfile: '[metadata]\nlock-version = "1.1"\n',
+      expected: "UNSUPPORTED_TOOL_VERSION",
+    },
     { pm: "POETRY" as const, lockfile: "garbage", expected: "UNSUPPORTED_TOOL_VERSION" },
-  ])("refuses lockfile formats the pinned tools would rewrite ($pm)", ({ pm, lockfile, expected }) => {
-    expect(
-      codeOf(() => {
-        checkToolVersions({ packageManager: pm, lockfile }, TOOLS);
-      }),
-    ).toBe(expected);
-  });
+  ])(
+    "refuses lockfile formats the pinned tools would rewrite ($pm)",
+    ({ pm, lockfile, expected }) => {
+      expect(
+        codeOf(() => {
+          checkToolVersions({ packageManager: pm, lockfile }, TOOLS);
+        }),
+      ).toBe(expected);
+    },
+  );
 
   it("lockfileFormat reads each format", () => {
     expect(lockfileFormat("PNPM", "---\nlockfileVersion: '9.0'\n")).toBe("9.0");
@@ -368,7 +488,9 @@ describe("tool version checks", () => {
         "---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    packageManagerDependencies: {}\n---\nlockfileVersion: '9.0'\nimporters:\n  .: {}\n",
       ),
     ).toBe("9.0");
-    expect(lockfileFormat("PNPM", "---\nlockfileVersion: '9.0'\n---\nlockfileVersion: '6.0'\n")).toBeNull();
+    expect(
+      lockfileFormat("PNPM", "---\nlockfileVersion: '9.0'\n---\nlockfileVersion: '6.0'\n"),
+    ).toBeNull();
     expect(lockfileFormat("NPM", '{"lockfileVersion": 2}')).toBe("2");
     expect(lockfileFormat("POETRY", 'x\n[metadata]\nlock-version = "2.1"\n')).toBe("2.1");
   });
@@ -377,7 +499,9 @@ describe("tool version checks", () => {
 describe("tool detection", () => {
   it("parses --version outputs and marks failures as missing", async () => {
     const { detectToolVersions, parseVersionOutput } = await import("./tools.js");
-    expect(parseVersionOutput("uv 0.13.9 (316c827e0 2026-11-03 x86_64-unknown-linux-gnu)")).toBe("0.13.9");
+    expect(parseVersionOutput("uv 0.13.9 (316c827e0 2026-11-03 x86_64-unknown-linux-gnu)")).toBe(
+      "0.13.9",
+    );
     expect(parseVersionOutput("Poetry (version 2.5.2)")).toBe("2.5.2");
     expect(parseVersionOutput("12.21.0\n")).toBe("12.21.0");
     expect(parseVersionOutput("nothing")).toBeNull();
@@ -388,7 +512,13 @@ describe("tool detection", () => {
       }
       return tool === "uv" ? "uv 0.13.9" : "1.2.3\n";
     });
-    expect(tools).toStrictEqual({ npm: "1.2.3", pnpm: "1.2.3", bun: "1.2.3", uv: "0.13.9", poetry: "missing" });
+    expect(tools).toStrictEqual({
+      npm: "1.2.3",
+      pnpm: "1.2.3",
+      bun: "1.2.3",
+      uv: "0.13.9",
+      poetry: "missing",
+    });
     errors.mockRestore();
   });
 });

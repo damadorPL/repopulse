@@ -9,7 +9,10 @@ const MIGRATIONS_DIR = fileURLToPath(new URL("../prisma/migrations", import.meta
 const stripSqlComments = (sql: string): string =>
   sql.replaceAll(/\/\*[\s\S]*?\*\//gu, " ").replaceAll(/--[^\n\r]*/gu, "");
 
-const replayMigrationObjects = (): { activeIndexes: Set<string>; activeStatistics: Set<string> } => {
+const replayMigrationObjects = (): {
+  activeIndexes: Set<string>;
+  activeStatistics: Set<string>;
+} => {
   const dirs = readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -22,7 +25,9 @@ const replayMigrationObjects = (): { activeIndexes: Set<string>; activeStatistic
     /(?:CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"(?<createIdx>[^"]+)"|DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?"(?<dropIdx>[^"]+)"|CREATE\s+STATISTICS\s+(?:IF\s+NOT\s+EXISTS\s+)?"(?<createStats>[^"]+)"|DROP\s+STATISTICS\s+(?:IF\s+EXISTS\s+)?"(?<dropStats>[^"]+)")/giu;
 
   for (const dir of dirs) {
-    const sql = stripSqlComments(readFileSync(path.join(MIGRATIONS_DIR, dir, "migration.sql"), "utf-8"));
+    const sql = stripSqlComments(
+      readFileSync(path.join(MIGRATIONS_DIR, dir, "migration.sql"), "utf-8"),
+    );
     for (const match of sql.matchAll(statementRe)) {
       const { createIdx, dropIdx, createStats, dropStats } = match.groups ?? {};
       if (createIdx !== undefined && createIdx !== "") {
@@ -81,7 +86,10 @@ describe("PostgreSQL migration drift guard", () => {
       "Release_repositoryId_source_publishedAt_idx",
     ];
     for (const name of droppedIndexes) {
-      expect(activeIndexes.has(name), `Expected dropped index "${name}" to be inactive`).toBeFalsy();
+      expect(
+        activeIndexes.has(name),
+        `Expected dropped index "${name}" to be inactive`,
+      ).toBeFalsy();
     }
   });
 });

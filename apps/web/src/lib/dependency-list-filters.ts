@@ -6,18 +6,23 @@
 
 import type { Route } from "next";
 
-import type { DependencyEcosystemValue, DependencyKindValue, DependencyUpdateStatusValue } from "./dependency-settings";
+import type {
+  DependencyEcosystemValue,
+  DependencyKindValue,
+  DependencyUpdateStatusValue,
+} from "./dependency-settings";
 import { MAX_SEARCH_LENGTH } from "./feed-filters";
 import { toRoute } from "./route";
 
 const DEPENDENCY_LIST_SORTS = ["name", "outdated", "checked"] as const;
 export type DependencyListSort = (typeof DEPENDENCY_LIST_SORTS)[number];
 
-export const DEPENDENCY_LIST_SORT_OPTIONS: readonly { value: DependencyListSort; label: string }[] = [
-  { value: "name", label: "Name (A–Z)" },
-  { value: "outdated", label: "Most outdated" },
-  { value: "checked", label: "Last checked" },
-];
+export const DEPENDENCY_LIST_SORT_OPTIONS: readonly { value: DependencyListSort; label: string }[] =
+  [
+    { value: "name", label: "Name (A–Z)" },
+    { value: "outdated", label: "Most outdated" },
+    { value: "checked", label: "Last checked" },
+  ];
 
 export interface DependencyListFilters {
   q?: string | undefined;
@@ -63,7 +68,10 @@ export const dependencyListHref = (filters: Partial<DependencyListFilters> = {})
 };
 
 /** The page of a project; `from` carries the list's query string for the back link. */
-export const dependencyProjectHref = (fullName: string, from?: Partial<DependencyListFilters>): Route => {
+export const dependencyProjectHref = (
+  fullName: string,
+  from?: Partial<DependencyListFilters>,
+): Route => {
   const [owner = "", name = ""] = fullName.split("/");
   const path = `${DEPENDENCIES_PATH}/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
   const query = from ? dependencyListSearchParams(from).toString() : "";
@@ -166,7 +174,10 @@ export interface UpdateTableRow {
 const levelBucket = (level: string | null): UpdateLevelFilter =>
   level === "MAJOR" || level === "MINOR" || level === "PATCH" ? level : "OTHER";
 
-export const filterUpdateRows = <T extends UpdateTableRow>(rows: readonly T[], filters: UpdateTableFilters): T[] => {
+export const filterUpdateRows = <T extends UpdateTableRow>(
+  rows: readonly T[],
+  filters: UpdateTableFilters,
+): T[] => {
   const q = filters.q?.trim().toLowerCase();
   return rows.filter(
     (row) =>

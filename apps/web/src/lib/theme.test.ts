@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { parseThemePreference, THEME_COOKIE_MAX_AGE, themeAttribute, themeCookieString } from "./theme";
+import {
+  parseThemePreference,
+  THEME_COOKIE_MAX_AGE,
+  themeAttribute,
+  themeCookieString,
+} from "./theme";
 
 describe(parseThemePreference, () => {
   it("accepts light and dark", () => {
@@ -26,7 +31,9 @@ describe(themeAttribute, () => {
 
 describe(themeCookieString, () => {
   it("stores explicit themes for a year", () => {
-    expect(themeCookieString("dark")).toBe(`theme=dark; Path=/; Max-Age=${THEME_COOKIE_MAX_AGE}; SameSite=Lax`);
+    expect(themeCookieString("dark")).toBe(
+      `theme=dark; Path=/; Max-Age=${THEME_COOKIE_MAX_AGE}; SameSite=Lax`,
+    );
   });
 
   it("clears the cookie for system", () => {

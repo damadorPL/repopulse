@@ -19,7 +19,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { GITHUB_APP_KEY_MAX_LENGTH, GITHUB_APP_NAME_MAX, githubAppWebhookSettingsUrls } from "@/lib/github-app";
+import {
+  GITHUB_APP_KEY_MAX_LENGTH,
+  GITHUB_APP_NAME_MAX,
+  githubAppWebhookSettingsUrls,
+} from "@/lib/github-app";
 import type { GitHubAppWebhookTarget } from "@/lib/github-app";
 import {
   enableGitHubAppWebhooksAction,
@@ -62,7 +66,8 @@ const appStatusMeta = (
   }
   return {
     title: app.slug ?? "GitHub App",
-    description: "Members install this App on the repositories RepoPulse may open dependency update pull requests in.",
+    description:
+      "Members install this App on the repositories RepoPulse may open dependency update pull requests in.",
     badgeLabel: app.keyReadable ? "Configured" : "Key unreadable",
     badgeClass: app.keyReadable
       ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
@@ -100,8 +105,9 @@ const ConfiguredAppDetails = ({ app }: { app: GitHubAppView }) => (
     </dl>
     {app.keyReadable ? null : (
       <p role="alert" className="text-sm text-amber-700 dark:text-amber-400">
-        The saved private key can&apos;t be decrypted (was <code className="text-[12px]">TOKEN_ENCRYPTION_KEY</code>{" "}
-        changed?). Generate a new key in the App&apos;s settings on GitHub and save it below.
+        The saved private key can&apos;t be decrypted (was{" "}
+        <code className="text-[12px]">TOKEN_ENCRYPTION_KEY</code> changed?). Generate a new key in
+        the App&apos;s settings on GitHub and save it below.
       </p>
     )}
     <div className="flex flex-wrap gap-2">
@@ -129,7 +135,10 @@ export const GitHubAppStatusCard = ({ app }: { app: GitHubAppView }) => {
   const meta = appStatusMeta(app);
 
   return (
-    <section aria-labelledby="github-app-status" className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="github-app-status"
+      className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="github-app-status" className="font-medium">
@@ -152,7 +161,13 @@ export const GitHubAppStatusCard = ({ app }: { app: GitHubAppView }) => {
  * GitHub URL and the manifest; this component then posts a plain form there (a top-level navigation,
  * so GitHub shows its "Create GitHub App" page).
  */
-export const CreateGitHubAppForm = ({ appBaseUrl, replaces }: { appBaseUrl: string; replaces: boolean }) => {
+export const CreateGitHubAppForm = ({
+  appBaseUrl,
+  replaces,
+}: {
+  appBaseUrl: string;
+  replaces: boolean;
+}) => {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [organization, setOrganization] = useState("");
@@ -187,14 +202,18 @@ export const CreateGitHubAppForm = ({ appBaseUrl, replaces }: { appBaseUrl: stri
   const redirecting = target !== null;
 
   return (
-    <section aria-labelledby="github-app-create" className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="github-app-create"
+      className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
       <div>
         <h2 id="github-app-create" className="font-medium">
           Create the GitHub App
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          GitHub creates a RepoPulse App from a prepared manifest (contents and pull requests: write, metadata: read;
-          webhooks off) and sends you back here. {replaces ? "The new App replaces the current one." : null}
+          GitHub creates a RepoPulse App from a prepared manifest (contents and pull requests:
+          write, metadata: read; webhooks off) and sends you back here.{" "}
+          {replaces ? "The new App replaces the current one." : null}
         </p>
       </div>
       <form onSubmit={start} className="grid gap-4">
@@ -214,7 +233,8 @@ export const CreateGitHubAppForm = ({ appBaseUrl, replaces }: { appBaseUrl: stri
               disabled={pending || redirecting}
             />
             <p className="text-xs text-muted-foreground">
-              Empty = owned by your personal GitHub account. You must be an owner of the organization.
+              Empty = owned by your personal GitHub account. You must be an owner of the
+              organization.
             </p>
           </div>
           <div className="grid gap-2">
@@ -236,14 +256,21 @@ export const CreateGitHubAppForm = ({ appBaseUrl, replaces }: { appBaseUrl: stri
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Callback: <code className="text-[11px] break-all">{appBaseUrl}/api/github-app/manifest/callback</code>. It
-          comes from <code className="text-[11px]">APP_BASE_URL</code>, which must be the address you use to open
-          RepoPulse.
+          Callback:{" "}
+          <code className="text-[11px] break-all">
+            {appBaseUrl}/api/github-app/manifest/callback
+          </code>
+          . It comes from <code className="text-[11px]">APP_BASE_URL</code>, which must be the
+          address you use to open RepoPulse.
         </p>
         <ErrorText>{error}</ErrorText>
         <div>
           <Button type="submit" disabled={pending || redirecting}>
-            {pending || redirecting ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <PlusIcon />}
+            {pending || redirecting ? (
+              <LoaderCircleIcon className="motion-safe:animate-spin" />
+            ) : (
+              <PlusIcon />
+            )}
             {redirecting ? "Opening GitHub…" : "Create GitHub App"}
           </Button>
         </div>
@@ -259,7 +286,9 @@ export const CreateGitHubAppForm = ({ appBaseUrl, replaces }: { appBaseUrl: stri
 /** Manual setup: an existing App (id, slug, private key), validated against GitHub before saving. */
 export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
   const router = useRouter();
-  const [appId, setAppId] = useState(app.appId !== null && app.appId !== 0 ? String(app.appId) : "");
+  const [appId, setAppId] = useState(
+    app.appId !== null && app.appId !== 0 ? String(app.appId) : "",
+  );
   const [slug, setSlug] = useState(app.slug ?? "");
   const [privateKey, setPrivateKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
@@ -304,8 +333,8 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
           Use an existing App
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Enter the App ID, the slug and a private key from the App&apos;s settings on GitHub. RepoPulse checks them
-          with GitHub before saving.
+          Enter the App ID, the slug and a private key from the App&apos;s settings on GitHub.
+          RepoPulse checks them with GitHub before saving.
         </p>
       </div>
       <div className="grid items-start gap-4 sm:grid-cols-2">
@@ -338,7 +367,9 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
             required
             disabled={pending}
           />
-          <p className="text-xs text-muted-foreground">The last part of https://github.com/apps/&lt;slug&gt;.</p>
+          <p className="text-xs text-muted-foreground">
+            The last part of https://github.com/apps/&lt;slug&gt;.
+          </p>
         </div>
       </div>
       <div className="grid gap-2">
@@ -408,7 +439,9 @@ export const RemoveGitHubAppButton = () => {
         toast.error(result.error.message);
         return;
       }
-      toast.success("GitHub App removed", { description: "Delete it on GitHub too if you no longer need it." });
+      toast.success("GitHub App removed", {
+        description: "Delete it on GitHub too if you no longer need it.",
+      });
     });
   };
 
@@ -422,8 +455,8 @@ export const RemoveGitHubAppButton = () => {
           Remove the App from RepoPulse
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Forgets the App ID, slug, key and webhook secret. Projects keep checking in notify mode; update pull requests
-          stop. The App stays on GitHub.
+          Forgets the App ID, slug, key and webhook secret. Projects keep checking in notify mode;
+          update pull requests stop. The App stays on GitHub.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -487,22 +520,24 @@ const WebhookSetupInstructions = ({
 }) => (
   <ol className="grid list-decimal gap-2 pl-5 text-sm">
     <li>
-      <span className="font-medium">Enable webhooks</span> below. RepoPulse sets this URL and a webhook secret on the
-      App (content type JSON, SSL verification on)
+      <span className="font-medium">Enable webhooks</span> below. RepoPulse sets this URL and a
+      webhook secret on the App (content type JSON, SSL verification on)
       {webhookSecretSaved ? ", reusing the saved secret" : ""}.
     </li>
     <li>
-      In the App&apos;s <MaybeExternalLink href={links?.general}>General settings</MaybeExternalLink>, under Webhook,
-      tick <span className="font-medium">Active</span> and save. GitHub&apos;s API can&apos;t switch this on.
+      In the App&apos;s{" "}
+      <MaybeExternalLink href={links?.general}>General settings</MaybeExternalLink>, under Webhook,
+      tick <span className="font-medium">Active</span> and save. GitHub&apos;s API can&apos;t switch
+      this on.
     </li>
     <li>
-      In <MaybeExternalLink href={links?.events}>Permissions &amp; events</MaybeExternalLink>, under Subscribe to
-      events, tick <span className="font-medium">Push</span> and <span className="font-medium">Pull request</span> and
-      save.
+      In <MaybeExternalLink href={links?.events}>Permissions &amp; events</MaybeExternalLink>, under
+      Subscribe to events, tick <span className="font-medium">Push</span> and{" "}
+      <span className="font-medium">Pull request</span> and save.
     </li>
     <li>
-      Optional: <MaybeExternalLink href={links?.advanced}>Advanced</MaybeExternalLink> lists recent deliveries. The ping
-      GitHub sends after activation should show 204.
+      Optional: <MaybeExternalLink href={links?.advanced}>Advanced</MaybeExternalLink> lists recent
+      deliveries. The ping GitHub sends after activation should show 204.
     </li>
   </ol>
 );
@@ -511,13 +546,21 @@ const WebhookSetupInstructions = ({
  * "Enable webhooks". The action sets the App's webhook URL and secret on GitHub; activating
  * the hook and subscribing to events can't be done through GitHub's API, so the steps are listed.
  */
-export const GitHubAppWebhooksCard = ({ app, target }: { app: GitHubAppView; target: GitHubAppWebhookTarget }) => {
+export const GitHubAppWebhooksCard = ({
+  app,
+  target,
+}: {
+  app: GitHubAppView;
+  target: GitHubAppWebhookTarget;
+}) => {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [pending, startTransition] = useTransition();
   const links =
-    app.settingsUrl !== null && app.settingsUrl !== "" ? githubAppWebhookSettingsUrls(app.settingsUrl) : null;
+    app.settingsUrl !== null && app.settingsUrl !== ""
+      ? githubAppWebhookSettingsUrls(app.settingsUrl)
+      : null;
 
   const enable = (rotateSecret: boolean) => {
     setError(null);
@@ -532,23 +575,29 @@ export const GitHubAppWebhooksCard = ({ app, target }: { app: GitHubAppView; tar
         return;
       }
       setDone(true);
-      toast.success(rotateSecret ? "Webhook secret replaced" : "Webhook URL and secret saved on GitHub", {
-        description: "Finish on GitHub: tick Active, then subscribe to Push and Pull request.",
-      });
+      toast.success(
+        rotateSecret ? "Webhook secret replaced" : "Webhook URL and secret saved on GitHub",
+        {
+          description: "Finish on GitHub: tick Active, then subscribe to Push and Pull request.",
+        },
+      );
     });
   };
 
   return (
-    <section aria-labelledby="github-app-webhooks" className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="github-app-webhooks"
+      className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
       <div>
         <h2 id="github-app-webhooks" className="flex items-center gap-2 font-medium">
           <WebhookIcon className="size-4 text-muted-foreground" aria-hidden />
           Webhooks (optional)
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          With webhooks, a push that changes a manifest or lockfile on a project&apos;s default branch is checked right
-          away, and merged or closed update pull requests are recorded at once. Without them, scheduled checks pick up
-          the same changes later.
+          With webhooks, a push that changes a manifest or lockfile on a project&apos;s default
+          branch is checked right away, and merged or closed update pull requests are recorded at
+          once. Without them, scheduled checks pick up the same changes later.
         </p>
       </div>
 
@@ -572,7 +621,11 @@ export const GitHubAppWebhooksCard = ({ app, target }: { app: GitHubAppView; tar
                 enable(false);
               }}
             >
-              {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <WebhookIcon />}
+              {pending ? (
+                <LoaderCircleIcon className="motion-safe:animate-spin" />
+              ) : (
+                <WebhookIcon />
+              )}
               Enable webhooks
             </Button>
             {app.webhookSecretSaved ? (
@@ -592,8 +645,8 @@ export const GitHubAppWebhooksCard = ({ app, target }: { app: GitHubAppView; tar
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Not available here: {target.reason} Set <code className="text-[12px]">APP_BASE_URL</code> to the public
-          https:// address of this instance to enable webhooks.
+          Not available here: {target.reason} Set <code className="text-[12px]">APP_BASE_URL</code>{" "}
+          to the public https:// address of this instance to enable webhooks.
         </p>
       )}
     </section>

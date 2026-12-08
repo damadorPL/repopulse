@@ -18,7 +18,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   DEFAULT_NOTIFICATION_EVENTS,
   isEventAllowedForScope,
@@ -47,7 +53,10 @@ const DestinationHint = ({
     return (
       <>
         Email needs an SMTP server.{" "}
-        <Link href="/admin/email" className="font-medium text-foreground underline underline-offset-2">
+        <Link
+          href="/admin/email"
+          className="font-medium text-foreground underline underline-offset-2"
+        >
           Set it up in Admin → Email
         </Link>
         .
@@ -141,7 +150,12 @@ const isAddRuleSubmitDisabled = ({
   eventCount: number;
   isEmail: boolean;
   destination: string;
-}): boolean => pending || emailUnavailable || limitReached || eventCount === 0 || (!isEmail && !destination.trim());
+}): boolean =>
+  pending ||
+  emailUnavailable ||
+  limitReached ||
+  eventCount === 0 ||
+  (!isEmail && !destination.trim());
 
 const RuleDestinationField = ({
   info,
@@ -180,7 +194,11 @@ const RuleDestinationField = ({
       aria-describedby="rule-destination-hint"
     />
     <p id="rule-destination-hint" className="text-xs text-muted-foreground">
-      <DestinationHint hint={info.hint} emailUnavailable={emailUnavailable} canConfigureSmtp={canConfigureSmtp} />
+      <DestinationHint
+        hint={info.hint}
+        emailUnavailable={emailUnavailable}
+        canConfigureSmtp={canConfigureSmtp}
+      />
     </p>
   </div>
 );
@@ -200,7 +218,9 @@ const AddRuleSubmitBar = ({
       {pending ? "Checking destination…" : "Add rule"}
     </Button>
     {limitReached ? (
-      <p className="text-sm text-muted-foreground">Rule limit reached. Delete a rule to add another.</p>
+      <p className="text-sm text-muted-foreground">
+        Rule limit reached. Delete a rule to add another.
+      </p>
     ) : null}
   </div>
 );
@@ -330,8 +350,8 @@ export const AddNotificationRuleForm = ({
         <span className="grid gap-0.5">
           Only major releases
           <span className="text-xs text-muted-foreground">
-            Skip minor, patch and pre-releases (for example v2.0.0, but not v2.0.1). Dependency notifications follow
-            each project&apos;s own notification level.
+            Skip minor, patch and pre-releases (for example v2.0.0, but not v2.0.1). Dependency
+            notifications follow each project&apos;s own notification level.
           </span>
         </span>
       </Label>

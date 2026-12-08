@@ -48,16 +48,25 @@ export const TagSettings = ({
         toast.error(result.error.message);
         return;
       }
-      toast.success(removed ? `Removed tag “${removed.name}” from ${fullName}` : `Updated tags for ${fullName}`);
+      toast.success(
+        removed ? `Removed tag “${removed.name}” from ${fullName}` : `Updated tags for ${fullName}`,
+      );
     });
   };
 
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-center gap-1.5">
-        {tags.length === 0 ? <span className="text-sm text-muted-foreground">No tags yet.</span> : null}
+        {tags.length === 0 ? (
+          <span className="text-sm text-muted-foreground">No tags yet.</span>
+        ) : null}
         {tags.map((tag) => (
-          <TagPill key={tag.id} name={tag.name} colorHex={tag.colorHex} className="gap-1 py-0.5 pr-0.5">
+          <TagPill
+            key={tag.id}
+            name={tag.name}
+            colorHex={tag.colorHex}
+            className="gap-1 py-0.5 pr-0.5"
+          >
             <button
               type="button"
               onClick={() => {
@@ -85,8 +94,8 @@ export const TagSettings = ({
         </ManageTagsModal>
       </div>
       <p className="text-xs text-muted-foreground">
-        Tags group repositories in the sidebar and feed. To send this repository&apos;s notifications to a specific
-        channel, tag it and add a notification rule for that tag.
+        Tags group repositories in the sidebar and feed. To send this repository&apos;s
+        notifications to a specific channel, tag it and add a notification rule for that tag.
       </p>
     </div>
   );

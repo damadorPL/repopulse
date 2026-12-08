@@ -11,7 +11,11 @@ import { processDepsNotify } from "./deps-notify.processor.js";
 import { passesDependencyNotificationLevel } from "./notify-jobs.js";
 
 const setup = (
-  options: { rule?: Record<string, unknown>; project?: Record<string, unknown>; depsEnabled?: boolean } = {},
+  options: {
+    rule?: Record<string, unknown>;
+    project?: Record<string, unknown>;
+    depsEnabled?: boolean;
+  } = {},
 ) => {
   const prisma = createFakePrisma();
   seed(prisma, {
@@ -28,7 +32,12 @@ const setup = (
     events: ["DEPENDENCY_UPDATES", "DEPENDENCY_PULL_REQUESTS"],
     ...options.rule,
   });
-  prisma.dependencyManifest.rows.push({ id: "m1", projectId: "p1", path: "package.json", ecosystem: "NPM" });
+  prisma.dependencyManifest.rows.push({
+    id: "m1",
+    projectId: "p1",
+    path: "package.json",
+    ecosystem: "NPM",
+  });
   prisma.dependencyUpdate.rows.push(
     {
       id: "d1",
@@ -66,7 +75,11 @@ const setup = (
     destination: "discord.com/••••",
     status: 204,
   }));
-  return { prisma, deps: { prisma: prisma as never, dispatch, appBaseUrl: "https://pulse.example.com" }, dispatch };
+  return {
+    prisma,
+    deps: { prisma: prisma as never, dispatch, appBaseUrl: "https://pulse.example.com" },
+    dispatch,
+  };
 };
 
 const digest = (updateIds = ["d1", "d2"]): DepsNotifyJobData => ({
@@ -106,7 +119,14 @@ describe(processDepsNotify, () => {
         htmlUrl: "https://github.com/acme/widget",
       },
       updates: [
-        { name: "react", from: "18.2.0", to: "19.0.0", level: "MAJOR", manifest: "package.json", ecosystem: "NPM" },
+        {
+          name: "react",
+          from: "18.2.0",
+          to: "19.0.0",
+          level: "MAJOR",
+          manifest: "package.json",
+          ecosystem: "NPM",
+        },
       ],
       user: null,
     });
@@ -114,7 +134,9 @@ describe(processDepsNotify, () => {
   });
 
   it("loads user email only for EMAIL_INSTANT without an explicit destination", async () => {
-    const { deps, dispatch, prisma } = setup({ rule: { channel: "EMAIL_INSTANT", destinationUrl: null } });
+    const { deps, dispatch, prisma } = setup({
+      rule: { channel: "EMAIL_INSTANT", destinationUrl: null },
+    });
     prisma.instanceSettings.rows[0] = {
       ...prisma.instanceSettings.rows[0],
       smtpHost: "smtp.example.com",
@@ -147,7 +169,10 @@ describe(processDepsNotify, () => {
     ["NOTIFICATION_LEVEL", { project: { notificationLevel: "NONE" } }],
   ] as const)("skips with %s", async (reason, options) => {
     const { deps, dispatch } = setup(options);
-    await expect(processDepsNotify(job(digest()), deps)).resolves.toStrictEqual({ status: "SKIPPED", reason });
+    await expect(processDepsNotify(job(digest()), deps)).resolves.toStrictEqual({
+      status: "SKIPPED",
+      reason,
+    });
     expect(dispatch).not.toHaveBeenCalled();
   });
 
@@ -165,25 +190,35 @@ describe(processDepsNotify, () => {
       status: "SKIPPED",
       reason: "MODE_CHANGED",
     });
-    await expect(processDepsNotify(job(prEvent("access_lost")), deps)).resolves.toMatchObject({ status: "SENT" });
+    await expect(processDepsNotify(job(prEvent("access_lost")), deps)).resolves.toMatchObject({
+      status: "SENT",
+    });
     expect(dispatch.mock.calls.at(0)?.[0].pullRequest).toMatchObject({ event: "access_lost" });
   });
 
   it("fails permanently on a permanent delivery error or unreadable SMTP password, retries transient ones, and skips PROJECT_GONE / PULL_REQUEST_GONE", async () => {
     const { deps, dispatch } = setup();
     dispatch.mockRejectedValueOnce(
-      new NotificationDeliveryError("Discord rejected the webhook (HTTP 404).", { permanent: true }),
+      new NotificationDeliveryError("Discord rejected the webhook (HTTP 404).", {
+        permanent: true,
+      }),
     );
     await expect(processDepsNotify(job(digest()), deps)).rejects.toBeInstanceOf(UnrecoverableError);
     dispatch.mockRejectedValueOnce(new NotificationDeliveryError("HTTP 502", { permanent: false }));
-    await expect(processDepsNotify(job(digest()), deps)).rejects.not.toBeInstanceOf(UnrecoverableError);
+    await expect(processDepsNotify(job(digest()), deps)).rejects.not.toBeInstanceOf(
+      UnrecoverableError,
+    );
 
     //PROJECT_GONE and PULL_REQUEST_GONE skip reasons
-    await expect(processDepsNotify(job({ ...digest(), projectId: "missing-project" }), deps)).resolves.toStrictEqual({
+    await expect(
+      processDepsNotify(job({ ...digest(), projectId: "missing-project" }), deps),
+    ).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "PROJECT_GONE",
     });
-    await expect(processDepsNotify(job({ ...prEvent("opened"), prId: "missing-pr" }), deps)).resolves.toStrictEqual({
+    await expect(
+      processDepsNotify(job({ ...prEvent("opened"), prId: "missing-pr" }), deps),
+    ).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "PULL_REQUEST_GONE",
     });
@@ -198,7 +233,9 @@ describe(processDepsNotify, () => {
       smtpUser: "user",
       smtpPasswordEncrypted: "corrupt-ciphertext",
     };
-    await expect(processDepsNotify(job(digest()), emailCtx.deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    await expect(processDepsNotify(job(digest()), emailCtx.deps)).rejects.toBeInstanceOf(
+      UnrecoverableError,
+    );
   });
 });
 

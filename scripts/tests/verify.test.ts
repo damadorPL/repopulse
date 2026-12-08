@@ -12,7 +12,9 @@ describe("verify script", () => {
       help: false,
     });
 
-    expect(parseVerifyArgs(["--fix", "--skip-build", "--fail-fast", "--only", "lint,test"])).toStrictEqual({
+    expect(
+      parseVerifyArgs(["--fix", "--skip-build", "--fail-fast", "--only", "lint,test"]),
+    ).toStrictEqual({
       fix: true,
       skipBuild: true,
       failFast: true,
@@ -101,7 +103,10 @@ describe("verify script", () => {
       },
     );
     expect(postBuildRun.exitCode).toBe(1);
-    expect(postBuildRun.results.filter((r) => r.status === "FAIL").map((r) => r.id)).toStrictEqual(["lint", "format"]);
+    expect(postBuildRun.results.filter((r) => r.status === "FAIL").map((r) => r.id)).toStrictEqual([
+      "lint",
+      "format",
+    ]);
     expect(postBuildRun.results.filter((r) => r.status === "SKIP")).toHaveLength(0);
   });
 

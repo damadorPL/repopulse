@@ -15,7 +15,17 @@ const PYPI_SIMPLE_ACCEPT = "application/vnd.pypi.simple.v1+json";
 
 const NORMALIZED_NAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
 
-const ARCHIVE_EXTENSIONS = [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".zip", ".tar", ".egg", ".exe", ".msi"];
+const ARCHIVE_EXTENSIONS = [
+  ".tar.gz",
+  ".tar.bz2",
+  ".tar.xz",
+  ".tgz",
+  ".zip",
+  ".tar",
+  ".egg",
+  ".exe",
+  ".msi",
+];
 
 /**
  * Version encoded in a distribution file name: wheels `{name}-{ver}(-{build})?-{py}-{abi}-{plat}.whl`, sdists
@@ -36,8 +46,12 @@ export const versionFromFilename = (filename: string, normalizedName: string): s
     if (normalizePypiName(parts.slice(0, k).join("-")) === normalizedName) {
       // `.egg` / `.exe` carry a python / platform tag after the version.
       const version =
-        extension === ".egg" || extension === ".exe" || extension === ".msi" ? parts[k] : parts.slice(k).join("-");
-      return version !== undefined && version !== "" && parsePep440(version) !== null ? version : null;
+        extension === ".egg" || extension === ".exe" || extension === ".msi"
+          ? parts[k]
+          : parts.slice(k).join("-");
+      return version !== undefined && version !== "" && parsePep440(version) !== null
+        ? version
+        : null;
     }
   }
   return null;
@@ -105,7 +119,8 @@ const compactJson = (body: string): string => {
     );
   }
   urls.push(info.home_page);
-  const sourceRepoUrl = urls.map(toGitHubRepoUrl).find((url): url is string => url !== null) ?? null;
+  const sourceRepoUrl =
+    urls.map(toGitHubRepoUrl).find((url): url is string => url !== null) ?? null;
   return JSON.stringify({ sourceRepoUrl });
 };
 
@@ -124,7 +139,9 @@ const parseCompactSimple = (body: string): CompactSimple => {
   if (!isRecord(data)) {
     throw new Error("cached simple index is invalid");
   }
-  const versions = Array.isArray(data.versions) ? data.versions.filter((v): v is string => typeof v === "string") : [];
+  const versions = Array.isArray(data.versions)
+    ? data.versions.filter((v): v is string => typeof v === "string")
+    : [];
   const files: CompactFile[] = [];
   if (Array.isArray(data.files)) {
     for (const item of data.files) {
@@ -143,7 +160,10 @@ const parseCompactSimple = (body: string): CompactSimple => {
   return { versions, files };
 };
 
-const fetchPypiSourceRepoUrl = async (normalized: string, options: PypiFetchOptions): Promise<string | null> => {
+const fetchPypiSourceRepoUrl = async (
+  normalized: string,
+  options: PypiFetchOptions,
+): Promise<string | null> => {
   if (options.includeProjectUrls === false) {
     return null;
   }
@@ -171,7 +191,10 @@ const fetchPypiSourceRepoUrl = async (normalized: string, options: PypiFetchOpti
  * network errors; `{ found: false }` for 404 and invalid names. A version's release date is its earliest file
  * upload; it is yanked when every file is.
  */
-export const fetchPypiPackage = async (name: string, options: PypiFetchOptions): Promise<RegistryLookup> => {
+export const fetchPypiPackage = async (
+  name: string,
+  options: PypiFetchOptions,
+): Promise<RegistryLookup> => {
   const normalized = normalizePypiName(name);
   if (!NORMALIZED_NAME.test(normalized)) {
     return { found: false, reason: "Invalid PyPI project name" };
@@ -207,22 +230,34 @@ export const fetchPypiPackage = async (name: string, options: PypiFetchOptions):
     const times = files
       .map((file) => (file.t !== null && file.t !== "" ? Date.parse(file.t) : Number.NaN))
       .filter((t) => !Number.isNaN(t));
-    const requiresPythonValues = considered.map((file) => file.rp).filter((rp): rp is string => rp !== null);
+    const requiresPythonValues = considered
+      .map((file) => file.rp)
+      .filter((rp): rp is string => rp !== null);
     const requiresPython =
-      requiresPythonValues.length === considered.length ? [...new Set(requiresPythonValues)].toSorted() : null;
+      requiresPythonValues.length === considered.length
+        ? [...new Set(requiresPythonValues)].toSorted()
+        : null;
     versions.push({
       version: raw,
       publishedAt: times.length > 0 ? new Date(Math.min(...times)) : null,
       deprecated: false,
       yanked: live.length === 0,
       requiresPython,
-      sha256: [...new Set(considered.map((file) => file.h).filter((h): h is string => h !== null))].toSorted(),
+      sha256: [
+        ...new Set(considered.map((file) => file.h).filter((h): h is string => h !== null)),
+      ].toSorted(),
     });
   }
   const sortedVersions = versions.toSorted((a, b) => comparePep440(a.version, b.version));
 
   return {
     found: true,
-    package: { ecosystem: "PYPI", name: normalized, versions: sortedVersions, latestTag: null, sourceRepoUrl },
+    package: {
+      ecosystem: "PYPI",
+      name: normalized,
+      versions: sortedVersions,
+      latestTag: null,
+      sourceRepoUrl,
+    },
   };
 };

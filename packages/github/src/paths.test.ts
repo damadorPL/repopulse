@@ -22,7 +22,11 @@ import {
 const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
   Response.json(body, {
     status: init.status ?? 200,
-    headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
+    headers: {
+      "content-type": "application/json",
+      "x-ratelimit-remaining": "4999",
+      ...init.headers,
+    },
   });
 
 const urlOf = (input: string | URL | Request): URL => {
@@ -82,14 +86,18 @@ describe(normalizeWatchedPath, () => {
   });
 
   it("rejects paths longer than the limit", () => {
-    expect(normalizeWatchedPath("a".repeat(MAX_WATCHED_PATH_LENGTH))).toHaveLength(MAX_WATCHED_PATH_LENGTH);
+    expect(normalizeWatchedPath("a".repeat(MAX_WATCHED_PATH_LENGTH))).toHaveLength(
+      MAX_WATCHED_PATH_LENGTH,
+    );
     expect(normalizeWatchedPath("a".repeat(MAX_WATCHED_PATH_LENGTH + 1))).toBeNull();
   });
 });
 
 describe(parseWatchedPaths, () => {
   it("splits on newlines and commas, normalizes, dedupes in order and reports invalid entries", () => {
-    expect(parseWatchedPaths("CHANGELOG.md, packages/cli\n/packages/cli/\n\n ../x ,docs")).toStrictEqual({
+    expect(
+      parseWatchedPaths("CHANGELOG.md, packages/cli\n/packages/cli/\n\n ../x ,docs"),
+    ).toStrictEqual({
       paths: ["CHANGELOG.md", "packages/cli", "docs"],
       invalid: ["../x"],
       tooMany: false,
@@ -142,7 +150,11 @@ describe(fetchCommitsForPath, () => {
         {
           sha: "b".repeat(40),
           html_url: "https://github.com/acme/widget/commit/y",
-          commit: { message: "chore", author: { name: "Someone", date: "2026-09-01T00:00:00Z" }, committer: null },
+          commit: {
+            message: "chore",
+            author: { name: "Someone", date: "2026-09-01T00:00:00Z" },
+            committer: null,
+          },
           author: null,
         },
       ]);
@@ -183,12 +195,20 @@ describe(fetchCommitsForPath, () => {
   it("maps 404 and rate limits to typed errors", async () => {
     const notFound = mockFetch(() => json({ message: "Not Found" }, { status: 404 }));
     await expect(
-      fetchCommitsForPath({ owner: "a", name: "b", path: "x", octokit: createOctokit({ fetch: notFound }) }),
+      fetchCommitsForPath({
+        owner: "a",
+        name: "b",
+        path: "x",
+        octokit: createOctokit({ fetch: notFound }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
     const limited = mockFetch(() =>
       json(
         { message: "API rate limit exceeded" },
-        { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" } },
+        {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" },
+        },
       ),
     );
     const error = await fetchCommitsForPath({
@@ -201,7 +221,12 @@ describe(fetchCommitsForPath, () => {
     expect((error as GitHubRateLimitError).resetAt).toStrictEqual(new Date(1_900_000_000 * 1000));
     const tooMany = mockFetch(() => json({ message: "slow down" }, { status: 429 }));
     await expect(
-      fetchCommitsForPath({ owner: "a", name: "b", path: "x", octokit: createOctokit({ fetch: tooMany }) }),
+      fetchCommitsForPath({
+        owner: "a",
+        name: "b",
+        path: "x",
+        octokit: createOctokit({ fetch: tooMany }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRateLimitError);
   });
 
@@ -264,20 +289,41 @@ describe(fetchCommitDetail, () => {
           stats: { additions: 12, deletions: 3, total: 15 },
           files: [
             { filename: "src/a.ts", status: "modified", additions: 10, deletions: 3 },
-            { filename: "src/b.ts", status: "renamed", additions: 2, deletions: 0, previous_filename: "src/old.ts" },
+            {
+              filename: "src/b.ts",
+              status: "renamed",
+              additions: 2,
+              deletions: 0,
+              previous_filename: "src/old.ts",
+            },
           ],
         },
-        { headers: { link: `<https://api.github.com/repositories/1/commits/${SHA}?page=2>; rel="next"` } },
+        {
+          headers: {
+            link: `<https://api.github.com/repositories/1/commits/${SHA}?page=2>; rel="next"`,
+          },
+        },
       );
     });
     await expect(
-      fetchCommitDetail({ owner: "acme", name: "widget", ref: SHA, octokit: createOctokit({ fetch }) }),
+      fetchCommitDetail({
+        owner: "acme",
+        name: "widget",
+        ref: SHA,
+        octokit: createOctokit({ fetch }),
+      }),
     ).resolves.toStrictEqual({
       sha: SHA,
       stats: { additions: 12, deletions: 3, total: 15 },
       files: [
         { filename: "src/a.ts", status: "modified", additions: 10, deletions: 3 },
-        { filename: "src/b.ts", status: "renamed", additions: 2, deletions: 0, previousFilename: "src/old.ts" },
+        {
+          filename: "src/b.ts",
+          status: "renamed",
+          additions: 2,
+          deletions: 0,
+          previousFilename: "src/old.ts",
+        },
       ],
       filesTruncated: true,
     });
@@ -301,12 +347,22 @@ describe(fetchCommitDetail, () => {
 
     const notFound = mockFetch(() => json({ message: "Not Found" }, { status: 404 }));
     await expect(
-      fetchCommitDetail({ owner: "acme", name: "widget", ref: SHA, octokit: createOctokit({ fetch: notFound }) }),
+      fetchCommitDetail({
+        owner: "acme",
+        name: "widget",
+        ref: SHA,
+        octokit: createOctokit({ fetch: notFound }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
 
     const rateLimited = mockFetch(() => json({ message: "rate limit" }, { status: 429 }));
     await expect(
-      fetchCommitDetail({ owner: "acme", name: "widget", ref: SHA, octokit: createOctokit({ fetch: rateLimited }) }),
+      fetchCommitDetail({
+        owner: "acme",
+        name: "widget",
+        ref: SHA,
+        octokit: createOctokit({ fetch: rateLimited }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRateLimitError);
   });
 });
@@ -363,7 +419,11 @@ describe(buildCommitChangelog, () => {
   });
 
   it("falls back to the author name and skips an empty body", () => {
-    const body = buildCommitChangelog(summary({ message: "subject only", authorLogin: null }), detail, []);
+    const body = buildCommitChangelog(
+      summary({ message: "subject only", authorLogin: null }),
+      detail,
+      [],
+    );
     expect(body.startsWith("Committed by **Octo Cat**\n\n### Changed files")).toBeTruthy();
   });
 
@@ -401,7 +461,10 @@ describe(buildCommitChangelog, () => {
   it("escapes backticks in file names", () => {
     const body = buildCommitChangelog(
       summary(),
-      { ...detail, files: [{ filename: "weird`name", status: "modified", additions: 0, deletions: 0 }] },
+      {
+        ...detail,
+        files: [{ filename: "weird`name", status: "modified", additions: 0, deletions: 0 }],
+      },
       [],
     );
     expect(body).toContain("- `` weird`name `` (+0 / -0)");
@@ -441,7 +504,13 @@ describe(buildCommitChangelog, () => {
         stats: { additions: 0, deletions: 0, total: 0 },
         files: [
           { filename: "other/x.ts", status: "modified", additions: 0, deletions: 0 },
-          { filename: "moved/y.ts", status: "renamed", additions: 0, deletions: 0, previousFilename: "watched/y.ts" },
+          {
+            filename: "moved/y.ts",
+            status: "renamed",
+            additions: 0,
+            deletions: 0,
+            previousFilename: "watched/y.ts",
+          },
         ],
       },
       ["watched"],

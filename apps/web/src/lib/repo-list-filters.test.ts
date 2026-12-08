@@ -12,7 +12,9 @@ import type { RepoListFilters, RepoListRow } from "./repo-list-filters";
 
 const day = (n: number) => new Date(Date.UTC(2026, 9, n));
 
-type RowExtra = Partial<Omit<RepoListRow, "repository">> & { repository?: Partial<RepoListRow["repository"]> };
+type RowExtra = Partial<Omit<RepoListRow, "repository">> & {
+  repository?: Partial<RepoListRow["repository"]>;
+};
 
 const row = (fullName: string, extra: RowExtra = {}): RepoListRow => {
   const { repository, ...rest } = extra;
@@ -38,24 +40,49 @@ const row = (fullName: string, extra: RowExtra = {}): RepoListRow => {
   };
 };
 
-const filters = (extra: Partial<RepoListFilters> = {}): RepoListFilters => ({ sort: "name", statuses: [], ...extra });
+const filters = (extra: Partial<RepoListFilters> = {}): RepoListFilters => ({
+  sort: "name",
+  statuses: [],
+  ...extra,
+});
 const names = (rows: RepoListRow[]) => rows.map((r) => r.repository.fullName);
 
 describe("parseRepoListFilters / repoListHref", () => {
   it("defaults to name order with nothing else", () => {
-    expect(parseRepoListFilters({})).toStrictEqual({ q: undefined, sort: "name", tagSlug: undefined, statuses: [] });
+    expect(parseRepoListFilters({})).toStrictEqual({
+      q: undefined,
+      sort: "name",
+      tagSlug: undefined,
+      statuses: [],
+    });
     expect(repoListHref(parseRepoListFilters({}))).toBe("/repositories");
   });
 
   it("round-trips search, sort, tag and statuses", () => {
-    const parsed = parseRepoListFilters(new URLSearchParams("q=next&sort=-added&tag=frontend&status=pinned,unread"));
-    expect(parsed).toStrictEqual({ q: "next", sort: "-added", tagSlug: "frontend", statuses: ["unread", "pinned"] });
-    expect(repoListHref(parsed)).toBe("/repositories?q=next&sort=-added&tag=frontend&status=unread%2Cpinned");
-    expect(parseRepoListFilters(new URL(`http://x${repoListHref(parsed)}`).searchParams)).toStrictEqual(parsed);
+    const parsed = parseRepoListFilters(
+      new URLSearchParams("q=next&sort=-added&tag=frontend&status=pinned,unread"),
+    );
+    expect(parsed).toStrictEqual({
+      q: "next",
+      sort: "-added",
+      tagSlug: "frontend",
+      statuses: ["unread", "pinned"],
+    });
+    expect(repoListHref(parsed)).toBe(
+      "/repositories?q=next&sort=-added&tag=frontend&status=unread%2Cpinned",
+    );
+    expect(
+      parseRepoListFilters(new URL(`http://x${repoListHref(parsed)}`).searchParams),
+    ).toStrictEqual(parsed);
   });
 
   it("ignores unknown sorts, statuses and unsafe tag slugs, and caps the query", () => {
-    const parsed = parseRepoListFilters({ sort: "bogus", status: "nope,error,error", tag: "../x", q: "a".repeat(500) });
+    const parsed = parseRepoListFilters({
+      sort: "bogus",
+      status: "nope,error,error",
+      tag: "../x",
+      q: "a".repeat(500),
+    });
     expect(parsed.sort).toBe("name");
     expect(parsed.statuses).toStrictEqual(["error"]);
     expect(parsed.tagSlug).toBeUndefined();
@@ -76,7 +103,9 @@ describe("parseRepoListFilters / repoListHref", () => {
 describe("repositorySettingsHref / repoListHrefFrom", () => {
   it("links to the settings page and carries the list state in ?from=", () => {
     expect(repositorySettingsHref("vercel/next.js")).toBe("/repositories/vercel/next.js");
-    expect(repositorySettingsHref("vercel/next.js", filters())).toBe("/repositories/vercel/next.js");
+    expect(repositorySettingsHref("vercel/next.js", filters())).toBe(
+      "/repositories/vercel/next.js",
+    );
     expect(repositorySettingsHref("vercel/next.js", filters({ q: "next", sort: "stars" }))).toBe(
       "/repositories/vercel/next.js?from=q%3Dnext%26sort%3Dstars",
     );
@@ -111,7 +140,12 @@ describe(applyRepoListFilters, () => {
       subscribedAt: day(1),
       latestActivityAt: day(3),
       tags: [{ name: "Backend", slug: "backend" }],
-      repository: { description: "The public REST API", starsCount: 10, lastPolledAt: day(4), pollStatus: "ERROR" },
+      repository: {
+        description: "The public REST API",
+        starsCount: 10,
+        lastPolledAt: day(4),
+        pollStatus: "ERROR",
+      },
     }),
     row("vercel/next.js", {
       subscribedAt: day(3),
@@ -136,7 +170,8 @@ describe(applyRepoListFilters, () => {
   });
 
   it("supports every sort", () => {
-    const sorted = (sort: RepoListFilters["sort"]) => names(applyRepoListFilters(rows, filters({ sort }), unread));
+    const sorted = (sort: RepoListFilters["sort"]) =>
+      names(applyRepoListFilters(rows, filters({ sort }), unread));
     expect(sorted("-name")).toStrictEqual(["zeta/tool", "vercel/next.js", "acme/web", "acme/api"]);
     expect(sorted("added")).toStrictEqual(["acme/api", "vercel/next.js", "zeta/tool", "acme/web"]);
     expect(sorted("-added")).toStrictEqual(["acme/web", "zeta/tool", "vercel/next.js", "acme/api"]);
@@ -162,7 +197,9 @@ describe(applyRepoListFilters, () => {
 
   it("puts pinned repositories first within any sort", () => {
     const pinned = rows.map((r) =>
-      r.repository.fullName === "zeta/tool" || r.repository.fullName === "acme/web" ? { ...r, isPinned: true } : r,
+      r.repository.fullName === "zeta/tool" || r.repository.fullName === "acme/web"
+        ? { ...r, isPinned: true }
+        : r,
     );
     expect(names(applyRepoListFilters(pinned, filters(), unread))).toStrictEqual([
       "acme/web",
@@ -194,25 +231,26 @@ describe(applyRepoListFilters, () => {
   });
 
   it("filters by tag and status chips (AND)", () => {
-    expect(names(applyRepoListFilters(rows, filters({ tagSlug: "frontend" }), unread))).toStrictEqual([
-      "vercel/next.js",
-    ]);
-    expect(names(applyRepoListFilters(rows, filters({ statuses: ["unread"] }), unread))).toStrictEqual([
-      "acme/api",
-      "acme/web",
-    ]);
-    expect(names(applyRepoListFilters(rows, filters({ statuses: ["unread", "error"] }), unread))).toStrictEqual([
-      "acme/api",
-    ]);
+    expect(
+      names(applyRepoListFilters(rows, filters({ tagSlug: "frontend" }), unread)),
+    ).toStrictEqual(["vercel/next.js"]);
+    expect(
+      names(applyRepoListFilters(rows, filters({ statuses: ["unread"] }), unread)),
+    ).toStrictEqual(["acme/api", "acme/web"]);
+    expect(
+      names(applyRepoListFilters(rows, filters({ statuses: ["unread", "error"] }), unread)),
+    ).toStrictEqual(["acme/api"]);
   });
 
   it("filters by paths, version and pinned status chips", () => {
-    expect(names(applyRepoListFilters(rows, filters({ statuses: ["paths"] }), unread))).toStrictEqual([
-      "vercel/next.js",
-    ]);
-    expect(names(applyRepoListFilters(rows, filters({ statuses: ["version"] }), unread))).toStrictEqual([
-      "vercel/next.js",
-    ]);
-    expect(names(applyRepoListFilters(rows, filters({ statuses: ["pinned"] }), unread))).toStrictEqual([]);
+    expect(
+      names(applyRepoListFilters(rows, filters({ statuses: ["paths"] }), unread)),
+    ).toStrictEqual(["vercel/next.js"]);
+    expect(
+      names(applyRepoListFilters(rows, filters({ statuses: ["version"] }), unread)),
+    ).toStrictEqual(["vercel/next.js"]);
+    expect(
+      names(applyRepoListFilters(rows, filters({ statuses: ["pinned"] }), unread)),
+    ).toStrictEqual([]);
   });
 });

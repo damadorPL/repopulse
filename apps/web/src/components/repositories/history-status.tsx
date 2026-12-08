@@ -11,7 +11,11 @@ import { requestDeepBackfillAction } from "@/server/actions/backfill";
 import type { RepositoryHistory } from "@/server/queries/feed";
 
 // UTC, so the server render and the browser agree on the month.
-const monthYear = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
+const monthYear = new Intl.DateTimeFormat("en", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -78,9 +82,12 @@ export const HistoryStatus = ({
       const { data } = result;
       switch (data.status) {
         case "QUEUED": {
-          toast.info(`Importing ${data.retry ? "the release history" : "older releases"} of ${data.fullName}…`, {
-            description: "They appear in the feed as already read, without notifications.",
-          });
+          toast.info(
+            `Importing ${data.retry ? "the release history" : "older releases"} of ${data.fullName}…`,
+            {
+              description: "They appear in the feed as already read, without notifications.",
+            },
+          );
           break;
         }
         case "COOLDOWN": {
@@ -119,7 +126,9 @@ export const HistoryStatus = ({
   return (
     <div
       className={
-        failed ? "flex min-w-0 items-start gap-1 text-amber-700 dark:text-amber-400" : "flex min-w-0 items-start gap-1"
+        failed
+          ? "flex min-w-0 items-start gap-1 text-amber-700 dark:text-amber-400"
+          : "flex min-w-0 items-start gap-1"
       }
     >
       <dt className="sr-only">History</dt>
@@ -127,7 +136,13 @@ export const HistoryStatus = ({
       <dd className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span>{describe(history, releaseCount)}</span>
         {action === null ? null : (
-          <Button variant="link" size="sm" className="h-auto px-0 text-xs" onClick={request} disabled={pending}>
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto px-0 text-xs"
+            onClick={request}
+            disabled={pending}
+          >
             {pending ? "Requesting…" : action}
           </Button>
         )}

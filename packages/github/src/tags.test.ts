@@ -16,7 +16,11 @@ import type { GitTag } from "./tags.js";
 const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
   Response.json(body, {
     status: init.status ?? 200,
-    headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
+    headers: {
+      "content-type": "application/json",
+      "x-ratelimit-remaining": "4999",
+      ...init.headers,
+    },
   });
 
 const urlOf = (input: string | URL | Request): URL => {
@@ -27,7 +31,9 @@ const urlOf = (input: string | URL | Request): URL => {
 };
 
 const mockFetch = (handler: (url: URL, init: RequestInit) => Response) =>
-  vi.fn(async (input: string | URL | Request, init?: RequestInit) => handler(urlOf(input), init ?? {}));
+  vi.fn(async (input: string | URL | Request, init?: RequestInit) =>
+    handler(urlOf(input), init ?? {}),
+  );
 
 const commit = (oid: string, date: string, message = `commit ${oid}`) => ({
   __typename: "Commit",
@@ -108,7 +114,12 @@ describe(fetchRecentTags, () => {
       }),
     );
     await expect(
-      fetchRecentTags({ owner: "acme", name: "gone", accessToken: "t", octokit: createOctokit({ fetch }) }),
+      fetchRecentTags({
+        owner: "acme",
+        name: "gone",
+        accessToken: "t",
+        octokit: createOctokit({ fetch }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
   });
 
@@ -132,7 +143,12 @@ describe(fetchRecentTags, () => {
   it("maps HTTP 404, 429 and 403 rate limits and rethrows unknown GraphQL errors", async () => {
     const http404 = mockFetch(() => json({ message: "Not Found" }, { status: 404 }));
     await expect(
-      fetchRecentTags({ owner: "acme", name: "widget", accessToken: "t", octokit: createOctokit({ fetch: http404 }) }),
+      fetchRecentTags({
+        owner: "acme",
+        name: "widget",
+        accessToken: "t",
+        octokit: createOctokit({ fetch: http404 }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
 
     for (const [status, headers] of [
@@ -171,7 +187,12 @@ describe("mapGraphqlTag & subjectOf", () => {
     expect(
       mapGraphqlTag({
         name: "v1.0.0",
-        target: { __typename: "Tag", message: "tag tree", tagger: null, target: { __typename: "Tree" } },
+        target: {
+          __typename: "Tag",
+          message: "tag tree",
+          tagger: null,
+          target: { __typename: "Tree" },
+        },
       }),
     ).toBeNull();
 
@@ -253,7 +274,13 @@ describe(compareCommits, () => {
   it("maps 404 to GitHubRepositoryNotFoundError", async () => {
     const fetch = mockFetch(() => json({ message: "Not Found" }, { status: 404 }));
     await expect(
-      compareCommits({ owner: "acme", name: "widget", base: "a", head: "b", octokit: createOctokit({ fetch }) }),
+      compareCommits({
+        owner: "acme",
+        name: "widget",
+        base: "a",
+        head: "b",
+        octokit: createOctokit({ fetch }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
   });
 });
@@ -276,7 +303,14 @@ describe(buildTagChangelog, () => {
         base: "v1.0.0",
         htmlUrl: "https://github.com/acme/widget/compare/v1.0.0...v1.1.0",
         totalCommits: 1,
-        commits: [{ sha: "2222222bbb", subject: "Add feature", htmlUrl: "https://x/c/2", authorLogin: "octo" }],
+        commits: [
+          {
+            sha: "2222222bbb",
+            subject: "Add feature",
+            htmlUrl: "https://x/c/2",
+            authorLogin: "octo",
+          },
+        ],
       },
     );
     expect(body).toBe(
@@ -296,7 +330,12 @@ describe(buildTagChangelog, () => {
       htmlUrl: "u",
       authorLogin: null,
     }));
-    const body = buildTagChangelog(TAG, { base: "v1.0.0", htmlUrl: "u", totalCommits: 340, commits });
+    const body = buildTagChangelog(TAG, {
+      base: "v1.0.0",
+      htmlUrl: "u",
+      totalCommits: 340,
+      commits,
+    });
     expect(body.match(/^- \[/gmu)).toHaveLength(TAG_CHANGELOG_MAX_COMMITS);
     expect(body).toContain(`- …and ${340 - TAG_CHANGELOG_MAX_COMMITS} more commits`);
   });
@@ -324,7 +363,9 @@ describe(buildTagChangelog, () => {
 
 describe(mapTag, () => {
   it("maps to the Release row shape", () => {
-    expect(mapTag({ ...TAG, name: "v2.0.0-rc.1" }, "https://github.com/acme/widget/", "body")).toStrictEqual({
+    expect(
+      mapTag({ ...TAG, name: "v2.0.0-rc.1" }, "https://github.com/acme/widget/", "body"),
+    ).toStrictEqual({
       source: "TAG",
       githubReleaseId: null,
       tagSha: "abcdef1234567",
@@ -341,7 +382,12 @@ describe(mapTag, () => {
 
   it("prefers the annotation subject and tagger date", () => {
     const mapped = mapTag(
-      { ...TAG, name: "release/2.0", message: "Two point oh\n\nnotes", taggerDate: new Date("2026-10-05T00:00:00Z") },
+      {
+        ...TAG,
+        name: "release/2.0",
+        message: "Two point oh\n\nnotes",
+        taggerDate: new Date("2026-10-05T00:00:00Z"),
+      },
       "https://github.com/acme/widget",
       "",
     );

@@ -17,7 +17,9 @@ vi.mock("@/server/actions/dependencies", () => ({
 const makePlan = (overrides: Partial<PlannedPullRequest> = {}): PlannedPullRequest => ({
   groupKey: "all",
   isMajor: false,
-  updates: [{ name: "react", manifestPath: "package.json", from: "18.0.0", to: "18.3.0", level: "MINOR" }],
+  updates: [
+    { name: "react", manifestPath: "package.json", from: "18.0.0", to: "18.3.0", level: "MINOR" },
+  ],
   lockfiles: ["pnpm-lock.yaml"],
   pullRequest: null,
   disabledReason: null,
@@ -28,19 +30,34 @@ describe(ProjectPullRequestButton, () => {
   it("renders nothing for NOTIFY mode or when there are no plans", () => {
     expect(
       renderToStaticMarkup(
-        <ProjectPullRequestButton projectId="p1" fullName="acme/web" updateMode="NOTIFY" plans={[makePlan()]} />,
+        <ProjectPullRequestButton
+          projectId="p1"
+          fullName="acme/web"
+          updateMode="NOTIFY"
+          plans={[makePlan()]}
+        />,
       ),
     ).toBe("");
     expect(
       renderToStaticMarkup(
-        <ProjectPullRequestButton projectId="p1" fullName="acme/web" updateMode="MANUAL_PR" plans={[]} />,
+        <ProjectPullRequestButton
+          projectId="p1"
+          fullName="acme/web"
+          updateMode="MANUAL_PR"
+          plans={[]}
+        />,
       ),
     ).toBe("");
   });
 
   it("renders Create PR or Update PR for a single planned group", () => {
     const createHtml = renderToStaticMarkup(
-      <ProjectPullRequestButton projectId="p1" fullName="acme/web" updateMode="MANUAL_PR" plans={[makePlan()]} />,
+      <ProjectPullRequestButton
+        projectId="p1"
+        fullName="acme/web"
+        updateMode="MANUAL_PR"
+        plans={[makePlan()]}
+      />,
     );
     expect(createHtml).toContain("Create PR");
     expect(createHtml).toContain('aria-label="Create pull request for acme/web"');
@@ -52,7 +69,13 @@ describe(ProjectPullRequestButton, () => {
         fullName="acme/web"
         updateMode="AUTO_PR"
         plans={[
-          makePlan({ pullRequest: { number: 12, htmlUrl: "https://github.com/acme/web/pull/12", state: "OPEN" } }),
+          makePlan({
+            pullRequest: {
+              number: 12,
+              htmlUrl: "https://github.com/acme/web/pull/12",
+              state: "OPEN",
+            },
+          }),
         ]}
       />,
     );
@@ -95,12 +118,20 @@ describe(ProjectPullRequestButton, () => {
         plans={[
           makePlan({
             groupKey: "all",
-            pullRequest: { number: 12, htmlUrl: "https://github.com/acme/web/pull/12", state: "OPEN" },
+            pullRequest: {
+              number: 12,
+              htmlUrl: "https://github.com/acme/web/pull/12",
+              state: "OPEN",
+            },
           }),
           makePlan({
             groupKey: "major-vite",
             isMajor: true,
-            pullRequest: { number: 13, htmlUrl: "https://github.com/acme/web/pull/13", state: "OPEN" },
+            pullRequest: {
+              number: 13,
+              htmlUrl: "https://github.com/acme/web/pull/13",
+              state: "OPEN",
+            },
           }),
         ]}
       />,

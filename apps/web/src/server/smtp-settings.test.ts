@@ -13,7 +13,8 @@ vi.mock("@repopulse/db", () => ({
   loadSmtpSettings,
 }));
 
-const { fromSmtpSecurity, getSmtpSettingsView, isSmtpConfigured, toSmtpSecurity } = await import("./smtp-settings");
+const { fromSmtpSecurity, getSmtpSettingsView, isSmtpConfigured, toSmtpSecurity } =
+  await import("./smtp-settings");
 
 describe("smtp-settings", () => {
   beforeEach(() => {

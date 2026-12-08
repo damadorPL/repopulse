@@ -13,12 +13,17 @@ import { Button } from "@/components/ui/button";
 import { SCAN_INTERVAL_OPTIONS } from "@/lib/dependency-settings";
 import { setDepsDefaultScanIntervalAction } from "@/server/actions/dependencies-admin";
 
-export const DepsScanIntervalForm = ({ defaultScanIntervalHours }: { defaultScanIntervalHours: ScanIntervalHours }) => {
+export const DepsScanIntervalForm = ({
+  defaultScanIntervalHours,
+}: {
+  defaultScanIntervalHours: ScanIntervalHours;
+}) => {
   const router = useRouter();
   const [hours, setOptimisticHours] = useOptimistic(defaultScanIntervalHours);
   const [pending, startTransition] = useTransition();
 
-  const activeLabel = SCAN_INTERVAL_OPTIONS.find((option) => option.value === hours)?.label ?? `Every ${hours} hours`;
+  const activeLabel =
+    SCAN_INTERVAL_OPTIONS.find((option) => option.value === hours)?.label ?? `Every ${hours} hours`;
 
   const select = (next: ScanIntervalHours) => {
     if (next === hours) {
@@ -35,8 +40,8 @@ export const DepsScanIntervalForm = ({ defaultScanIntervalHours }: { defaultScan
         return;
       }
       const nextLabel =
-        SCAN_INTERVAL_OPTIONS.find((option) => option.value === result.data.scanIntervalHours)?.label ??
-        `Every ${result.data.scanIntervalHours} hours`;
+        SCAN_INTERVAL_OPTIONS.find((option) => option.value === result.data.scanIntervalHours)
+          ?.label ?? `Every ${result.data.scanIntervalHours} hours`;
       toast.success("Default check interval saved", {
         description: `New dependency projects will be checked ${nextLabel.toLowerCase()}.`,
       });
@@ -45,7 +50,10 @@ export const DepsScanIntervalForm = ({ defaultScanIntervalHours }: { defaultScan
   };
 
   return (
-    <section aria-labelledby="deps-scan-interval-heading" className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="deps-scan-interval-heading"
+      className="space-y-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <ClockIcon className="size-4 text-muted-foreground" aria-hidden />
@@ -62,11 +70,15 @@ export const DepsScanIntervalForm = ({ defaultScanIntervalHours }: { defaultScan
       </div>
 
       <p className="text-sm text-muted-foreground">
-        How often newly added dependency projects are checked for outdated packages. Members can still override this per
-        project.
+        How often newly added dependency projects are checked for outdated packages. Members can
+        still override this per project.
       </p>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-labelledby="deps-scan-interval-heading">
+      <div
+        className="flex flex-wrap gap-2"
+        role="group"
+        aria-labelledby="deps-scan-interval-heading"
+      >
         {SCAN_INTERVAL_OPTIONS.map((option) => {
           const selected = hours === option.value;
           return (

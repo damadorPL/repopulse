@@ -86,7 +86,12 @@ export class RegistryUnavailableError extends Error {
   /** From `Retry-After`, when present. */
   readonly retryAfterMs: number | null;
 
-  constructor(registry: "npm" | "pypi", status: number | null, message: string, retryAfterValue: number | null = null) {
+  constructor(
+    registry: "npm" | "pypi",
+    status: number | null,
+    message: string,
+    retryAfterValue: number | null = null,
+  ) {
     super(message);
     this.name = "RegistryUnavailableError";
     this.registry = registry;
@@ -197,7 +202,9 @@ const retryAfterMs = (header: string | null, now: number): number | null => {
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 };
 
-export type CachedGetResult = { found: true; body: string; fromCache: boolean } | { found: false; status: number };
+export type CachedGetResult =
+  | { found: true; body: string; fromCache: boolean }
+  | { found: false; status: number };
 
 const readAndDeriveResponse = async (
   response: Response,
@@ -244,7 +251,10 @@ const executeCachedFetch = async (params: {
   maxBytes: number;
 }): Promise<CachedGetResult> => {
   const { registry, url, accept, key, options, cached, now, timeoutMs, maxBytes } = params;
-  const headers: Record<string, string> = { Accept: accept, "User-Agent": options.userAgent ?? REGISTRY_USER_AGENT };
+  const headers: Record<string, string> = {
+    Accept: accept,
+    "User-Agent": options.userAgent ?? REGISTRY_USER_AGENT,
+  };
   if (cached?.etag !== undefined && cached.etag !== "") {
     headers["If-None-Match"] = cached.etag;
   }
@@ -284,7 +294,14 @@ const executeCachedFetch = async (params: {
     return { found: false, status: response.status };
   }
 
-  const body = await readAndDeriveResponse(response, registry, url, maxBytes, options, params.derive);
+  const body = await readAndDeriveResponse(
+    response,
+    registry,
+    url,
+    maxBytes,
+    options,
+    params.derive,
+  );
   const etag = response.headers.get("etag");
   await options.cache?.set(
     key,
@@ -400,5 +417,7 @@ export const mapWithConcurrency = async <T, R>(
   concurrency: number = REGISTRY_CONCURRENCY,
 ): Promise<R[]> => {
   const limit = createLimiter(concurrency);
-  return await Promise.all(items.map(async (item, index) => await limit(async () => await fn(item, index))));
+  return await Promise.all(
+    items.map(async (item, index) => await limit(async () => await fn(item, index))),
+  );
 };

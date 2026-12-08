@@ -4,7 +4,11 @@ import { ACTIVITY_WINDOW_DAYS } from "@/lib/activity-grid";
 import type { ActivityItem } from "@/lib/activity-grid";
 import { getBackfillConfig } from "@/server/backfill-settings";
 
-import { loadTrackedRepositories, visibleReleasesWhere, visibleReleasesWhereForSubscriptions } from "./feed";
+import {
+  loadTrackedRepositories,
+  visibleReleasesWhere,
+  visibleReleasesWhereForSubscriptions,
+} from "./feed";
 import type { SubscriptionVisibility, TagPill, TrackedRepository } from "./feed";
 
 /**
@@ -59,7 +63,8 @@ export const getRepositorySettings = async (
     take: 5,
     select: { id: true, fullName: true },
   });
-  const repository = repositoryCandidates.find((r) => r.fullName.toLowerCase() === targetFullNameLower) ?? null;
+  const repository =
+    repositoryCandidates.find((r) => r.fullName.toLowerCase() === targetFullNameLower) ?? null;
   if (!repository) {
     return null;
   }
@@ -67,7 +72,10 @@ export const getRepositorySettings = async (
   // `loadTrackedRepositories` always adds `userId`: another user's subscription can never match.
   const [tracked, tags, { hardCap }] = await Promise.all([
     loadTrackedRepositories(userId, { repositoryId: repository.id }),
-    prisma.tag.findMany({ where: { userId }, select: { id: true, name: true, slug: true, colorHex: true } }),
+    prisma.tag.findMany({
+      where: { userId },
+      select: { id: true, name: true, slug: true, colorHex: true },
+    }),
     getBackfillConfig(),
   ]);
   const [subscription] = tracked;
@@ -77,7 +85,9 @@ export const getRepositorySettings = async (
 
   return {
     ...subscription,
-    allTags: tags.toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })),
+    allTags: tags.toSorted((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    ),
     hardCap,
   };
 };
@@ -122,7 +132,11 @@ export const getRepositoryActivity = async (
       take: ACTIVITY_ITEMS_CAP + 1,
       select: { id: true, publishedAt: true, source: true, semverType: true },
     }),
-    prisma.release.aggregate({ where: visible, _count: { _all: true }, _min: { publishedAt: true } }),
+    prisma.release.aggregate({
+      where: visible,
+      _count: { _all: true },
+      _min: { publishedAt: true },
+    }),
   ]);
   const truncated = rows.length > ACTIVITY_ITEMS_CAP;
   return {

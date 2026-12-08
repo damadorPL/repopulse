@@ -74,7 +74,9 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
 
   it("pingRedis validates URL protocol", async () => {
     await expect(pingRedis("not-a-url")).rejects.toThrow("REDIS_URL is not a valid URL");
-    await expect(pingRedis("http://localhost:6379")).rejects.toThrow('unsupported REDIS_URL protocol "http:"');
+    await expect(pingRedis("http://localhost:6379")).rejects.toThrow(
+      'unsupported REDIS_URL protocol "http:"',
+    );
   });
 
   it("pingRedis speaks RESP over TCP for PING and AUTH", async () => {
@@ -127,12 +129,16 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
     const { port } = tcpServer.address() as net.AddressInfo;
 
     try {
-      await expect(pingRedis(`redis://:bad@127.0.0.1:${port}`)).rejects.toThrow("redis AUTH failed");
+      await expect(pingRedis(`redis://:bad@127.0.0.1:${port}`)).rejects.toThrow(
+        "redis AUTH failed",
+      );
 
       responder = (_data, socket) => {
         socket.write("-LOADING\r\n");
       };
-      await expect(pingRedis(`redis://127.0.0.1:${port}`)).rejects.toThrow("unexpected redis PING reply");
+      await expect(pingRedis(`redis://127.0.0.1:${port}`)).rejects.toThrow(
+        "unexpected redis PING reply",
+      );
     } finally {
       const closed = once(tcpServer, "close");
       tcpServer.close();
@@ -147,7 +153,10 @@ describe("checkDatabase, checkRedis, pingRedis, and getHealthReport", () => {
 
     queryRaw.mockRejectedValueOnce(new Error("db down"));
     const unhealthy = await getHealthReport();
-    expect(unhealthy).toMatchObject({ status: "error", checks: { database: "error", redis: "skipped" } });
+    expect(unhealthy).toMatchObject({
+      status: "error",
+      checks: { database: "error", redis: "skipped" },
+    });
   });
 });
 
@@ -165,7 +174,10 @@ describe(startHealthServer, () => {
     try {
       const okRes = await fetch(`${baseUrl}/health?probe=1`);
       expect(okRes.status).toBe(200);
-      await expect(okRes.json()).resolves.toMatchObject({ status: "ok", checks: { database: "ok", redis: "skipped" } });
+      await expect(okRes.json()).resolves.toMatchObject({
+        status: "ok",
+        checks: { database: "ok", redis: "skipped" },
+      });
 
       queryRaw.mockRejectedValueOnce(new Error("db down"));
       const errRes = await fetch(`${baseUrl}/health`);
@@ -223,7 +235,13 @@ describe("createLogger and errorMessage", () => {
     expect(parsed).toHaveLength(6);
     expect(parsed).toMatchObject([
       { service: "test-scope", msg: "started", level: 30, time: expect.any(String) },
-      { service: "test-scope", queue: "repo-poll", jobId: "j1", repositoryId: "r1", msg: "polling" },
+      {
+        service: "test-scope",
+        queue: "repo-poll",
+        jobId: "j1",
+        repositoryId: "r1",
+        msg: "polling",
+      },
       { service: "test-scope", msg: "careful", level: 40 },
       { service: "test-scope", msg: "failed without err", level: 50 },
       { service: "test-scope", msg: "failed with string", err: "boom", level: 50 },

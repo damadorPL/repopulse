@@ -51,11 +51,14 @@ export interface PrUpdate {
 }
 
 /** `"manifestPath#name@version"`, stored in `DependencyPullRequest.targets`. */
-export const formatTarget = (update: Pick<PrUpdate, "manifestPath" | "name" | "toVersion">): string =>
-  `${update.manifestPath}#${update.name}@${update.toVersion}`;
+export const formatTarget = (
+  update: Pick<PrUpdate, "manifestPath" | "name" | "toVersion">,
+): string => `${update.manifestPath}#${update.name}@${update.toVersion}`;
 
 /** Inverse of {@link formatTarget} (scoped npm names keep their leading `@`). */
-export const parseTarget = (target: string): { manifestPath: string; name: string; version: string } | null => {
+export const parseTarget = (
+  target: string,
+): { manifestPath: string; name: string; version: string } | null => {
   const hash = target.indexOf("#");
   if (hash <= 0) {
     return null;
@@ -65,7 +68,11 @@ export const parseTarget = (target: string): { manifestPath: string; name: strin
   if (at <= 0) {
     return null;
   }
-  return { manifestPath: target.slice(0, hash), name: rest.slice(0, at), version: rest.slice(at + 1) };
+  return {
+    manifestPath: target.slice(0, hash),
+    name: rest.slice(0, at),
+    version: rest.slice(at + 1),
+  };
 };
 
 /** Sorted, unique targets of a group. */
@@ -188,7 +195,8 @@ export const buildPrBody = (input: PrBodyInput): string => {
     }
   }
   const projectUrl = input.projectUrl?.trim() ?? "";
-  const attribution = projectUrl === "" ? "Opened by RepoPulse" : `Opened by RepoPulse · settings: ${projectUrl}`;
+  const attribution =
+    projectUrl === "" ? "Opened by RepoPulse" : `Opened by RepoPulse · settings: ${projectUrl}`;
   const footer = ["", "---", attribution, "", depsPrMarker(input.groupKey)];
   const budget = PR_BODY_MAX_LENGTH - [...header, ...footer].join("\n").length - 200;
   const kept: string[] = [];
@@ -206,7 +214,10 @@ export const buildPrBody = (input: PrBodyInput): string => {
   let noteLines = notes;
   const remaining = budget - used;
   if (notes.join("\n").length > remaining) {
-    noteLines = ["", `**Not included:** ${input.skipped?.length ?? 0} updates (see the project page).`];
+    noteLines = [
+      "",
+      `**Not included:** ${input.skipped?.length ?? 0} updates (see the project page).`,
+    ];
   }
   return [...header, ...kept, ...noteLines, ...footer].join("\n");
 };

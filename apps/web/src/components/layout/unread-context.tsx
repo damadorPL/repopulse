@@ -50,10 +50,14 @@ export const UnreadProvider = ({
         tagIds.size === 0
           ? current.tags
           : current.tags.map((tag) =>
-              tagIds.has(tag.id) ? { ...tag, unreadCount: Math.max(0, tag.unreadCount + delta) } : tag,
+              tagIds.has(tag.id)
+                ? { ...tag, unreadCount: Math.max(0, tag.unreadCount + delta) }
+                : tag,
             );
 
-      const repoIndex = current.unreadByRepository.findIndex((r) => r.repositoryId === item.repository.id);
+      const repoIndex = current.unreadByRepository.findIndex(
+        (r) => r.repositoryId === item.repository.id,
+      );
       const existing = repoIndex === -1 ? undefined : current.unreadByRepository[repoIndex];
       let nextRepos: UnreadByRepository[];
       if (existing === undefined) {
@@ -68,15 +72,21 @@ export const UnreadProvider = ({
                   avatarUrl: item.repository.avatarUrl,
                   unreadCount: 1,
                 },
-              ].toSorted((a, b) => b.unreadCount - a.unreadCount || a.fullName.localeCompare(b.fullName));
+              ].toSorted(
+                (a, b) => b.unreadCount - a.unreadCount || a.fullName.localeCompare(b.fullName),
+              );
       } else {
         const updatedCount = existing.unreadCount + delta;
         nextRepos =
           updatedCount <= 0
             ? current.unreadByRepository.filter((_, idx) => idx !== repoIndex)
             : current.unreadByRepository
-                .map((entry, idx) => (idx === repoIndex ? { ...entry, unreadCount: updatedCount } : entry))
-                .toSorted((a, b) => b.unreadCount - a.unreadCount || a.fullName.localeCompare(b.fullName));
+                .map((entry, idx) =>
+                  idx === repoIndex ? { ...entry, unreadCount: updatedCount } : entry,
+                )
+                .toSorted(
+                  (a, b) => b.unreadCount - a.unreadCount || a.fullName.localeCompare(b.fullName),
+                );
       }
 
       return { tags: nextTags, totalUnread: nextTotal, unreadByRepository: nextRepos };

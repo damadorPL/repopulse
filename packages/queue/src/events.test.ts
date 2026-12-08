@@ -14,7 +14,11 @@ describe("userEventsChannel & publishUserEvent", () => {
 
   it("publishes serialized event to user:<id>:events and returns subscriber count", async () => {
     const publish = vi.fn(async () => 3);
-    const event: RealtimeEvent = { type: "SYNC_STARTED", repositoryId: "r1", repositoryName: "acme/widget" };
+    const event: RealtimeEvent = {
+      type: "SYNC_STARTED",
+      repositoryId: "r1",
+      repositoryName: "acme/widget",
+    };
     await expect(publishUserEvent({ publish }, "u42", event)).resolves.toBe(3);
     expect(publish).toHaveBeenCalledWith("user:u42:events", JSON.stringify(event));
   });
@@ -65,9 +69,15 @@ describe("job ids", () => {
   it("builds dependency job ids and sanitizes special chars", () => {
     expect(depsScanJobId("p1")).toBe("deps-scan-p1");
     expect(depsUpdateJobId("p1", "major-react")).toBe("deps-update-p1-major-react");
-    expect(depsNotifyJobId({ ruleId: "r1", projectId: "p1", kind: "digest", scanId: "s1", updateIds: [] })).toBe(
-      "deps-notify-r1-s1",
-    );
+    expect(
+      depsNotifyJobId({
+        ruleId: "r1",
+        projectId: "p1",
+        kind: "digest",
+        scanId: "s1",
+        updateIds: [],
+      }),
+    ).toBe("deps-notify-r1-s1");
     expect(
       depsNotifyJobId({
         ruleId: "r1",
@@ -83,16 +93,57 @@ describe("job ids", () => {
 
 describe(parseRealtimeEvent, () => {
   const events: RealtimeEvent[] = [
-    { type: "NEW_RELEASE", repositoryId: "r", repositoryName: "a/b", tagName: "v1.0.0", releaseId: "x" },
+    {
+      type: "NEW_RELEASE",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      tagName: "v1.0.0",
+      releaseId: "x",
+    },
     { type: "SYNC_STARTED", repositoryId: "r", repositoryName: "a/b" },
-    { type: "SYNC_COMPLETED", repositoryId: "r", repositoryName: "a/b", result: "UPDATED", newReleases: 2 },
-    { type: "SYNC_COMPLETED", repositoryId: "r", repositoryName: "a/b", result: "NOT_MODIFIED", newReleases: 0 },
-    { type: "SYNC_FAILED", repositoryId: "r", repositoryName: "a/b", reason: "RATE_LIMITED", message: "later" },
-    { type: "SYNC_FAILED", repositoryId: "r", repositoryName: "a/b", reason: "NOT_FOUND", message: "gone" },
-    { type: "SYNC_FAILED", repositoryId: "r", repositoryName: "a/b", reason: "ERROR", message: "boom" },
+    {
+      type: "SYNC_COMPLETED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      result: "UPDATED",
+      newReleases: 2,
+    },
+    {
+      type: "SYNC_COMPLETED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      result: "NOT_MODIFIED",
+      newReleases: 0,
+    },
+    {
+      type: "SYNC_FAILED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      reason: "RATE_LIMITED",
+      message: "later",
+    },
+    {
+      type: "SYNC_FAILED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      reason: "NOT_FOUND",
+      message: "gone",
+    },
+    {
+      type: "SYNC_FAILED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      reason: "ERROR",
+      message: "boom",
+    },
     { type: "HISTORY_BACKFILLED", repositoryId: "r", repositoryName: "a/b", added: 80 },
     { type: "DEPS_SCAN_COMPLETED", projectId: "p", fullName: "a/b", outdated: 3, majors: 1 },
-    { type: "DEPS_SCAN_FAILED", projectId: "p", fullName: "a/b", message: "Install the GitHub App" },
+    {
+      type: "DEPS_SCAN_FAILED",
+      projectId: "p",
+      fullName: "a/b",
+      message: "Install the GitHub App",
+    },
     {
       type: "DEPS_PULL_REQUEST_UPDATED",
       projectId: "p",
@@ -146,7 +197,12 @@ describe(parseRealtimeEvent, () => {
   });
 
   it.each(events)("strips unknown extra fields from $type ($state$result$reason)", (event) => {
-    const raw = JSON.stringify({ ...event, extra: "should-not-leak", admin: true, nested: { a: 1 } });
+    const raw = JSON.stringify({
+      ...event,
+      extra: "should-not-leak",
+      admin: true,
+      nested: { a: 1 },
+    });
     const parsed = parseRealtimeEvent(raw);
     expect(parsed).toStrictEqual(event);
     expect(parsed).not.toHaveProperty("extra");
@@ -159,7 +215,12 @@ describe(parseRealtimeEvent, () => {
     "null",
     "[]",
     JSON.stringify({ type: "UNKNOWN", repositoryId: "r", repositoryName: "a/b" }),
-    JSON.stringify({ type: "NEW_RELEASE", repositoryId: "r", repositoryName: "a/b", tagName: "v1" }),
+    JSON.stringify({
+      type: "NEW_RELEASE",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      tagName: "v1",
+    }),
     JSON.stringify({
       type: "SYNC_COMPLETED",
       repositoryId: "r",
@@ -181,16 +242,68 @@ describe(parseRealtimeEvent, () => {
       result: "UPDATED",
       newReleases: null,
     }),
-    JSON.stringify({ type: "SYNC_FAILED", repositoryId: "r", repositoryName: "a/b", reason: "NOPE", message: "x" }),
-    JSON.stringify({ type: "SYNC_FAILED", repositoryId: "r", repositoryName: "a/b", reason: "ERROR" }),
-    JSON.stringify({ type: "SYNC_FAILED", repositoryId: "r", repositoryName: "a/b", reason: "ERROR", message: 123 }),
+    JSON.stringify({
+      type: "SYNC_FAILED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      reason: "NOPE",
+      message: "x",
+    }),
+    JSON.stringify({
+      type: "SYNC_FAILED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      reason: "ERROR",
+    }),
+    JSON.stringify({
+      type: "SYNC_FAILED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      reason: "ERROR",
+      message: 123,
+    }),
     JSON.stringify({ type: "SYNC_STARTED", repositoryId: 1, repositoryName: "a/b" }),
-    JSON.stringify({ type: "HISTORY_BACKFILLED", repositoryId: "r", repositoryName: "a/b", added: "80" }),
-    JSON.stringify({ type: "DEPS_SCAN_COMPLETED", projectId: "p", fullName: "a/b", outdated: -1, majors: 0 }),
-    JSON.stringify({ type: "DEPS_SCAN_COMPLETED", projectId: "p", fullName: "a/b", outdated: 1.5, majors: 0 }),
-    JSON.stringify({ type: "DEPS_SCAN_COMPLETED", projectId: "p", fullName: "a/b", outdated: 0, majors: -1 }),
-    JSON.stringify({ type: "DEPS_SCAN_COMPLETED", projectId: "p", fullName: "a/b", outdated: 0, majors: "1" }),
-    JSON.stringify({ type: "DEPS_SCAN_COMPLETED", repositoryId: "r", repositoryName: "a/b", outdated: 1, majors: 0 }),
+    JSON.stringify({
+      type: "HISTORY_BACKFILLED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      added: "80",
+    }),
+    JSON.stringify({
+      type: "DEPS_SCAN_COMPLETED",
+      projectId: "p",
+      fullName: "a/b",
+      outdated: -1,
+      majors: 0,
+    }),
+    JSON.stringify({
+      type: "DEPS_SCAN_COMPLETED",
+      projectId: "p",
+      fullName: "a/b",
+      outdated: 1.5,
+      majors: 0,
+    }),
+    JSON.stringify({
+      type: "DEPS_SCAN_COMPLETED",
+      projectId: "p",
+      fullName: "a/b",
+      outdated: 0,
+      majors: -1,
+    }),
+    JSON.stringify({
+      type: "DEPS_SCAN_COMPLETED",
+      projectId: "p",
+      fullName: "a/b",
+      outdated: 0,
+      majors: "1",
+    }),
+    JSON.stringify({
+      type: "DEPS_SCAN_COMPLETED",
+      repositoryId: "r",
+      repositoryName: "a/b",
+      outdated: 1,
+      majors: 0,
+    }),
     JSON.stringify({ type: "DEPS_SCAN_FAILED", projectId: "p", fullName: "a/b" }),
     JSON.stringify({
       type: "DEPS_PULL_REQUEST_UPDATED",
@@ -282,7 +395,9 @@ describe(parseRealtimeEvent, () => {
 describe(readBackfillConfig, () => {
   it("uses the documented defaults and ignores whitespace-only env vars", () => {
     expect(readBackfillConfig({})).toStrictEqual(BACKFILL_DEFAULTS);
-    expect(readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "   " })).toStrictEqual(BACKFILL_DEFAULTS);
+    expect(readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "   " })).toStrictEqual(
+      BACKFILL_DEFAULTS,
+    );
     expect(BACKFILL_DEFAULTS).toStrictEqual({
       defaultTarget: 100,
       maxAgeDays: 365,
@@ -310,24 +425,36 @@ describe(readBackfillConfig, () => {
       deepCooldownMinutes: 5,
     });
 
-    expect(readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "0" })).toMatchObject({ hardCap: 1, defaultTarget: 1 });
+    expect(readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "0" })).toMatchObject({
+      hardCap: 1,
+      defaultTarget: 1,
+    });
   });
 
   it("rejects invalid or float values", () => {
-    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "-1" })).toThrow(/RELEASE_BACKFILL_HARD_CAP/u);
-    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "10.5" })).toThrow(/RELEASE_BACKFILL_HARD_CAP/u);
-    expect(() => readBackfillConfig({ RELEASE_BACKFILL_MIN_QUOTA: "lots" })).toThrow(/RELEASE_BACKFILL_MIN_QUOTA/u);
+    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "-1" })).toThrow(
+      /RELEASE_BACKFILL_HARD_CAP/u,
+    );
+    expect(() => readBackfillConfig({ RELEASE_BACKFILL_HARD_CAP: "10.5" })).toThrow(
+      /RELEASE_BACKFILL_HARD_CAP/u,
+    );
+    expect(() => readBackfillConfig({ RELEASE_BACKFILL_MIN_QUOTA: "lots" })).toThrow(
+      /RELEASE_BACKFILL_MIN_QUOTA/u,
+    );
   });
 });
 
 describe(applyBackfillOverrides, () => {
   it("keeps the base values without overrides or with NaN/Infinity", () => {
     expect(applyBackfillOverrides(BACKFILL_DEFAULTS, null)).toStrictEqual(BACKFILL_DEFAULTS);
-    expect(applyBackfillOverrides(BACKFILL_DEFAULTS, { hardCap: null, deepStep: undefined })).toStrictEqual(
-      BACKFILL_DEFAULTS,
-    );
     expect(
-      applyBackfillOverrides(BACKFILL_DEFAULTS, { hardCap: Number.NaN, maxAgeDays: Number.POSITIVE_INFINITY }),
+      applyBackfillOverrides(BACKFILL_DEFAULTS, { hardCap: null, deepStep: undefined }),
+    ).toStrictEqual(BACKFILL_DEFAULTS);
+    expect(
+      applyBackfillOverrides(BACKFILL_DEFAULTS, {
+        hardCap: Number.NaN,
+        maxAgeDays: Number.POSITIVE_INFINITY,
+      }),
     ).toStrictEqual(BACKFILL_DEFAULTS);
   });
 
@@ -349,7 +476,11 @@ describe(applyBackfillOverrides, () => {
   });
 
   it("clamps lower and upper out-of-range values from hand-edited rows", () => {
-    const low = applyBackfillOverrides(BACKFILL_DEFAULTS, { hardCap: 0, deepStep: -5, minQuota: 2.7 });
+    const low = applyBackfillOverrides(BACKFILL_DEFAULTS, {
+      hardCap: 0,
+      deepStep: -5,
+      minQuota: 2.7,
+    });
     expect(low).toMatchObject({ hardCap: 1, defaultTarget: 1, deepStep: 1, minQuota: 2 });
 
     const high = applyBackfillOverrides(BACKFILL_DEFAULTS, {

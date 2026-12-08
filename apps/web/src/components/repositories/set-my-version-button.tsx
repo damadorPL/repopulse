@@ -37,7 +37,10 @@ export const SetMyVersionButton = ({
   const set = () => {
     startTransition(async () => {
       setMine(true);
-      const result = await updateSubscriptionSettingsAction({ subscriptionId, currentVersion: tagName });
+      const result = await updateSubscriptionSettingsAction({
+        subscriptionId,
+        currentVersion: tagName,
+      });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
@@ -56,7 +59,10 @@ export const SetMyVersionButton = ({
   const clear = () => {
     startTransition(async () => {
       setMine(false);
-      const result = await updateSubscriptionSettingsAction({ subscriptionId, currentVersion: null });
+      const result = await updateSubscriptionSettingsAction({
+        subscriptionId,
+        currentVersion: null,
+      });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
@@ -74,7 +80,11 @@ export const SetMyVersionButton = ({
     return (
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" title="Manage your tracked version for this repository">
+          <Button
+            variant="outline"
+            size="sm"
+            title="Manage your tracked version for this repository"
+          >
             <CheckIcon />
             Your version
           </Button>
@@ -82,16 +92,21 @@ export const SetMyVersionButton = ({
         <PopoverContent align="start" className="w-72 space-y-3 p-3.5">
           <div className="space-y-1">
             <p className="text-sm font-medium">
-              Your version: <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-xs">{tagName}</code>
+              Your version:{" "}
+              <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-xs">{tagName}</code>
             </p>
             <p className="text-xs text-muted-foreground">
-              Tracks the version of {fullName} you currently run. Newer releases are marked “Newer than yours” in the
-              feed, and Tracked Repositories shows how far behind you are (filter by “My version” to see them all).
+              Tracks the version of {fullName} you currently run. Newer releases are marked “Newer
+              than yours” in the feed, and Tracked Repositories shows how far behind you are (filter
+              by “My version” to see them all).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link href={repositorySettingsHref(fullName, undefined, "my-version")} prefetch={false}>
+              <Link
+                href={repositorySettingsHref(fullName, undefined, "my-version")}
+                prefetch={false}
+              >
                 Edit in settings
               </Link>
             </Button>

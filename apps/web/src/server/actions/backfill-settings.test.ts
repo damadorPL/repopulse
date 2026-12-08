@@ -50,7 +50,8 @@ vi.mock("@/server/backfill-settings", async (importOriginal) => ({
 vi.mock("@/server/realtime", () => ({ isRealtimeConfigured }));
 
 const { getCurrentUserOrThrow } = await import("@/lib/auth");
-const { reapplyBackfillSettingsAction, saveBackfillSettingsAction } = await import("./backfill-settings");
+const { reapplyBackfillSettingsAction, saveBackfillSettingsAction } =
+  await import("./backfill-settings");
 
 const validInput = {
   defaultTarget: 200,
@@ -78,7 +79,10 @@ describe("backfill-settings actions", () => {
         ok: false,
         error: { code: "FORBIDDEN" },
       });
-      await expect(reapplyBackfillSettingsAction()).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+      await expect(reapplyBackfillSettingsAction()).resolves.toMatchObject({
+        ok: false,
+        error: { code: "FORBIDDEN" },
+      });
 
       vi.mocked(getCurrentUserOrThrow).mockRejectedValue(new UnauthorizedError("Not signed in"));
       await expect(saveBackfillSettingsAction(validInput)).resolves.toMatchObject({
@@ -94,7 +98,9 @@ describe("backfill-settings actions", () => {
 
   describe("saveBackfillSettingsAction", () => {
     it("validates bounds and rejects defaultTarget > effective.hardCap", async () => {
-      await expect(saveBackfillSettingsAction({ ...validInput, defaultTarget: -1 })).resolves.toMatchObject({
+      await expect(
+        saveBackfillSettingsAction({ ...validInput, defaultTarget: -1 }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
@@ -145,7 +151,9 @@ describe("backfill-settings actions", () => {
     it("updates candidates to QUEUED, enqueues jobs, and tolerates a mid-loop queue error", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       prisma.repository.findMany.mockResolvedValueOnce([{ id: "r1" }, { id: "r2" }, { id: "r3" }]);
-      enqueueReleaseBackfill.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Redis timeout"));
+      enqueueReleaseBackfill
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error("Redis timeout"));
 
       const result = await reapplyBackfillSettingsAction();
       expect(result).toStrictEqual({ ok: true, data: { queued: 3 } });

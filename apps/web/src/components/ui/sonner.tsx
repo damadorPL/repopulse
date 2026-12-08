@@ -18,7 +18,9 @@ const DEFAULT_TOAST_DURATION_MS = 15_000;
 
 const Toaster = ({ duration = DEFAULT_TOAST_DURATION_MS, ...props }: ToasterProps) => {
   const { theme } = useTheme();
-  return <Sonner theme={theme} className="group" style={TOASTER_STYLE} duration={duration} {...props} />;
+  return (
+    <Sonner theme={theme} className="group" style={TOASTER_STYLE} duration={duration} {...props} />
+  );
 };
 
 export { Toaster };

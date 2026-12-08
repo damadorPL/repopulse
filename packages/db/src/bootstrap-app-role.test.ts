@@ -33,7 +33,9 @@ const createMockRunner = (
     }
     return 0;
   });
-  const transaction = vi.fn(async <T>(fn: (innerTx: BootstrapSqlTx) => Promise<T>): Promise<T> => await fn(tx));
+  const transaction = vi.fn(
+    async <T>(fn: (innerTx: BootstrapSqlTx) => Promise<T>): Promise<T> => await fn(tx),
+  );
   const runner: BootstrapSqlRunner = {
     queryRawUnsafe: queryRawUnsafe as unknown as BootstrapSqlRunner["queryRawUnsafe"],
     executeRawUnsafe,
@@ -56,7 +58,9 @@ describe(bootstrapAppRole, () => {
     expect(result).toStrictEqual({ status: "skipped-no-password" });
     expect(runner.queryRawUnsafe).not.toHaveBeenCalled();
     expect(runner.transaction).not.toHaveBeenCalled();
-    expect(infoSpy).toHaveBeenCalledWith("[db-bootstrap] POSTGRES_APP_PASSWORD not set; skipping runtime role setup");
+    expect(infoSpy).toHaveBeenCalledWith(
+      "[db-bootstrap] POSTGRES_APP_PASSWORD not set; skipping runtime role setup",
+    );
   });
 
   it("rejects invalid POSTGRES_APP_USER identifiers", async () => {

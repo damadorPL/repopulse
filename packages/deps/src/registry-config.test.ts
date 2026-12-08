@@ -57,7 +57,9 @@ describe("applyRegistryPolicy: publicRegistry URL validation", () => {
     ["non-root path", "https://registry.npmjs.org/custom"],
     ["not a URL", ":::invalid:::"],
   ])("rejects npm registry URL with %s", (_label, url) => {
-    expect(check("NPM", { ".npmrc": `registry=${url}\n` }, ["react"])).toStrictEqual({ react: false });
+    expect(check("NPM", { ".npmrc": `registry=${url}\n` }, ["react"])).toStrictEqual({
+      react: false,
+    });
   });
 
   it.each([
@@ -70,21 +72,27 @@ describe("applyRegistryPolicy: publicRegistry URL validation", () => {
     ["wrong path /pypi", "https://pypi.org/pypi"],
     ["extra path segment", "https://pypi.org/simple/extra"],
   ])("rejects PyPI index URL with %s", (_label, url) => {
-    expect(check("PYPI", { "uv.toml": `index-url = "${url}"\n` }, ["requests"])).toStrictEqual({ requests: false });
+    expect(check("PYPI", { "uv.toml": `index-url = "${url}"\n` }, ["requests"])).toStrictEqual({
+      requests: false,
+    });
   });
 
   it("accepts official npm/yarn and PyPI simple URLs with optional trailing slashes and quotes", () => {
-    expect(check("NPM", { ".npmrc": 'registry = "https://registry.npmjs.org///"\n' }, ["react"])).toStrictEqual({
+    expect(
+      check("NPM", { ".npmrc": 'registry = "https://registry.npmjs.org///"\n' }, ["react"]),
+    ).toStrictEqual({
       react: true,
     });
-    expect(check("NPM", { ".yarnrc": 'registry "https://registry.yarnpkg.com/"\n' }, ["react"])).toStrictEqual({
+    expect(
+      check("NPM", { ".yarnrc": 'registry "https://registry.yarnpkg.com/"\n' }, ["react"]),
+    ).toStrictEqual({
       react: true,
     });
-    expect(check("PYPI", { "uv.toml": 'index-url = "https://pypi.python.org/simple/"\n' }, ["requests"])).toStrictEqual(
-      {
-        requests: true,
-      },
-    );
+    expect(
+      check("PYPI", { "uv.toml": 'index-url = "https://pypi.python.org/simple/"\n' }, ["requests"]),
+    ).toStrictEqual({
+      requests: true,
+    });
   });
 });
 
@@ -111,23 +119,34 @@ describe("applyRegistryPolicy: fail-closed and NPM scope handling", () => {
   });
 
   it("fails closed when npmScopes / scopes / registries is not a record", () => {
-    expect(check("NPM", { ".yarnrc.yml": "npmScopes:\n  - not-a-map\n" }, ["react"])).toStrictEqual({ react: false });
-    expect(check("NPM", { "bunfig.toml": '[install]\nscopes = "not-a-table"\n' }, ["react"])).toStrictEqual({
+    expect(check("NPM", { ".yarnrc.yml": "npmScopes:\n  - not-a-map\n" }, ["react"])).toStrictEqual(
+      { react: false },
+    );
+    expect(
+      check("NPM", { "bunfig.toml": '[install]\nscopes = "not-a-table"\n' }, ["react"]),
+    ).toStrictEqual({
       react: false,
     });
-    expect(check("NPM", { "pnpm-workspace.yaml": "registries: 123\n" }, ["react"])).toStrictEqual({ react: false });
+    expect(check("NPM", { "pnpm-workspace.yaml": "registries: 123\n" }, ["react"])).toStrictEqual({
+      react: false,
+    });
   });
 
   it("lets an auth-only scope inherit the default registry", () => {
-    const authOnlyScope = "npmScopes:\n  scope:\n    npmAlwaysAuth: true\n    npmAuthToken: secret\n";
+    const authOnlyScope =
+      "npmScopes:\n  scope:\n    npmAlwaysAuth: true\n    npmAuthToken: secret\n";
     expect(
-      check("NPM", { ".yarnrc.yml": `npmRegistryServer: https://registry.npmjs.org\n${authOnlyScope}` }),
+      check("NPM", {
+        ".yarnrc.yml": `npmRegistryServer: https://registry.npmjs.org\n${authOnlyScope}`,
+      }),
     ).toStrictEqual({
       "@scope/pkg": true,
       react: true,
     });
     expect(
-      check("NPM", { ".yarnrc.yml": `npmRegistryServer: https://private.example.com\n${authOnlyScope}` }),
+      check("NPM", {
+        ".yarnrc.yml": `npmRegistryServer: https://private.example.com\n${authOnlyScope}`,
+      }),
     ).toStrictEqual({
       "@scope/pkg": false,
       react: false,
@@ -146,17 +165,27 @@ describe("applyRegistryPolicy: fail-closed and NPM scope handling", () => {
 describe("applyRegistryPolicy: Python pip.conf, uv and Poetry rules", () => {
   it("applies pip.conf settings in [global], [install] and [download] but ignores other sections", () => {
     expect(
-      check("PYPI", { "pip.conf": "[freeze]\nindex-url = https://private.example.com/simple\n" }, ["requests"]),
+      check("PYPI", { "pip.conf": "[freeze]\nindex-url = https://private.example.com/simple\n" }, [
+        "requests",
+      ]),
     ).toStrictEqual({ requests: true });
 
     for (const section of ["global", "install", "download"]) {
       expect(
-        check("PYPI", { "pip.conf": `[${section}]\nindex-url = https://private.example.com/simple\n` }, ["requests"]),
+        check(
+          "PYPI",
+          { "pip.conf": `[${section}]\nindex-url = https://private.example.com/simple\n` },
+          ["requests"],
+        ),
       ).toStrictEqual({ requests: false });
     }
 
     expect(
-      check("PYPI", { "pip.conf": "[install]\nfind-links = https://private.example.com/wheels\n" }, ["requests"]),
+      check(
+        "PYPI",
+        { "pip.conf": "[install]\nfind-links = https://private.example.com/wheels\n" },
+        ["requests"],
+      ),
     ).toStrictEqual({ requests: false });
   });
 
@@ -181,10 +210,12 @@ name = "private"
 url = "https://private.example.com/simple"
 explicit = false
 `;
-    expect(check("PYPI", { "uv.toml": implicitIndex }, ["requests", "internal-pkg"])).toStrictEqual({
-      requests: false,
-      "internal-pkg": false,
-    });
+    expect(check("PYPI", { "uv.toml": implicitIndex }, ["requests", "internal-pkg"])).toStrictEqual(
+      {
+        requests: false,
+        "internal-pkg": false,
+      },
+    );
   });
 
   it("distinguishes Poetry source priority = 'explicit' vs 'primary' / 'supplemental'", () => {
@@ -194,7 +225,9 @@ name = "private"
 url = "https://private.example.com/simple"
 priority = "explicit"
 `;
-    expect(check("PYPI", { "pyproject.toml": explicitPoetry }, ["requests"])).toStrictEqual({ requests: true });
+    expect(check("PYPI", { "pyproject.toml": explicitPoetry }, ["requests"])).toStrictEqual({
+      requests: true,
+    });
 
     for (const priority of ["primary", "supplemental"]) {
       const nonExplicit = `
@@ -203,7 +236,9 @@ name = "private"
 url = "https://private.example.com/simple"
 priority = "${priority}"
 `;
-      expect(check("PYPI", { "pyproject.toml": nonExplicit }, ["requests"])).toStrictEqual({ requests: false });
+      expect(check("PYPI", { "pyproject.toml": nonExplicit }, ["requests"])).toStrictEqual({
+        requests: false,
+      });
     }
   });
 

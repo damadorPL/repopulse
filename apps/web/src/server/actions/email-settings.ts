@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { encryptToken, INSTANCE_SETTINGS_ID, prisma, SmtpPasswordUnreadableError } from "@repopulse/db";
+import {
+  encryptToken,
+  INSTANCE_SETTINGS_ID,
+  prisma,
+  SmtpPasswordUnreadableError,
+} from "@repopulse/db";
 import {
   buildTestRelease,
   dispatchNotification,
@@ -30,7 +35,10 @@ const testInput = z.object({
     .string()
     .trim()
     .max(320)
-    .refine((v) => !v || emailSchema.safeParse(v).success, "Enter a valid email address, or leave it empty")
+    .refine(
+      (v) => !v || emailSchema.safeParse(v).success,
+      "Enter a valid email address, or leave it empty",
+    )
     .default(""),
 });
 
@@ -47,7 +55,9 @@ const revalidateEmailSettings = (): void => {
  * Saves the SMTP server used for every email notification (web "Send Test" and the worker).
  * The password is AES-256-GCM encrypted; an empty password keeps the saved one.
  */
-export const saveSmtpSettingsAction = async (input: SmtpSettingsInput): Promise<ActionResult<SmtpSettingsView>> => {
+export const saveSmtpSettingsAction = async (
+  input: SmtpSettingsInput,
+): Promise<ActionResult<SmtpSettingsView>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = smtpSettingsInput.safeParse(input);
@@ -111,7 +121,9 @@ export const removeSmtpSettingsAction = async (): Promise<ActionResult<SmtpSetti
  * Sends the sample release email through the saved SMTP settings right away, to `to` or the
  * super admin's own address.
  */
-export const sendSmtpTestEmailAction = async (input: { to?: string }): Promise<ActionResult<{ to: string }>> => {
+export const sendSmtpTestEmailAction = async (input: {
+  to?: string;
+}): Promise<ActionResult<{ to: string }>> => {
   try {
     const admin = await getSuperAdminOrThrow();
     const parsed = testInput.safeParse(input);
@@ -143,7 +155,11 @@ export const sendSmtpTestEmailAction = async (input: { to?: string }): Promise<A
     try {
       const result = await dispatchNotification(
         {
-          rule: { id: "smtp-settings-test", channel: "EMAIL_INSTANT", destinationUrl: parsed.data.to || null },
+          rule: {
+            id: "smtp-settings-test",
+            channel: "EMAIL_INSTANT",
+            destinationUrl: parsed.data.to || null,
+          },
           release,
           repository,
           user: { id: admin.id, email: admin.email, name: admin.name },

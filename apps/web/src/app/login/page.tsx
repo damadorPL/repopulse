@@ -13,15 +13,19 @@ export const metadata: Metadata = { title: "Sign in · RepoPulse" };
 const ERROR_MESSAGES: Record<string, string> = {
   AccessDenied: "Access was denied. Please authorize the RepoPulse GitHub app to continue.",
   access_denied: "Access was denied. Please authorize the RepoPulse GitHub app to continue.",
-  Configuration: "Sign-in is misconfigured on the server. Check the AUTH_* environment variables and database.",
+  Configuration:
+    "Sign-in is misconfigured on the server. Check the AUTH_* environment variables and database.",
   Verification: "The sign-in link is no longer valid.",
-  InviteRequired: "RepoPulse is invite-only. Ask the super admin for an invite link to create an account.",
-  InviteInvalid: "That invite link is invalid, has already been used, or has expired. Ask for a new one.",
+  InviteRequired:
+    "RepoPulse is invite-only. Ask the super admin for an invite link to create an account.",
+  InviteInvalid:
+    "That invite link is invalid, has already been used, or has expired. Ask for a new one.",
 };
 
 type SearchParams = Promise<{ callbackUrl?: string | string[]; error?: string | string[] }>;
 
-const first = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value);
+const first = (value: string | string[] | undefined): string | undefined =>
+  Array.isArray(value) ? value[0] : value;
 
 const LoginPage = async ({ searchParams }: { searchParams: SearchParams }) => {
   const params = await searchParams;
@@ -78,7 +82,8 @@ const LoginPage = async ({ searchParams }: { searchParams: SearchParams }) => {
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Requests <code>read:user</code> and <code>user:email</code>. Your token is stored encrypted.
+          Requests <code>read:user</code> and <code>user:email</code>. Your token is stored
+          encrypted.
         </p>
       </section>
     </main>

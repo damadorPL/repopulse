@@ -20,7 +20,13 @@ import type { GitHubQuotaResult } from "@/server/queries/github-quota";
 
 const numberFormat = new Intl.NumberFormat("en");
 
-export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitHubQuotaResult; minQuota: number }) => {
+export const GitHubQuotaCard = ({
+  initialQuota,
+  minQuota,
+}: {
+  initialQuota: GitHubQuotaResult;
+  minQuota: number;
+}) => {
   const [quotaResult, setQuotaResult] = useState<GitHubQuotaResult>(initialQuota);
   const [pending, startTransition] = useTransition();
 
@@ -41,7 +47,10 @@ export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitH
 
   if (!quotaResult.ok) {
     return (
-      <section aria-labelledby="quota-heading" className="space-y-3 rounded-lg border bg-card p-4 sm:p-5">
+      <section
+        aria-labelledby="quota-heading"
+        className="space-y-3 rounded-lg border bg-card p-4 sm:p-5"
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <GaugeIcon className="size-4 text-muted-foreground" aria-hidden />
@@ -49,7 +58,14 @@ export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitH
               GitHub API quota
             </h3>
           </div>
-          <Button type="button" variant="outline" size="sm" onClick={refresh} disabled={pending} className="gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            disabled={pending}
+            className="gap-1.5"
+          >
             {pending ? (
               <LoaderCircleIcon className="size-3.5 motion-safe:animate-spin" />
             ) : (
@@ -72,7 +88,9 @@ export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitH
   const quota = quotaResult.data;
   const isBelowMin = quota.remaining <= minQuota;
   const percentage =
-    quota.limit > 0 ? Math.max(0, Math.min(100, Math.round((quota.remaining / quota.limit) * 100))) : 0;
+    quota.limit > 0
+      ? Math.max(0, Math.min(100, Math.round((quota.remaining / quota.limit) * 100)))
+      : 0;
 
   let barColor = "bg-emerald-500";
   if (isBelowMin) {
@@ -82,7 +100,10 @@ export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitH
   }
 
   return (
-    <section aria-labelledby="quota-heading" className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="quota-heading"
+      className="space-y-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <GaugeIcon className="size-4 text-muted-foreground" aria-hidden />
@@ -132,8 +153,12 @@ export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitH
         <div className="rounded-md border bg-muted/30 p-3">
           <span className="text-xs text-muted-foreground">Remaining quota</span>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-semibold tabular-nums">{numberFormat.format(quota.remaining)}</span>
-            <span className="text-xs text-muted-foreground tabular-nums">/ {numberFormat.format(quota.limit)}</span>
+            <span className="text-2xl font-semibold tabular-nums">
+              {numberFormat.format(quota.remaining)}
+            </span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              / {numberFormat.format(quota.limit)}
+            </span>
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
             {numberFormat.format(quota.used)} requests used this hour ({100 - percentage}%)
@@ -153,7 +178,9 @@ export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitH
         <div className="rounded-md border bg-muted/30 p-3">
           <span className="text-xs text-muted-foreground">Minimum quota threshold</span>
           <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-2xl font-semibold tabular-nums">{numberFormat.format(minQuota)}</span>
+            <span className="text-2xl font-semibold tabular-nums">
+              {numberFormat.format(minQuota)}
+            </span>
             <span className="text-xs text-muted-foreground">requests</span>
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">
@@ -169,14 +196,18 @@ export const GitHubQuotaCard = ({ initialQuota, minQuota }: { initialQuota: GitH
           <span className="font-mono tabular-nums">{percentage}%</span>
         </div>
         <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-          <div className={cn("h-full transition-all duration-300", barColor)} style={{ width: `${percentage}%` }} />
+          <div
+            className={cn("h-full transition-all duration-300", barColor)}
+            style={{ width: `${percentage}%` }}
+          />
         </div>
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Live rate limit from GitHub for this instance. History backfill jobs automatically pause when the remaining
-        quota drops below {numberFormat.format(minQuota)} requests to avoid starving regular polling. Accessing the rate
-        limit endpoint does not count against your quota.
+        Live rate limit from GitHub for this instance. History backfill jobs automatically pause
+        when the remaining quota drops below {numberFormat.format(minQuota)} requests to avoid
+        starving regular polling. Accessing the rate limit endpoint does not count against your
+        quota.
       </p>
     </section>
   );

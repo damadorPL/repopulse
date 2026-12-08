@@ -9,7 +9,11 @@ import { cn } from "@/lib/utils";
 
 import { useTheme } from "./theme-provider";
 
-const ICONS: Record<ThemePreference, LucideIcon> = { system: MonitorIcon, light: SunIcon, dark: MoonIcon };
+const ICONS: Record<ThemePreference, LucideIcon> = {
+  system: MonitorIcon,
+  light: SunIcon,
+  dark: MoonIcon,
+};
 
 /** System / Light / Dark segmented control, shown in the account menu. */
 export const ThemeSwitcher = ({ className }: { className?: string }) => {
@@ -20,7 +24,11 @@ export const ThemeSwitcher = ({ className }: { className?: string }) => {
       <span id="theme-switcher-label" className="text-sm">
         Theme
       </span>
-      <div role="radiogroup" aria-labelledby="theme-switcher-label" className="flex rounded-md border bg-muted p-0.5">
+      <div
+        role="radiogroup"
+        aria-labelledby="theme-switcher-label"
+        className="flex rounded-md border bg-muted p-0.5"
+      >
         {THEME_OPTIONS.map(({ value, label }) => {
           const Icon = ICONS[value];
           const selected = theme === value;

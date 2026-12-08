@@ -4,7 +4,12 @@ import { createOctokit, getRateLimitInfo, isGitHubHttpError } from "./client.js"
 import type { ResponseHeaders } from "./client.js";
 import { classifySemver } from "./parser.js";
 import type { SemverType } from "./parser.js";
-import { GitHubRateLimitError, GitHubRepositoryNotFoundError, parseRetryAfter, toRateLimitError } from "./poller.js";
+import {
+  GitHubRateLimitError,
+  GitHubRepositoryNotFoundError,
+  parseRetryAfter,
+  toRateLimitError,
+} from "./poller.js";
 import { trimTrailingChar } from "./text.js";
 
 /** Tags read per poll (the tag counterpart of `RELEASES_PAGE_SIZE`). */
@@ -122,7 +127,8 @@ interface RecentTagsResponse {
   repository: { refs: { nodes: GraphqlTagNode[] } | null } | null;
 }
 
-const isCommit = (target: { __typename: string }): target is GraphqlCommit => target.__typename === "Commit";
+const isCommit = (target: { __typename: string }): target is GraphqlCommit =>
+  target.__typename === "Commit";
 
 /** Tags pointing at a commit (directly or through an annotated tag). Tags of trees/blobs are skipped. */
 export const mapGraphqlTag = (node: GraphqlTagNode): GitTag | null => {
@@ -151,7 +157,9 @@ export const mapGraphqlTag = (node: GraphqlTagNode): GitTag | null => {
       commitDate: new Date(commit.committedDate),
       message,
       taggerDate:
-        taggerDateRaw !== undefined && taggerDateRaw !== null && taggerDateRaw !== "" ? new Date(taggerDateRaw) : null,
+        taggerDateRaw !== undefined && taggerDateRaw !== null && taggerDateRaw !== ""
+          ? new Date(taggerDateRaw)
+          : null,
     };
   }
   return null;
@@ -164,14 +172,22 @@ interface GraphqlErrorLike {
 }
 
 const isGraphqlResponseError = (error: unknown): error is GraphqlErrorLike =>
-  typeof error === "object" && error !== null && (error as { name?: unknown }).name === "GraphqlResponseError";
+  typeof error === "object" &&
+  error !== null &&
+  (error as { name?: unknown }).name === "GraphqlResponseError";
 
 /** Converts GraphQL and HTTP errors into the same typed errors as the REST helpers. */
-const rethrowTagError: (error: unknown, owner: string, name: string) => never = (error, owner, name) => {
+const rethrowTagError: (error: unknown, owner: string, name: string) => never = (
+  error,
+  owner,
+  name,
+) => {
   if (isGraphqlResponseError(error)) {
     const types = new Set((error.errors ?? []).map((e) => e.type));
     if (types.has("RATE_LIMITED")) {
-      throw new GitHubRateLimitError(getRateLimitInfo(error.headers).resetAt ?? parseRetryAfter(error.headers));
+      throw new GitHubRateLimitError(
+        getRateLimitInfo(error.headers).resetAt ?? parseRetryAfter(error.headers),
+      );
     }
     if (types.has("NOT_FOUND")) {
       throw new GitHubRepositoryNotFoundError(owner, name);
@@ -211,7 +227,9 @@ export const fetchRecentTags = async (params: {
     if (!data.repository) {
       throw new GitHubRepositoryNotFoundError(owner, name);
     }
-    return (data.repository.refs?.nodes ?? []).map(mapGraphqlTag).filter((tag): tag is GitTag => tag !== null);
+    return (data.repository.refs?.nodes ?? [])
+      .map(mapGraphqlTag)
+      .filter((tag): tag is GitTag => tag !== null);
   } catch (error) {
     if (error instanceof GitHubRepositoryNotFoundError) {
       throw error;
@@ -227,16 +245,24 @@ export const fetchRecentTags = async (params: {
 /** First line of a commit or tag message, trimmed and capped at 200 characters. */
 export const subjectOf = (message: string): string => {
   const subject = message.split(/\r?\n/u, 1)[0]?.trim() ?? "";
-  return subject.length > SUBJECT_MAX_LENGTH ? `${subject.slice(0, SUBJECT_MAX_LENGTH - 1)}…` : subject;
+  return subject.length > SUBJECT_MAX_LENGTH
+    ? `${subject.slice(0, SUBJECT_MAX_LENGTH - 1)}…`
+    : subject;
 };
 
 interface CompareResponseData {
   html_url: string;
   total_commits: number;
-  commits: { sha: string; html_url: string; commit: { message: string }; author: { login: string } | null }[];
+  commits: {
+    sha: string;
+    html_url: string;
+    commit: { message: string };
+    author: { login: string } | null;
+  }[];
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 const parseCompareData = (raw: unknown): CompareResponseData => {
   if (
@@ -252,9 +278,14 @@ const parseCompareData = (raw: unknown): CompareResponseData => {
     if (!isRecord(entry) || typeof entry.sha !== "string" || typeof entry.html_url !== "string") {
       continue;
     }
-    const message = isRecord(entry.commit) && typeof entry.commit.message === "string" ? entry.commit.message : "";
+    const message =
+      isRecord(entry.commit) && typeof entry.commit.message === "string"
+        ? entry.commit.message
+        : "";
     const author =
-      isRecord(entry.author) && typeof entry.author.login === "string" ? { login: entry.author.login } : null;
+      isRecord(entry.author) && typeof entry.author.login === "string"
+        ? { login: entry.author.login }
+        : null;
     commits.push({ sha: entry.sha, html_url: entry.html_url, commit: { message }, author });
   }
   return { html_url: raw.html_url, total_commits: raw.total_commits, commits };
@@ -304,7 +335,12 @@ export const compareCommits = async (params: {
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-const commitLine = (commit: { sha: string; subject: string; htmlUrl: string; authorLogin?: string | null }): string => {
+const commitLine = (commit: {
+  sha: string;
+  subject: string;
+  htmlUrl: string;
+  authorLogin?: string | null;
+}): string => {
   const author =
     commit.authorLogin !== undefined && commit.authorLogin !== null && commit.authorLogin !== ""
       ? ` — @${commit.authorLogin}`

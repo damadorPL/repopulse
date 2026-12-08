@@ -15,7 +15,11 @@ import { MAX_DEPENDENCY_PROJECTS_PER_USER } from "@repopulse/deps/limits";
 import { AddDependencyProjectsDialog } from "@/components/dependencies/add-dependency-projects-dialog";
 import { CheckNowButton } from "@/components/dependencies/check-now-button";
 import { DependencyListToolbar } from "@/components/dependencies/dependency-list-toolbar";
-import { DepsDisabledNotice, DepsWorkerMissingNotice, OutdatedCounts } from "@/components/dependencies/deps-notices";
+import {
+  DepsDisabledNotice,
+  DepsWorkerMissingNotice,
+  OutdatedCounts,
+} from "@/components/dependencies/deps-notices";
 import { ProjectPullRequestButton } from "@/components/dependencies/project-pull-request-button";
 import { RelativeTime } from "@/components/feed/relative-time";
 import { RepoAvatar } from "@/components/feed/repo-avatar";
@@ -29,7 +33,11 @@ import {
 } from "@/lib/dependency-list-filters";
 import type { DependencyListFilters } from "@/lib/dependency-list-filters";
 import { PACKAGE_MANAGER_LABELS, updateModeLabel } from "@/lib/dependency-settings";
-import { isDepsEnabled, lockfileRegenerationAvailable, readDepsWorkerStatus } from "@/server/deps-status";
+import {
+  isDepsEnabled,
+  lockfileRegenerationAvailable,
+  readDepsWorkerStatus,
+} from "@/server/deps-status";
 import { getDependenciesListData, planListPullRequests } from "@/server/queries/dependencies";
 import { isGitHubAppConfigured } from "@/server/queries/github-app";
 import { requireUser } from "@/server/session";
@@ -93,8 +101,8 @@ const DependencyProjectsList = ({
       <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-14 text-center">
         <h2 className="font-medium">No projects yet</h2>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          Add your own repositories to see which dependencies are outdated. Tracked repositories can be added in one
-          click.
+          Add your own repositories to see which dependencies are outdated. Tracked repositories can
+          be added in one click.
         </p>
         <div className="mt-5">{addButton}</div>
       </div>
@@ -108,7 +116,8 @@ const DependencyProjectsList = ({
           <SearchXIcon className="size-5" />
         </span>
         <h2 className="mt-4 font-medium">
-          No projects match <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-sm">{filters.q}</code>
+          No projects match{" "}
+          <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-sm">{filters.q}</code>
         </h2>
         <Button variant="outline" asChild className="mt-5">
           <Link href={dependencyListHref({ sort: filters.sort })}>Clear search</Link>
@@ -133,7 +142,10 @@ const DependencyProjectsList = ({
                     {project.fullName}
                   </Link>
                   {project.isPrivate ? (
-                    <LockIcon className="size-3.5 text-muted-foreground" aria-label="Private repository" />
+                    <LockIcon
+                      className="size-3.5 text-muted-foreground"
+                      aria-label="Private repository"
+                    />
                   ) : null}
                   <a
                     href={`https://github.com/${project.fullName}`}
@@ -235,7 +247,11 @@ const DependenciesPage = async ({ searchParams }: PageProps<"/dependencies">) =>
   const lockfileRegeneration = lockfileRegenerationAvailable(worker);
 
   const addButton = (
-    <AddDependencyProjectsDialog subscriptions={addable} appConfigured={appConfigured} remaining={remaining}>
+    <AddDependencyProjectsDialog
+      subscriptions={addable}
+      appConfigured={appConfigured}
+      remaining={remaining}
+    >
       <Button size="sm">
         <PlusIcon />
         Add projects
@@ -249,8 +265,8 @@ const DependenciesPage = async ({ searchParams }: PageProps<"/dependencies">) =>
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Dependencies</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Outdated npm, Bun and Python dependencies in your own repositories · {projects.length} of{" "}
-            {MAX_DEPENDENCY_PROJECTS_PER_USER} projects
+            Outdated npm, Bun and Python dependencies in your own repositories · {projects.length}{" "}
+            of {MAX_DEPENDENCY_PROJECTS_PER_USER} projects
           </p>
         </div>
         {addButton}
@@ -264,8 +280,8 @@ const DependenciesPage = async ({ searchParams }: PageProps<"/dependencies">) =>
         >
           <CircleCheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
-            The RepoPulse GitHub App was installed. Open a project and choose a pull request mode in its settings to get
-            update pull requests.
+            The RepoPulse GitHub App was installed. Open a project and choose a pull request mode in
+            its settings to get update pull requests.
           </span>
         </p>
       ) : null}

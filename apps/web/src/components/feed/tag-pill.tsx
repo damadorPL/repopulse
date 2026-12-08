@@ -6,7 +6,10 @@ import { cn } from "@/lib/utils";
 export const TagDot = ({ color, className }: { color: string; className?: string }) => (
   <span
     aria-hidden
-    className={cn("inline-block size-2 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/15", className)}
+    className={cn(
+      "inline-block size-2 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/15",
+      className,
+    )}
     style={{ backgroundColor: color }}
   />
 );

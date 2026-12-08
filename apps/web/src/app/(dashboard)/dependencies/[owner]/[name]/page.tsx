@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ExternalLinkIcon, GitBranchIcon, LockIcon, TriangleExclamationPointIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ExternalLinkIcon,
+  GitBranchIcon,
+  LockIcon,
+  TriangleExclamationPointIcon,
+} from "lucide-react";
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -7,8 +13,15 @@ import type { ReactNode } from "react";
 
 import { AppStatusBanner } from "@/components/dependencies/app-status-banner";
 import { CheckNowButton } from "@/components/dependencies/check-now-button";
-import { DependencySettingsForm, IgnoreRulesEditor } from "@/components/dependencies/dependency-settings-form";
-import { DepsDisabledNotice, DepsWorkerMissingNotice, OutdatedCounts } from "@/components/dependencies/deps-notices";
+import {
+  DependencySettingsForm,
+  IgnoreRulesEditor,
+} from "@/components/dependencies/dependency-settings-form";
+import {
+  DepsDisabledNotice,
+  DepsWorkerMissingNotice,
+  OutdatedCounts,
+} from "@/components/dependencies/deps-notices";
 import { OutdatedTable } from "@/components/dependencies/outdated-table";
 import { PullRequestsSection } from "@/components/dependencies/pull-requests-section";
 import { RemoveProjectButton } from "@/components/dependencies/remove-project-button";
@@ -22,14 +35,28 @@ import type { LevelCounts } from "@/lib/dependency-settings";
 import { repositorySettingsHref } from "@/lib/repo-list-filters";
 import { toRoute } from "@/lib/route";
 import { loadGitHubToken } from "@/server/action-result";
-import { isDepsEnabled, lockfileRegenerationAvailable, readDepsWorkerStatus } from "@/server/deps-status";
+import {
+  isDepsEnabled,
+  lockfileRegenerationAvailable,
+  readDepsWorkerStatus,
+} from "@/server/deps-status";
 import type { DepsWorkerStatus } from "@/server/deps-status";
-import { getAppRepoStatus, getDependencyProject, planPullRequests } from "@/server/queries/dependencies";
-import type { AppRepoStatus, DependencyProjectDetail, PrOwnerView } from "@/server/queries/dependencies";
+import {
+  getAppRepoStatus,
+  getDependencyProject,
+  planPullRequests,
+} from "@/server/queries/dependencies";
+import type {
+  AppRepoStatus,
+  DependencyProjectDetail,
+  PrOwnerView,
+} from "@/server/queries/dependencies";
 import { parseRepoSegment } from "@/server/queries/repository-settings";
 import { requireUser } from "@/server/session";
 
-export const generateMetadata = async ({ params }: PageProps<"/dependencies/[owner]/[name]">): Promise<Metadata> => {
+export const generateMetadata = async ({
+  params,
+}: PageProps<"/dependencies/[owner]/[name]">): Promise<Metadata> => {
   const { owner, name } = await params;
   const slug = `${parseRepoSegment(owner) ?? owner}/${parseRepoSegment(name) ?? name}`;
   return { title: `${slug} · Dependencies · RepoPulse` };
@@ -58,7 +85,9 @@ const canonicalProjectHref = (fullName: string, rawFrom: string | string[] | und
   const from = Array.isArray(rawFrom) ? rawFrom[0] : rawFrom;
   const [canonicalOwner = "", canonicalName = ""] = fullName.split("/");
   const path = `/dependencies/${encodeURIComponent(canonicalOwner)}/${encodeURIComponent(canonicalName)}`;
-  return toRoute(from !== undefined && from.length > 0 ? `${path}?from=${encodeURIComponent(from)}` : path);
+  return toRoute(
+    from !== undefined && from.length > 0 ? `${path}?from=${encodeURIComponent(from)}` : path,
+  );
 };
 
 const Section = ({
@@ -72,7 +101,11 @@ const Section = ({
   description?: ReactNode;
   children: ReactNode;
 }) => (
-  <section id={id} className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5" aria-labelledby={`${id}-title`}>
+  <section
+    id={id}
+    className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5"
+    aria-labelledby={`${id}-title`}
+  >
     <h2 id={`${id}-title`} className="font-medium">
       {title}
     </h2>
@@ -97,7 +130,11 @@ const prModeReason = (app: AppRepoStatus, prOwner: PrOwnerView): string | null =
   return null;
 };
 
-const DepsWorkerBanner = async ({ workerPromise }: { workerPromise: Promise<DepsWorkerStatus> }) => {
+const DepsWorkerBanner = async ({
+  workerPromise,
+}: {
+  workerPromise: Promise<DepsWorkerStatus>;
+}) => {
   const worker = await workerPromise;
   return worker.state === "missing" ? <DepsWorkerMissingNotice /> : null;
 };
@@ -125,8 +162,12 @@ const ProjectPullRequestsContent = async ({
   workerPromise: Promise<DepsWorkerStatus>;
 }) => {
   const [app, worker] = await Promise.all([appPromise, workerPromise]);
-  const plans = planPullRequests(project, app, { lockfileRegeneration: lockfileRegenerationAvailable(worker) });
-  return <PullRequestsSection projectId={project.id} plans={plans} history={project.pullRequests} />;
+  const plans = planPullRequests(project, app, {
+    lockfileRegeneration: lockfileRegenerationAvailable(worker),
+  });
+  return (
+    <PullRequestsSection projectId={project.id} plans={plans} history={project.pullRequests} />
+  );
 };
 
 const ProjectSettingsFormContent = async ({
@@ -209,7 +250,10 @@ const ProjectHeader = ({ project, busy }: { project: DependencyProjectDetail; bu
           <div className="flex items-center gap-1">
             <dt>{busy ? "Status" : "Checked"}</dt>
             <dd>
-              <ScanStatusValue scanStatus={project.scanStatus} lastScannedAt={project.lastScannedAt} />
+              <ScanStatusValue
+                scanStatus={project.scanStatus}
+                lastScannedAt={project.lastScannedAt}
+              />
             </dd>
           </div>
           {project.nextScanAt && !busy ? (
@@ -236,7 +280,8 @@ const ScanErrorAlert = ({ scanError }: { scanError: string | null }) => (
   >
     <TriangleExclamationPointIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
     <span>
-      <span className="font-medium">The last check failed.</span> {scanError ?? "Try “Check now” again later."}
+      <span className="font-medium">The last check failed.</span>{" "}
+      {scanError ?? "Try “Check now” again later."}
     </span>
   </p>
 );
@@ -304,7 +349,10 @@ const ManifestsTable = ({
  * past pull requests, settings, detected manifests and the danger zone. Only the signed-in user's
  * own project; anything else is `notFound()`.
  */
-const DependencyProjectPage = async ({ params, searchParams }: PageProps<"/dependencies/[owner]/[name]">) => {
+const DependencyProjectPage = async ({
+  params,
+  searchParams,
+}: PageProps<"/dependencies/[owner]/[name]">) => {
   const [{ owner, name }, query, user] = await Promise.all([params, searchParams, requireUser()]);
   const backHref = dependencyListHrefFrom(query.from);
 
@@ -361,7 +409,11 @@ const DependencyProjectPage = async ({ params, searchParams }: PageProps<"/depen
       </Suspense>
       {project.scanStatus === "ERROR" ? <ScanErrorAlert scanError={project.scanError} /> : null}
       <Suspense fallback={<Skeleton className="h-14 w-full rounded-lg" />}>
-        <ProjectAppStatusBanner appPromise={appPromise} prOwner={project.prOwner} fullName={project.fullName} />
+        <ProjectAppStatusBanner
+          appPromise={appPromise}
+          prOwner={project.prOwner}
+          fullName={project.fullName}
+        />
       </Suspense>
 
       <Section
@@ -369,7 +421,10 @@ const DependencyProjectPage = async ({ params, searchParams }: PageProps<"/depen
         title="Dependencies"
         description={
           project.lastScannedAt ? (
-            <OutdatedCounts counts={outdated} emptyLabel="Everything is up to date under your policy" />
+            <OutdatedCounts
+              counts={outdated}
+              emptyLabel="Everything is up to date under your policy"
+            />
           ) : (
             "Not checked yet: results appear after the first check."
           )
@@ -390,37 +445,57 @@ const DependencyProjectPage = async ({ params, searchParams }: PageProps<"/depen
         description="One branch per group, repopulse/deps/<group>. Your repository's CI runs on them."
       >
         <Suspense fallback={<Skeleton className="h-28 w-full" />}>
-          <ProjectPullRequestsContent project={project} appPromise={appPromise} workerPromise={workerPromise} />
+          <ProjectPullRequestsContent
+            project={project}
+            appPromise={appPromise}
+            workerPromise={workerPromise}
+          />
         </Suspense>
       </Section>
 
-      <Section id="settings" title="Settings" description="Only for this project. Policy changes re-check the project.">
+      <Section
+        id="settings"
+        title="Settings"
+        description="Only for this project. Policy changes re-check the project."
+      >
         <Suspense fallback={<Skeleton className="h-56 w-full" />}>
           <ProjectSettingsFormContent project={project} appPromise={appPromise} />
         </Suspense>
         <div className="mt-6 border-t pt-5">
           <h3 className="text-sm font-medium">Ignore rules</h3>
           <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
-            Names may start and/or end with <code>*</code> (<code>@types/*</code>). A version range ignores only those
-            versions.
+            Names may start and/or end with <code>*</code> (<code>@types/*</code>). A version range
+            ignores only those versions.
           </p>
           <IgnoreRulesEditor projectId={project.id} rules={project.settings.ignoreRules} />
         </div>
       </Section>
 
-      <Section id="manifests" title="Manifests" description="Files found on the default branch at the last check.">
+      <Section
+        id="manifests"
+        title="Manifests"
+        description="Files found on the default branch at the last check."
+      >
         <ManifestsTable manifests={project.manifests} lastScannedAt={project.lastScannedAt} />
       </Section>
 
-      <section className="rounded-lg border border-destructive/40 p-4 sm:p-5" aria-labelledby="danger-title">
+      <section
+        className="rounded-lg border border-destructive/40 p-4 sm:p-5"
+        aria-labelledby="danger-title"
+      >
         <h2 id="danger-title" className="font-medium text-destructive">
           Danger zone
         </h2>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
-            Stop checking {project.fullName}. RepoPulse stops managing its pull requests; open ones stay on GitHub.
+            Stop checking {project.fullName}. RepoPulse stops managing its pull requests; open ones
+            stay on GitHub.
           </p>
-          <RemoveProjectButton projectId={project.id} fullName={project.fullName} redirectTo={backHref} />
+          <RemoveProjectButton
+            projectId={project.id}
+            fullName={project.fullName}
+            redirectTo={backHref}
+          />
         </div>
       </section>
     </div>

@@ -9,7 +9,11 @@ import type { FakeGitHub } from "./fake-github.js";
 export const NOW = new Date("2026-11-03T12:00:00Z");
 const DAY = 24 * 3_600_000;
 
-export const version = (v: string, ageDays = 30, extra: Partial<RegistryVersion> = {}): RegistryVersion => ({
+export const version = (
+  v: string,
+  ageDays = 30,
+  extra: Partial<RegistryVersion> = {},
+): RegistryVersion => ({
   version: v,
   publishedAt: new Date(NOW.getTime() - ageDays * DAY),
   deprecated: false,
@@ -31,7 +35,13 @@ export const fakeRegistry = (packages: Record<string, RegistryVersion[] | Error>
     }
     return {
       found: true,
-      package: { ecosystem, name, versions: entry, latestTag: null, sourceRepoUrl: "https://github.com/psf/requests" },
+      package: {
+        ecosystem,
+        name,
+        versions: entry,
+        latestTag: null,
+        sourceRepoUrl: "https://github.com/psf/requests",
+      },
     };
   });
 
@@ -41,7 +51,10 @@ export const HASHED_REQUIREMENTS = `requests==2.31.0 \\\n    --hash=sha256:${hex
 
 export const pypiRegistry = () =>
   fakeRegistry({
-    "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40, { sha256: [hex("d"), hex("c")] })],
+    "PYPI:requests": [
+      version("2.31.0", 300),
+      version("2.32.3", 40, { sha256: [hex("d"), hex("c")] }),
+    ],
     "PYPI:flask": [version("3.0.0", 300)],
   });
 
@@ -54,7 +67,14 @@ export const fakeAccess = (
   return new GitHubAccess({
     loadApp: async () =>
       app
-        ? { appId: 1, slug: "repopulse-test", clientId: null, owner: null, privateKey: "PEM", webhookSecret: null }
+        ? {
+            appId: 1,
+            slug: "repopulse-test",
+            clientId: null,
+            owner: null,
+            privateKey: "PEM",
+            webhookSecret: null,
+          }
         : null,
     github: {
       createAppOctokit: () => ({}) as never,
@@ -71,13 +91,18 @@ export const fakeAccess = (
 };
 
 export const fakeQueues = () => ({
-  scanQueue: { rateLimit: vi.fn<() => Promise<void>>().mockResolvedValue(), addBulk: vi.fn(async () => []) },
+  scanQueue: {
+    rateLimit: vi.fn<() => Promise<void>>().mockResolvedValue(),
+    addBulk: vi.fn(async () => []),
+  },
   updateQueue: {
     rateLimit: vi.fn<() => Promise<void>>().mockResolvedValue(),
     addBulk: vi.fn(async () => []),
     getDeduplicationJobId: vi.fn(async () => null),
   },
-  notifyQueue: { addBulk: vi.fn(async (_jobs: { data: unknown; opts?: { jobId?: string } }[]) => []) },
+  notifyQueue: {
+    addBulk: vi.fn(async (_jobs: { data: unknown; opts?: { jobId?: string } }[]) => []),
+  },
   redis: { publish: vi.fn(async () => 1) },
 });
 
@@ -85,5 +110,7 @@ export const job = <T>(data: T, attemptsMade = 0, attempts = 3): Job<T> =>
   ({ data, attemptsMade, opts: { attempts }, log: vi.fn(async () => 0) }) as unknown as Job<T>;
 
 /** Events published to `user:u1:events`, parsed. */
-export const published = (redis: { publish: ReturnType<typeof vi.fn> }): Record<string, unknown>[] =>
+export const published = (redis: {
+  publish: ReturnType<typeof vi.fn>;
+}): Record<string, unknown>[] =>
   redis.publish.mock.calls.map((call) => JSON.parse(call[1] as string) as Record<string, unknown>);

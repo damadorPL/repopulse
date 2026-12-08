@@ -51,7 +51,10 @@ export const parsePep440 = (input: string): Pep440Version | null => {
   const release = (groups.release ?? "").split(".").map(Number);
   let pre: Pep440Version["pre"] = null;
   if (hasText(groups.preL)) {
-    pre = { label: normalizePreLabel(groups.preL), number: hasText(groups.preN) ? Number(groups.preN) : 0 };
+    pre = {
+      label: normalizePreLabel(groups.preL),
+      number: hasText(groups.preN) ? Number(groups.preN) : 0,
+    };
   }
   let post: number | null = null;
   if (groups.postN1 !== undefined) {
@@ -69,7 +72,14 @@ export const parsePep440 = (input: string): Pep440Version | null => {
         .split(/[-_.]/u)
         .map((segment) => (/^[0-9]+$/u.test(segment) ? Number(segment) : segment))
     : null;
-  return { epoch: hasText(groups.epoch) ? Number(groups.epoch) : 0, release, pre, post, dev, local };
+  return {
+    epoch: hasText(groups.epoch) ? Number(groups.epoch) : 0,
+    release,
+    pre,
+    post,
+    dev,
+    local,
+  };
 };
 
 /** `true` when the string is a valid PEP 440 version. */
@@ -227,7 +237,19 @@ const baseVersion = (version: Pep440Version): Pep440Version => ({
 // Constraints
 // ---------------------------------------------------------------------------
 
-export type ConstraintOperator = "~=" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "===" | "^" | "~" | "=" | "*";
+export type ConstraintOperator =
+  | "~="
+  | "=="
+  | "!="
+  | "<="
+  | ">="
+  | "<"
+  | ">"
+  | "==="
+  | "^"
+  | "~"
+  | "="
+  | "*";
 
 export interface ConstraintClause {
   operator: ConstraintOperator;
@@ -267,7 +289,11 @@ const matchOperator = (
   return null;
 };
 
-const isValidClauseVersion = (operator: ConstraintOperator, version: string, wildcard: boolean): boolean => {
+const isValidClauseVersion = (
+  operator: ConstraintOperator,
+  version: string,
+  wildcard: boolean,
+): boolean => {
   if (operator === "===") {
     return true;
   }
@@ -275,7 +301,10 @@ const isValidClauseVersion = (operator: ConstraintOperator, version: string, wil
   if (!parsed) {
     return false;
   }
-  if (wildcard && (parsed.pre !== null || parsed.post !== null || parsed.dev !== null || parsed.local !== null)) {
+  if (
+    wildcard &&
+    (parsed.pre !== null || parsed.post !== null || parsed.dev !== null || parsed.local !== null)
+  ) {
     return false;
   }
   return !(operator === "~=" && parsed.release.length < 2);
@@ -304,7 +333,13 @@ const parseNextClause = (
     }
     if (version === "*") {
       return {
-        clause: { operator: "*", version: "", wildcard: false, versionStart: start, versionEnd: start },
+        clause: {
+          operator: "*",
+          version: "",
+          wildcard: false,
+          versionStart: start,
+          versionEnd: start,
+        },
         nextIndex: i,
       };
     }
@@ -322,7 +357,13 @@ const parseNextClause = (
     return null;
   }
   return {
-    clause: { operator, version, wildcard, versionStart: start, versionEnd: start + version.length },
+    clause: {
+      operator,
+      version,
+      wildcard,
+      versionStart: start,
+      versionEnd: start + version.length,
+    },
     nextIndex: i,
   };
 };
@@ -386,8 +427,10 @@ export const parsePep440Constraint = (
 };
 
 /** `true` when the text is a valid PEP 440 specifier set (or Poetry constraint). */
-export const isValidPep440Constraint = (text: string, syntax: "pep440" | "poetry" = "pep440"): boolean =>
-  parsePep440Constraint(text, syntax) !== null;
+export const isValidPep440Constraint = (
+  text: string,
+  syntax: "pep440" | "poetry" = "pep440",
+): boolean => parsePep440Constraint(text, syntax) !== null;
 
 const nextBoundary = (release: number[], index: number): number[] => {
   const out = release.slice(0, index + 1).map((n) => n);
@@ -445,7 +488,11 @@ const lessThan = (candidate: Pep440Version, bound: Pep440Version): boolean => {
   return true;
 };
 
-const matchEqualityClause = (clause: ConstraintClause, candidate: Pep440Version, spec: Pep440Version): boolean => {
+const matchEqualityClause = (
+  clause: ConstraintClause,
+  candidate: Pep440Version,
+  spec: Pep440Version,
+): boolean => {
   let equal: boolean;
   if (clause.wildcard) {
     equal = prefixMatches(candidate, spec);
@@ -468,7 +515,11 @@ const greaterThan = (candidate: Pep440Version, spec: Pep440Version): boolean => 
   return !(candidate.local !== null && sameBase);
 };
 
-const clauseMatches = (clause: ConstraintClause, candidate: Pep440Version, rawCandidate: string): boolean => {
+const clauseMatches = (
+  clause: ConstraintClause,
+  candidate: Pep440Version,
+  rawCandidate: string,
+): boolean => {
   if (clause.operator === "*") {
     return true;
   }
@@ -526,11 +577,14 @@ export const pep440Satisfies = (
   syntax: "pep440" | "poetry" = "pep440",
 ): boolean => {
   const candidate = parsePep440(version);
-  const parsed = typeof constraint === "string" ? parsePep440Constraint(constraint, syntax) : constraint;
+  const parsed =
+    typeof constraint === "string" ? parsePep440Constraint(constraint, syntax) : constraint;
   if (!candidate || !parsed) {
     return false;
   }
-  return parsed.some((clauses) => clauses.every((clause) => clauseMatches(clause, candidate, version)));
+  return parsed.some((clauses) =>
+    clauses.every((clause) => clauseMatches(clause, candidate, version)),
+  );
 };
 
 /** Highest version satisfying the constraint (pre-releases included only if passed in). */
@@ -555,13 +609,25 @@ export const pep440MaxSatisfying = (
   return best;
 };
 
-const LOWER_BOUND_OPERATORS = new Set<ConstraintOperator>(["==", "=", "===", "~=", ">=", ">", "^", "~"]);
+const LOWER_BOUND_OPERATORS = new Set<ConstraintOperator>([
+  "==",
+  "=",
+  "===",
+  "~=",
+  ">=",
+  ">",
+  "^",
+  "~",
+]);
 
 /**
  * Lowest version the constraint names as a lower bound (`>=1.2,<2` → `1.2`, `==1.*` → `1`, `^0.3` → `0.3`), used
  * as the current version when no lockfile pins one. `null` when there is none (`<2`, `*`, `!=1.0`).
  */
-export const pep440LowerBound = (constraint: string, syntax: "pep440" | "poetry" = "pep440"): string | null => {
+export const pep440LowerBound = (
+  constraint: string,
+  syntax: "pep440" | "poetry" = "pep440",
+): string | null => {
   const parsed = parsePep440Constraint(constraint, syntax);
   if (!parsed) {
     return null;
@@ -590,7 +656,12 @@ export const pep440LowerBound = (constraint: string, syntax: "pep440" | "poetry"
 const ANCHOR_OPERATORS = new Set<ConstraintOperator>(["==", "=", "===", "~=", ">=", "^", "~"]);
 
 /** Writes `target` with the precision (number of release segments) of `written`. */
-const withPrecision = (target: Pep440Version, targetRaw: string, written: string, minimum = 1): string => {
+const withPrecision = (
+  target: Pep440Version,
+  targetRaw: string,
+  written: string,
+  minimum = 1,
+): string => {
   const writtenVersion = parsePep440(written);
   if (target.pre || target.post !== null || target.dev !== null || target.local) {
     return normalizePep440(targetRaw);
@@ -603,7 +674,11 @@ const withPrecision = (target: Pep440Version, targetRaw: string, written: string
   return `${target.epoch ? `${target.epoch}!` : ""}${release.join(".")}`;
 };
 
-const formatClauseReplacement = (clause: ConstraintClause, target: string, targetVersion: Pep440Version): string => {
+const formatClauseReplacement = (
+  clause: ConstraintClause,
+  target: string,
+  targetVersion: Pep440Version,
+): string => {
   if (clause.operator === "===") {
     return target;
   }

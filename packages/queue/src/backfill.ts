@@ -58,7 +58,11 @@ export const BACKFILL_LIMITS: Record<BackfillSettingKey, { min: number; max: num
 /** Admin overrides: `null` (or missing) keeps the environment / default value. */
 export type BackfillOverrides = Partial<Record<BackfillSettingKey, number | null | undefined>>;
 
-const nonNegativeInt = (env: Record<string, string | undefined>, name: string, fallback: number): number => {
+const nonNegativeInt = (
+  env: Record<string, string | undefined>,
+  name: string,
+  fallback: number,
+): number => {
   const raw = env[name]?.trim();
   if (raw === undefined || raw === "") {
     return fallback;
@@ -71,8 +75,13 @@ const nonNegativeInt = (env: Record<string, string | undefined>, name: string, f
 };
 
 /** The `RELEASE_BACKFILL_*` environment variables, or the defaults. Throws on invalid values. */
-export const readBackfillConfig = (env: Record<string, string | undefined> = process.env): BackfillConfig => {
-  const hardCap = Math.max(1, nonNegativeInt(env, "RELEASE_BACKFILL_HARD_CAP", BACKFILL_DEFAULTS.hardCap));
+export const readBackfillConfig = (
+  env: Record<string, string | undefined> = process.env,
+): BackfillConfig => {
+  const hardCap = Math.max(
+    1,
+    nonNegativeInt(env, "RELEASE_BACKFILL_HARD_CAP", BACKFILL_DEFAULTS.hardCap),
+  );
   return {
     defaultTarget: Math.min(
       hardCap,

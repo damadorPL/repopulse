@@ -134,10 +134,14 @@ describe("savePollSettingsAction", () => {
   it("still succeeds when Redis update fails or realtime is unconfigured", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     upsertJobScheduler.mockRejectedValueOnce(new Error("Redis unavailable"));
-    await expect(savePollSettingsAction({ pollIntervalMinutes: 60 })).resolves.toMatchObject({ ok: true });
+    await expect(savePollSettingsAction({ pollIntervalMinutes: 60 })).resolves.toMatchObject({
+      ok: true,
+    });
 
     isRealtimeConfigured.mockReturnValue(false);
-    await expect(savePollSettingsAction({ pollIntervalMinutes: 60 })).resolves.toMatchObject({ ok: true });
+    await expect(savePollSettingsAction({ pollIntervalMinutes: 60 })).resolves.toMatchObject({
+      ok: true,
+    });
     expect(upsertJobScheduler).toHaveBeenCalledOnce();
   });
 });

@@ -35,29 +35,46 @@ import { isDepsEnabled } from "@/server/deps-status";
 import { getDependencyProjectForRepository } from "@/server/queries/dependencies";
 import { getDashboardData } from "@/server/queries/feed";
 import type { SubscriptionVisibility } from "@/server/queries/feed";
-import { getRepositoryActivity, getRepositorySettings, parseRepoSegment } from "@/server/queries/repository-settings";
+import {
+  getRepositoryActivity,
+  getRepositorySettings,
+  parseRepoSegment,
+} from "@/server/queries/repository-settings";
 import type { RepositorySettings } from "@/server/queries/repository-settings";
 import { requireUser } from "@/server/session";
 
-const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const compactNumber = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
 
 const isSnoozedUntil = (snoozedUntil: Date | null): boolean =>
   snoozedUntil !== null && snoozedUntil.getTime() > Date.now();
 
-const canonicalRepositoryHref = (fullName: string, rawFrom: string | string[] | undefined): Route => {
+const canonicalRepositoryHref = (
+  fullName: string,
+  rawFrom: string | string[] | undefined,
+): Route => {
   const from = Array.isArray(rawFrom) ? rawFrom[0] : rawFrom;
   const [canonicalOwner = "", canonicalName = ""] = fullName.split("/");
   const path = `/repositories/${encodeURIComponent(canonicalOwner)}/${encodeURIComponent(canonicalName)}`;
-  return toRoute(from !== undefined && from.length > 0 ? `${path}?from=${encodeURIComponent(from)}` : path);
+  return toRoute(
+    from !== undefined && from.length > 0 ? `${path}?from=${encodeURIComponent(from)}` : path,
+  );
 };
 
-const activitySourcesFor = (trackMode: RepositorySettings["trackMode"], trackPaths: boolean): ActivitySource[] => [
+const activitySourcesFor = (
+  trackMode: RepositorySettings["trackMode"],
+  trackPaths: boolean,
+): ActivitySource[] => [
   ...(trackMode === "NONE" ? [] : (["RELEASE"] as const)),
   ...(trackMode === "TAGS_AND_COMMITS" ? (["TAG"] as const) : []),
   ...(trackPaths ? (["COMMIT"] as const) : []),
 ];
 
-export const generateMetadata = async ({ params }: PageProps<"/repositories/[owner]/[name]">): Promise<Metadata> => {
+export const generateMetadata = async ({
+  params,
+}: PageProps<"/repositories/[owner]/[name]">): Promise<Metadata> => {
   const { owner, name } = await params;
   const slug = `${parseRepoSegment(owner) ?? owner}/${parseRepoSegment(name) ?? name}`;
   return { title: `${slug} · RepoPulse` };
@@ -76,7 +93,11 @@ const Section = ({
 }) => {
   const titleId = id !== undefined && id.length > 0 ? `${id}-title` : undefined;
   return (
-    <section id={id} className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5" aria-labelledby={titleId}>
+    <section
+      id={id}
+      className="scroll-mt-6 rounded-lg border bg-card p-4 sm:p-5"
+      aria-labelledby={titleId}
+    >
       <h2 id={titleId} className="font-medium">
         {title}
       </h2>
@@ -130,7 +151,13 @@ const RepositoryDependenciesContent = async ({
   fullName: string;
 }) => {
   const dependencyProject = await getDependencyProjectForRepository(userId, repositoryId);
-  return <RepositoryDependenciesCard subscriptionId={subscriptionId} fullName={fullName} project={dependencyProject} />;
+  return (
+    <RepositoryDependenciesCard
+      subscriptionId={subscriptionId}
+      fullName={fullName}
+      project={dependencyProject}
+    />
+  );
 };
 
 const ActivitySkeleton = () => (
@@ -177,7 +204,9 @@ const RepositoryHeader = ({
         </div>
         <p
           className={
-            hasDescription ? "mt-1 text-sm text-muted-foreground" : "mt-1 text-sm text-muted-foreground/60 italic"
+            hasDescription
+              ? "mt-1 text-sm text-muted-foreground"
+              : "mt-1 text-sm text-muted-foreground/60 italic"
           }
         >
           {hasDescription ? repo.description : "No description"}
@@ -203,16 +232,26 @@ const RepositoryHeader = ({
           <div className="flex items-center gap-1">
             <dt>Unread</dt>
             <dd className={unread > 0 ? "font-medium text-unread tabular-nums" : "tabular-nums"}>
-              {unread > 0 ? <Link href={feedHref({ repositoryId: repo.id, onlyUnread: true })}>{unread}</Link> : 0}
+              {unread > 0 ? (
+                <Link href={feedHref({ repositoryId: repo.id, onlyUnread: true })}>{unread}</Link>
+              ) : (
+                0
+              )}
             </dd>
           </div>
           {settings.currentVersion !== null && settings.currentVersion.length > 0 ? (
             <div className="flex items-center gap-1">
               <dt>Your version</dt>
               <dd>
-                <a href="#notifications" className="hover:underline" title="Edit or remove your version">
+                <a
+                  href="#notifications"
+                  className="hover:underline"
+                  title="Edit or remove your version"
+                >
                   <code className="font-mono text-foreground">{settings.currentVersion}</code>
-                  {settings.versionStatus ? ` · ${formatVersionStatus(settings.versionStatus)}` : null}
+                  {settings.versionStatus
+                    ? ` · ${formatVersionStatus(settings.versionStatus)}`
+                    : null}
                 </a>
               </dd>
             </div>
@@ -252,7 +291,10 @@ const RepositoryHeader = ({
  * notifications & feed, history and the danger zone. Addresses the signed-in user's own
  * subscription; anything else is the "Not tracked" page.
  */
-const RepositorySettingsPage = async ({ params, searchParams }: PageProps<"/repositories/[owner]/[name]">) => {
+const RepositorySettingsPage = async ({
+  params,
+  searchParams,
+}: PageProps<"/repositories/[owner]/[name]">) => {
   const [{ owner, name }, query, user] = await Promise.all([params, searchParams, requireUser()]);
   const settings = await getRepositorySettings(user.id, owner, name);
   if (!settings) {
@@ -267,7 +309,8 @@ const RepositorySettingsPage = async ({ params, searchParams }: PageProps<"/repo
   }
 
   const [dashboard, depsEnabled] = await Promise.all([getDashboardData(user.id), isDepsEnabled()]);
-  const unread = dashboard.unreadByRepository.find((r) => r.repositoryId === repo.id)?.unreadCount ?? 0;
+  const unread =
+    dashboard.unreadByRepository.find((r) => r.repositoryId === repo.id)?.unreadCount ?? 0;
   const tracksReleases = settings.trackMode !== "NONE";
   const sources = activitySourcesFor(settings.trackMode, settings.trackPaths);
 
@@ -281,7 +324,11 @@ const RepositorySettingsPage = async ({ params, searchParams }: PageProps<"/repo
         Tracked repositories
       </Link>
 
-      <RepositoryHeader settings={settings} unread={unread} snoozed={isSnoozedUntil(settings.snoozedUntil)} />
+      <RepositoryHeader
+        settings={settings}
+        unread={unread}
+        snoozed={isSnoozedUntil(settings.snoozedUntil)}
+      />
 
       {settings.note !== null && settings.note.length > 0 ? (
         <p className="rounded-lg border border-dashed bg-muted/40 px-4 py-3 text-sm wrap-break-word whitespace-pre-wrap">
@@ -311,7 +358,11 @@ const RepositorySettingsPage = async ({ params, searchParams }: PageProps<"/repo
         </Suspense>
       </Section>
 
-      <Section id="tracking" title="Tracking" description="What shows up in your feed for this repository.">
+      <Section
+        id="tracking"
+        title="Tracking"
+        description="What shows up in your feed for this repository."
+      >
         <TrackingSettings
           subscriptionId={settings.subscriptionId}
           fullName={repo.fullName}
@@ -361,7 +412,9 @@ const RepositorySettingsPage = async ({ params, searchParams }: PageProps<"/repo
               history={repo.history}
               releaseCount={repo.releaseCount}
               canLoadOlder={
-                repo.history.status === "DONE" && repo.history.hasMore && repo.history.target < settings.hardCap
+                repo.history.status === "DONE" &&
+                repo.history.hasMore &&
+                repo.history.target < settings.hardCap
               }
             />
           </dl>
@@ -385,13 +438,17 @@ const RepositorySettingsPage = async ({ params, searchParams }: PageProps<"/repo
         </Section>
       ) : null}
 
-      <section className="rounded-lg border border-destructive/40 p-4 sm:p-5" aria-labelledby="danger-title">
+      <section
+        className="rounded-lg border border-destructive/40 p-4 sm:p-5"
+        aria-labelledby="danger-title"
+      >
         <h2 id="danger-title" className="font-medium text-destructive">
           Danger zone
         </h2>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
-            Stop tracking {repo.fullName}: its updates leave your feed and its tags and settings are removed.
+            Stop tracking {repo.fullName}: its updates leave your feed and its tags and settings are
+            removed.
           </p>
           <RemoveSubscriptionButton
             subscriptionId={settings.subscriptionId}

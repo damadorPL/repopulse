@@ -1,6 +1,11 @@
 "use client";
 
-import { ChevronDownIcon, ExternalLinkIcon, GitPullRequestIcon, LoaderCircleIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ExternalLinkIcon,
+  GitPullRequestIcon,
+  LoaderCircleIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -151,7 +156,11 @@ const MultiGroupPullRequestPopover = ({
           disabled={pending}
           aria-label={`Pull requests for ${fullName}`}
         >
-          {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <GitPullRequestIcon />}
+          {pending ? (
+            <LoaderCircleIcon className="motion-safe:animate-spin" />
+          ) : (
+            <GitPullRequestIcon />
+          )}
           {multiGroupTriggerLabel(enabledPlans.length, allEnabledOpen)}
           <ChevronDownIcon className="size-3.5" aria-hidden />
         </Button>
@@ -160,14 +169,26 @@ const MultiGroupPullRequestPopover = ({
         <div className="flex items-center justify-between gap-2 pb-2">
           <p className="text-sm font-medium">Planned pull requests</p>
           {enabledPlans.length > 1 ? (
-            <Button size="sm" variant={allEnabledOpen ? "outline" : "default"} onClick={onQueueAll} disabled={pending}>
-              {allEnabledOpen ? `Update all (${enabledPlans.length})` : `Create all (${enabledPlans.length})`}
+            <Button
+              size="sm"
+              variant={allEnabledOpen ? "outline" : "default"}
+              onClick={onQueueAll}
+              disabled={pending}
+            >
+              {allEnabledOpen
+                ? `Update all (${enabledPlans.length})`
+                : `Create all (${enabledPlans.length})`}
             </Button>
           ) : null}
         </div>
         <ul className="max-h-72 divide-y overflow-y-auto">
           {plans.map((plan) => (
-            <PlannedPullRequestRow key={plan.groupKey} plan={plan} pending={pending} onTrigger={onQueueGroup} />
+            <PlannedPullRequestRow
+              key={plan.groupKey}
+              plan={plan}
+              pending={pending}
+              onTrigger={onQueueGroup}
+            />
           ))}
         </ul>
       </PopoverContent>
@@ -201,7 +222,10 @@ export const ProjectPullRequestButton = ({
   const queueGroup = (plan: PlannedPullRequest) => {
     const isUpdate = plan.pullRequest?.state === "OPEN";
     startTransition(async () => {
-      const result = await createDependencyPullRequestAction({ projectId, groupKey: plan.groupKey });
+      const result = await createDependencyPullRequestAction({
+        projectId,
+        groupKey: plan.groupKey,
+      });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
@@ -210,10 +234,17 @@ export const ProjectPullRequestButton = ({
         return;
       }
       setOpen(false);
-      toast.info(isUpdate ? `Updating pull request for ${fullName}…` : `Opening a pull request for ${fullName}…`, {
-        description:
-          plan.lockfiles.length > 0 ? "Regenerating the lockfile can take a few minutes." : "This takes a moment.",
-      });
+      toast.info(
+        isUpdate
+          ? `Updating pull request for ${fullName}…`
+          : `Opening a pull request for ${fullName}…`,
+        {
+          description:
+            plan.lockfiles.length > 0
+              ? "Regenerating the lockfile can take a few minutes."
+              : "This takes a moment.",
+        },
+      );
     });
   };
 
@@ -232,9 +263,13 @@ export const ProjectPullRequestButton = ({
       setOpen(false);
       const count = result.data.groupKeys.length;
       toast.info(
-        count === 1 ? `Opening a pull request for ${fullName}…` : `Queueing ${count} pull requests for ${fullName}…`,
+        count === 1
+          ? `Opening a pull request for ${fullName}…`
+          : `Queueing ${count} pull requests for ${fullName}…`,
         {
-          description: hasLockfiles ? "Regenerating lockfiles can take a few minutes." : "This takes a moment.",
+          description: hasLockfiles
+            ? "Regenerating lockfiles can take a few minutes."
+            : "This takes a moment.",
         },
       );
     });
@@ -242,7 +277,14 @@ export const ProjectPullRequestButton = ({
 
   const [singlePlan] = plans;
   if (plans.length === 1 && singlePlan !== undefined) {
-    return <SingleGroupButton pending={pending} fullName={fullName} plan={singlePlan} onTrigger={queueGroup} />;
+    return (
+      <SingleGroupButton
+        pending={pending}
+        fullName={fullName}
+        plan={singlePlan}
+        onTrigger={queueGroup}
+      />
+    );
   }
 
   const enabledPlans = plans.filter((p) => p.disabledReason === null);

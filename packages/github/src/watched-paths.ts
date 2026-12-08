@@ -53,7 +53,10 @@ export interface ParsedWatchedPaths {
  * are ignored; duplicates (after normalization) are kept once, in input order.
  */
 export const parseWatchedPaths = (input: string | readonly string[]): ParsedWatchedPaths => {
-  const entries = typeof input === "string" ? input.split(/[\n,]/u) : input.flatMap((entry) => entry.split(/[\n,]/u));
+  const entries =
+    typeof input === "string"
+      ? input.split(/[\n,]/u)
+      : input.flatMap((entry) => entry.split(/[\n,]/u));
   const paths: string[] = [];
   const invalid: string[] = [];
   let tooMany = false;
@@ -83,5 +86,10 @@ export const commitMatchesPath = (changedPath: string, watchedPath: string): boo
   changedPath === watchedPath || changedPath.startsWith(`${watchedPath}/`);
 
 /** Whether any changed path matches any watched path. */
-export const commitMatchesAnyPath = (changedPaths: readonly string[], watchedPaths: readonly string[]): boolean =>
-  changedPaths.some((changed) => watchedPaths.some((watched) => commitMatchesPath(changed, watched)));
+export const commitMatchesAnyPath = (
+  changedPaths: readonly string[],
+  watchedPaths: readonly string[],
+): boolean =>
+  changedPaths.some((changed) =>
+    watchedPaths.some((watched) => commitMatchesPath(changed, watched)),
+  );

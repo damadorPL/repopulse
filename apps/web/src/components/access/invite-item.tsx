@@ -13,7 +13,10 @@ import { deleteInviteAction } from "@/server/actions/access";
 import type { InviteView } from "@/server/queries/access";
 
 const STATUS_BADGE: Record<InviteView["status"], { label: string; className: string }> = {
-  pending: { label: "Pending", className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
+  pending: {
+    label: "Pending",
+    className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  },
   used: { label: "Used", className: "bg-secondary text-secondary-foreground" },
   expired: { label: "Expired", className: "bg-muted text-muted-foreground" },
 };
@@ -36,11 +39,15 @@ export const InviteItem = ({ invite }: { invite: InviteView }) => {
   };
 
   return (
-    <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 p-4", !isPending && "bg-muted/20")}>
+    <li
+      className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 p-4", !isPending && "bg-muted/20")}
+    >
       <div className="min-w-0 flex-1 basis-56">
         <div className="flex flex-wrap items-center gap-2">
           <p className="truncate text-sm font-medium">{invite.note ?? "Invite link"}</p>
-          <Badge className={cn("rounded-full border-transparent text-[11px]", badge.className)}>{badge.label}</Badge>
+          <Badge className={cn("rounded-full border-transparent text-[11px]", badge.className)}>
+            {badge.label}
+          </Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
           Created by {invite.createdBy} <RelativeTime date={invite.createdAt} />

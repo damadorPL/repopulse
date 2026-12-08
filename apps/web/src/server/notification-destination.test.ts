@@ -41,9 +41,11 @@ describe("normalizeDestination", () => {
 
   it("rejects private, loopback and metadata addresses with a readable message", async () => {
     const results = await Promise.all(
-      ["http://127.0.0.1:8080", "http://169.254.169.254/latest/meta-data/", "https://internal.example/hook"].map(
-        async (url) => await normalizeDestination("CUSTOM_WEBHOOK", url, opts),
-      ),
+      [
+        "http://127.0.0.1:8080",
+        "http://169.254.169.254/latest/meta-data/",
+        "https://internal.example/hook",
+      ].map(async (url) => await normalizeDestination("CUSTOM_WEBHOOK", url, opts)),
     );
     for (const result of results) {
       expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
@@ -55,11 +57,15 @@ describe("normalizeDestination", () => {
       ok: false,
       error: { code: "INVALID_INPUT" },
     });
-    await expect(normalizeDestination("GOTIFY_WEBHOOK", "https://gotify.example.com", opts)).resolves.toMatchObject({
+    await expect(
+      normalizeDestination("GOTIFY_WEBHOOK", "https://gotify.example.com", opts),
+    ).resolves.toMatchObject({
       ok: false,
       error: { message: expect.stringContaining("application token") },
     });
-    await expect(normalizeDestination("NTFY_WEBHOOK", "https://nowhere.invalid/topic", opts)).resolves.toMatchObject({
+    await expect(
+      normalizeDestination("NTFY_WEBHOOK", "https://nowhere.invalid/topic", opts),
+    ).resolves.toMatchObject({
       ok: false,
       error: { message: expect.stringContaining("Could not resolve") },
     });
@@ -70,17 +76,26 @@ describe("normalizeDestination", () => {
       ok: false,
       error: { code: "UNAVAILABLE" },
     });
-    await expect(normalizeDestination("EMAIL_INSTANT", "", { ...opts, smtpConfigured: false })).resolves.toMatchObject({
+    await expect(
+      normalizeDestination("EMAIL_INSTANT", "", { ...opts, smtpConfigured: false }),
+    ).resolves.toMatchObject({
       ok: false,
       error: { message: expect.stringContaining("Admin → Email") },
     });
     const smtp = { ...opts, smtpConfigured: true };
-    await expect(normalizeDestination("EMAIL_INSTANT", "", smtp)).resolves.toStrictEqual({ ok: true, data: null });
-    await expect(normalizeDestination("EMAIL_INSTANT", "team@example.com", smtp)).resolves.toStrictEqual({
+    await expect(normalizeDestination("EMAIL_INSTANT", "", smtp)).resolves.toStrictEqual({
+      ok: true,
+      data: null,
+    });
+    await expect(
+      normalizeDestination("EMAIL_INSTANT", "team@example.com", smtp),
+    ).resolves.toStrictEqual({
       ok: true,
       data: "team@example.com",
     });
-    await expect(normalizeDestination("EMAIL_INSTANT", "not-an-email", smtp)).resolves.toMatchObject({
+    await expect(
+      normalizeDestination("EMAIL_INSTANT", "not-an-email", smtp),
+    ).resolves.toMatchObject({
       ok: false,
       error: { code: "INVALID_INPUT" },
     });

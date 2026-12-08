@@ -96,7 +96,8 @@ export const prepareYarnLock = (text: string, path = "yarn.lock"): PreparedLockf
       readFor(_importer, dependencies) {
         const versions = new Map<string, string>();
         for (const { name, declared } of dependencies) {
-          const version = byDescriptor.get(`${name}@${declared}`) ?? byDescriptor.get(`${name}@npm:${declared}`);
+          const version =
+            byDescriptor.get(`${name}@${declared}`) ?? byDescriptor.get(`${name}@npm:${declared}`);
           if (version !== undefined && version !== "") {
             versions.set(name, version);
           }

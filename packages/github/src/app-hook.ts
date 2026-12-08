@@ -34,7 +34,8 @@ interface WebhookConfigData {
 }
 
 const mapConfig = (data: WebhookConfigData): AppWebhookConfig => {
-  const contentType = data.content_type === "json" || data.content_type === "form" ? data.content_type : null;
+  const contentType =
+    data.content_type === "json" || data.content_type === "form" ? data.content_type : null;
   return {
     url: data.url !== undefined && data.url.length > 0 ? data.url : null,
     contentType,

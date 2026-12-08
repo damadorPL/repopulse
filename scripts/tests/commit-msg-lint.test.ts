@@ -4,7 +4,11 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { runCommitMsgLint, stripCommitComments, validateCommitMessage } from "../commit-msg-lint.ts";
+import {
+  runCommitMsgLint,
+  stripCommitComments,
+  validateCommitMessage,
+} from "../commit-msg-lint.ts";
 
 describe("commit-msg-lint", () => {
   it("strips comment lines, scissors diffs, and surrounding blank lines", () => {
@@ -20,7 +24,11 @@ describe("commit-msg-lint", () => {
       "",
     ].join("\n");
 
-    expect(stripCommitComments(raw)).toStrictEqual(["feat(web): add filter", "", "Explain why this filter exists."]);
+    expect(stripCommitComments(raw)).toStrictEqual([
+      "feat(web): add filter",
+      "",
+      "Explain why this filter exists.",
+    ]);
   });
 
   it("allows single-file Conventional Commits without a body", () => {
@@ -47,7 +55,9 @@ describe("commit-msg-lint", () => {
   });
 
   it("requires a body on release commits even with a single staged file", () => {
-    const fail = validateCommitMessage("chore: release 0.9.9 — commit workflow updates", { stagedFileCount: 1 });
+    const fail = validateCommitMessage("chore: release 0.9.9 — commit workflow updates", {
+      stagedFileCount: 1,
+    });
     expect(fail.ok).toBeFalsy();
     expect(fail.errors[0]).toContain("release commits");
 
@@ -86,19 +96,27 @@ describe("commit-msg-lint", () => {
   });
 
   it("exempts Merge, Revert, fixup!, squash!, and amend! commits", () => {
-    expect(validateCommitMessage("Merge branch 'main' of origin", { stagedFileCount: 5 })).toStrictEqual({
+    expect(
+      validateCommitMessage("Merge branch 'main' of origin", { stagedFileCount: 5 }),
+    ).toStrictEqual({
       ok: true,
       errors: [],
     });
-    expect(validateCommitMessage('Revert "feat: old feature"', { stagedFileCount: 4 })).toStrictEqual({
+    expect(
+      validateCommitMessage('Revert "feat: old feature"', { stagedFileCount: 4 }),
+    ).toStrictEqual({
       ok: true,
       errors: [],
     });
-    expect(validateCommitMessage("fixup! feat(web): previous commit", { stagedFileCount: 3 })).toStrictEqual({
+    expect(
+      validateCommitMessage("fixup! feat(web): previous commit", { stagedFileCount: 3 }),
+    ).toStrictEqual({
       ok: true,
       errors: [],
     });
-    expect(validateCommitMessage("squash! fix: adjust spacing", { stagedFileCount: 3 })).toStrictEqual({
+    expect(
+      validateCommitMessage("squash! fix: adjust spacing", { stagedFileCount: 3 }),
+    ).toStrictEqual({
       ok: true,
       errors: [],
     });

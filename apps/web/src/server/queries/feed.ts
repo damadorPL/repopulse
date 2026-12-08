@@ -1,11 +1,21 @@
 import { cache } from "react";
 
 import { Prisma, prisma } from "@repopulse/db";
-import type { BackfillStatus, NotificationLevel, ReleaseSource, SemverType, TrackMode } from "@repopulse/db";
+import type {
+  BackfillStatus,
+  NotificationLevel,
+  ReleaseSource,
+  SemverType,
+  TrackMode,
+} from "@repopulse/db";
 
 import { FEED_PAGE_SIZE } from "@/lib/feed-filters";
 import type { FeedFilters } from "@/lib/feed-filters";
-import { computeVersionStatus, isNewerThanVersion, versionTagCandidates } from "@/lib/version-compare";
+import {
+  computeVersionStatus,
+  isNewerThanVersion,
+  versionTagCandidates,
+} from "@/lib/version-compare";
 import type { VersionStatus } from "@/lib/version-compare";
 
 /**
@@ -128,9 +138,16 @@ export const visibleReleasesWhere = (
       },
       {
         OR: [
-          { source: "RELEASE", ...subscribed({ trackMode: { in: ["RELEASES", "TAGS_AND_COMMITS"] } }) },
+          {
+            source: "RELEASE",
+            ...subscribed({ trackMode: { in: ["RELEASES", "TAGS_AND_COMMITS"] } }),
+          },
           { source: "TAG", ...subscribed({ trackMode: "TAGS_AND_COMMITS" }) },
-          { source: "COMMIT", ...subscribed({ trackPaths: true }), userStates: { some: { userId } } },
+          {
+            source: "COMMIT",
+            ...subscribed({ trackPaths: true }),
+            userStates: { some: { userId } },
+          },
         ],
       },
     ],
@@ -138,7 +155,10 @@ export const visibleReleasesWhere = (
 };
 
 /** Full feed filter → Prisma where. */
-export const buildFeedWhere = (userId: string, filters: Partial<FeedFilters>): Prisma.ReleaseWhereInput => {
+export const buildFeedWhere = (
+  userId: string,
+  filters: Partial<FeedFilters>,
+): Prisma.ReleaseWhereInput => {
   const { tagSlug } = filters;
   const and: Prisma.ReleaseWhereInput[] = [
     visibleReleasesWhere(
@@ -166,7 +186,11 @@ export const buildFeedWhere = (userId: string, filters: Partial<FeedFilters>): P
         { title: contains },
         { bodyMarkdown: contains },
         { repository: { fullName: contains } },
-        { repository: { subscriptions: { some: { userId, tags: { some: { tag: { name: contains } } } } } } },
+        {
+          repository: {
+            subscriptions: { some: { userId, tags: { some: { tag: { name: contains } } } } },
+          },
+        },
       ],
     });
   }
@@ -227,7 +251,8 @@ export const visibleReleasesWhereForSubscriptions = (
   subscriptions: readonly SubscriptionVisibility[],
   options?: VisibleReleasesOptions,
 ): Prisma.ReleaseWhereInput | null => {
-  const { releaseStable, releaseAll, tagStable, tagAll, commitStable, commitAll } = bucketSubscriptions(subscriptions);
+  const { releaseStable, releaseAll, tagStable, tagAll, commitStable, commitAll } =
+    bucketSubscriptions(subscriptions);
   const assumeUserStateExists = options?.assumeUserStateExists === true;
 
   const branches: Prisma.ReleaseWhereInput[] = [];
@@ -262,7 +287,9 @@ export const visibleReleasesWhereForSubscriptions = (
   if (branches.length === 0) {
     return null;
   }
-  return branches.length === 1 ? { isDraft: false, ...branches[0] } : { isDraft: false, OR: branches };
+  return branches.length === 1
+    ? { isDraft: false, ...branches[0] }
+    : { isDraft: false, OR: branches };
 };
 
 type SearchableSubscription = SubscriptionVisibility & { fullName: string; tagNames: string[] };
@@ -331,7 +358,11 @@ export const buildFeedWhereForSubscriptions = (
           { title: contains },
           { bodyMarkdown: contains },
           { repository: { fullName: contains } },
-          { repository: { subscriptions: { some: { userId, tags: { some: { tag: { name: contains } } } } } } },
+          {
+            repository: {
+              subscriptions: { some: { userId, tags: { some: { tag: { name: contains } } } } },
+            },
+          },
         ],
       });
     }
@@ -367,7 +398,9 @@ const feedItemSelect = (userId: string) =>
           select: {
             id: true,
             currentVersion: true,
-            tags: { select: { tag: { select: { id: true, name: true, slug: true, colorHex: true } } } },
+            tags: {
+              select: { tag: { select: { id: true, name: true, slug: true, colorHex: true } } },
+            },
           },
         },
       },
@@ -433,7 +466,11 @@ const toFeedItem = (row: FeedRow, isReadOverride?: boolean): FeedItem => {
   };
 };
 
-const toFeedItemFromContext = (row: FlatFeedRow, ctx: FeedRepoContext, isReadOverride?: boolean): FeedItem => ({
+const toFeedItemFromContext = (
+  row: FlatFeedRow,
+  ctx: FeedRepoContext,
+  isReadOverride?: boolean,
+): FeedItem => ({
   id: row.id,
   source: row.source,
   tagName: row.tagName,
@@ -491,7 +528,9 @@ const markNewerThanMine = async <T extends FeedItem>(
   for (const [repositoryId, version] of versions) {
     // Same preference as `findVersionRow`: the exact text first, then a `v`-prefix variant.
     for (const candidate of versionTagCandidates(version)) {
-      const anchor = anchors.find((a) => a.repositoryId === repositoryId && a.tagName === candidate);
+      const anchor = anchors.find(
+        (a) => a.repositoryId === repositoryId && a.tagName === candidate,
+      );
       if (anchor) {
         anchorAt.set(repositoryId, anchor.publishedAt);
         break;
@@ -503,7 +542,10 @@ const markNewerThanMine = async <T extends FeedItem>(
     if (version === undefined || version === "" || item.source === "COMMIT") {
       return item;
     }
-    return { ...item, newerThanMine: isNewerThanVersion(item, version, anchorAt.get(item.repository.id) ?? null) };
+    return {
+      ...item,
+      newerThanMine: isNewerThanVersion(item, version, anchorAt.get(item.repository.id) ?? null),
+    };
   });
 };
 
@@ -539,12 +581,16 @@ export const afterCursorWhere = (
   const boundOp = direction === "desc" ? "lte" : "gte";
   return {
     publishedAt: { [boundOp]: cursor.publishedAt },
-    OR: [{ publishedAt: { [op]: cursor.publishedAt } }, { publishedAt: cursor.publishedAt, id: { [op]: cursor.id } }],
+    OR: [
+      { publishedAt: { [op]: cursor.publishedAt } },
+      { publishedAt: cursor.publishedAt, id: { [op]: cursor.id } },
+    ],
   };
 };
 
 const hasRawSqlSupport = (): boolean =>
-  typeof prisma.$queryRaw === "function" && typeof (Prisma as typeof Prisma | undefined)?.sql === "function";
+  typeof prisma.$queryRaw === "function" &&
+  typeof (Prisma as typeof Prisma | undefined)?.sql === "function";
 
 const escapeLike = (value: string): string =>
   value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
@@ -554,7 +600,8 @@ const buildSqlVisibilityBranches = (
   subscriptions: readonly SubscriptionVisibility[],
   options?: VisibleReleasesOptions,
 ): Prisma.Sql[] => {
-  const { releaseStable, releaseAll, tagStable, tagAll, commitStable, commitAll } = bucketSubscriptions(subscriptions);
+  const { releaseStable, releaseAll, tagStable, tagAll, commitStable, commitAll } =
+    bucketSubscriptions(subscriptions);
   const commitStateGuard =
     options?.assumeUserStateExists === true
       ? Prisma.empty
@@ -567,7 +614,9 @@ const buildSqlVisibilityBranches = (
     );
   }
   if (releaseAll.length > 0) {
-    sqlBranches.push(Prisma.sql`(r."source" = 'RELEASE' AND r."repositoryId" = ANY(${releaseAll}::text[]))`);
+    sqlBranches.push(
+      Prisma.sql`(r."source" = 'RELEASE' AND r."repositoryId" = ANY(${releaseAll}::text[]))`,
+    );
   }
   if (tagStable.length > 0) {
     sqlBranches.push(
@@ -575,7 +624,9 @@ const buildSqlVisibilityBranches = (
     );
   }
   if (tagAll.length > 0) {
-    sqlBranches.push(Prisma.sql`(r."source" = 'TAG' AND r."repositoryId" = ANY(${tagAll}::text[]))`);
+    sqlBranches.push(
+      Prisma.sql`(r."source" = 'TAG' AND r."repositoryId" = ANY(${tagAll}::text[]))`,
+    );
   }
   if (commitStable.length > 0) {
     sqlBranches.push(
@@ -590,7 +641,11 @@ const buildSqlVisibilityBranches = (
   return sqlBranches;
 };
 
-const buildTextSearchCondition = (userId: string, q: string, likePattern: string): Prisma.Sql => Prisma.sql`(
+const buildTextSearchCondition = (
+  userId: string,
+  q: string,
+  likePattern: string,
+): Prisma.Sql => Prisma.sql`(
   r."searchVector" @@ (websearch_to_tsquery('english', ${q}) || websearch_to_tsquery('simple', ${q}))
   OR r."tagName" ILIKE ${likePattern}
   OR r."title" ILIKE ${likePattern}
@@ -662,7 +717,9 @@ const buildScopedSearchConditions = (
   if (repositoryId !== undefined && repositoryId !== "") {
     matching = matching.filter((sub) => sub.repositoryId === repositoryId);
   }
-  const visibilityBranches = buildSqlVisibilityBranches(userId, matching, { assumeUserStateExists });
+  const visibilityBranches = buildSqlVisibilityBranches(userId, matching, {
+    assumeUserStateExists,
+  });
   if (visibilityBranches.length === 0) {
     return null;
   }
@@ -709,8 +766,21 @@ const buildSearchConditions = (
   const assumeUserStateExists = options?.assumeUserStateExists === true;
   const scoped =
     subscriptions === undefined
-      ? buildUnscopedSearchConditions(userId, q, likePattern, filters.tagSlug, assumeUserStateExists)
-      : buildScopedSearchConditions(userId, q, likePattern, subscriptions, filters, assumeUserStateExists);
+      ? buildUnscopedSearchConditions(
+          userId,
+          q,
+          likePattern,
+          filters.tagSlug,
+          assumeUserStateExists,
+        )
+      : buildScopedSearchConditions(
+          userId,
+          q,
+          likePattern,
+          subscriptions,
+          filters,
+          assumeUserStateExists,
+        );
   if (!scoped) {
     return null;
   }
@@ -756,7 +826,11 @@ const hydrateFlatFeedRows = async (
   };
 };
 
-const hydrateFeedRows = async (page: FeedRow[], hasMore: boolean, isReadOverride?: boolean): Promise<FeedPage> => {
+const hydrateFeedRows = async (
+  page: FeedRow[],
+  hasMore: boolean,
+  isReadOverride?: boolean,
+): Promise<FeedPage> => {
   const last = page.at(-1);
   return {
     items: await markNewerThanMine(
@@ -777,7 +851,16 @@ const getSearchFeedPage = async (params: {
   take: number;
   omitOnlyUnread: boolean;
 }): Promise<FeedPage> => {
-  const { userId, filters, subscriptions, repoContextById, after, direction, take, omitOnlyUnread } = params;
+  const {
+    userId,
+    filters,
+    subscriptions,
+    repoContextById,
+    after,
+    direction,
+    take,
+    omitOnlyUnread,
+  } = params;
   const conditions = buildSearchConditions(userId, filters, subscriptions, {
     assumeUserStateExists: omitOnlyUnread,
     after,
@@ -882,7 +965,11 @@ const getAllFeedPage = async (params: {
       select: flatFeedItemSelect(userId, true),
     });
     const hasMore = rows.length > take;
-    return await hydrateFlatFeedRows(hasMore ? rows.slice(0, take) : rows, hasMore, repoContextById);
+    return await hydrateFlatFeedRows(
+      hasMore ? rows.slice(0, take) : rows,
+      hasMore,
+      repoContextById,
+    );
   }
 
   const rows = await prisma.release.findMany({
@@ -898,7 +985,14 @@ const getAllFeedPage = async (params: {
 
 /** Cursor-paginated release feed, newest first by default. */
 export const getReleaseFeed = async (params: GetReleaseFeedParams): Promise<FeedPage> => {
-  const { userId, cursor, limit = FEED_PAGE_SIZE, subscriptions, repoContextById, ...filters } = params;
+  const {
+    userId,
+    cursor,
+    limit = FEED_PAGE_SIZE,
+    subscriptions,
+    repoContextById,
+    ...filters
+  } = params;
   const take = Math.min(Math.max(limit, 1), 100);
   const direction = filters.sort === "oldest" ? "asc" : "desc";
   const hasCursor = cursor !== undefined && cursor !== null && cursor !== "";
@@ -946,7 +1040,9 @@ export const countUnread = async (
 ): Promise<number> => {
   const searchTerm = filters.searchQuery?.trim();
   if (searchTerm !== undefined && searchTerm !== "" && hasRawSqlSupport()) {
-    const conditions = buildSearchConditions(userId, filters, subscriptions, { assumeUserStateExists: true });
+    const conditions = buildSearchConditions(userId, filters, subscriptions, {
+      assumeUserStateExists: true,
+    });
     if (!conditions) {
       return 0;
     }
@@ -988,7 +1084,9 @@ export const findSearchUnreadReleaseIds = async (
   if (searchTerm === undefined || searchTerm === "" || !hasRawSqlSupport()) {
     return null;
   }
-  const conditions = buildSearchConditions(userId, filters, subscriptions, { assumeUserStateExists: true });
+  const conditions = buildSearchConditions(userId, filters, subscriptions, {
+    assumeUserStateExists: true,
+  });
   if (!conditions) {
     return [];
   }
@@ -1004,7 +1102,10 @@ export const findSearchUnreadReleaseIds = async (
 };
 
 /** A single release with its changelog, or null if the user can't see it. */
-export const getReleaseDetail = async (userId: string, releaseId: string): Promise<ReleaseDetail | null> => {
+export const getReleaseDetail = async (
+  userId: string,
+  releaseId: string,
+): Promise<ReleaseDetail | null> => {
   const row = await prisma.release.findFirst({
     where: { AND: [{ id: releaseId }, visibleReleasesWhere(userId)] },
     select: {
@@ -1017,7 +1118,10 @@ export const getReleaseDetail = async (userId: string, releaseId: string): Promi
     return null;
   }
   const { lastPolledAt, ...repository } = row.repository;
-  const [item] = await markNewerThanMine([toFeedItem({ ...row, repository })], [{ ...row, repository }]);
+  const [item] = await markNewerThanMine(
+    [toFeedItem({ ...row, repository })],
+    [{ ...row, repository }],
+  );
   if (!item) {
     return null;
   }
@@ -1078,7 +1182,13 @@ export const getUserFeedContext = cache(async (userId: string): Promise<UserFeed
   const [rawTags, rawSubscriptions] = await Promise.all([
     prisma.tag.findMany({
       where: { userId },
-      select: { id: true, name: true, slug: true, colorHex: true, subscriptions: { select: { subscriptionId: true } } },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        colorHex: true,
+        subscriptions: { select: { subscriptionId: true } },
+      },
     }),
     prisma.userSubscription.findMany({
       where: { userId },
@@ -1089,7 +1199,16 @@ export const getUserFeedContext = cache(async (userId: string): Promise<UserFeed
         trackMode: true,
         trackPaths: true,
         currentVersion: true,
-        repository: { select: { id: true, owner: true, name: true, fullName: true, avatarUrl: true, htmlUrl: true } },
+        repository: {
+          select: {
+            id: true,
+            owner: true,
+            name: true,
+            fullName: true,
+            avatarUrl: true,
+            htmlUrl: true,
+          },
+        },
         tags: { select: { tagId: true } },
       },
     }),
@@ -1113,7 +1232,9 @@ export const getUserFeedContext = cache(async (userId: string): Promise<UserFeed
 
   const hasVisibilityFields = rawSubscriptions.every(
     (s) =>
-      typeof s.trackMode === "string" && typeof s.includePrereleases === "boolean" && typeof s.trackPaths === "boolean",
+      typeof s.trackMode === "string" &&
+      typeof s.includePrereleases === "boolean" &&
+      typeof s.trackPaths === "boolean",
   );
 
   const subscriptionVisibility: SubscriptionVisibility[] = [];
@@ -1203,7 +1324,9 @@ export const getDashboardData = cache(async (userId: string): Promise<DashboardD
   if (ctx.subscriptions.length === 0) {
     unreadByRepoId = new Map();
   } else if (hasSqlBuckets) {
-    const sqlBranches = buildSqlVisibilityBranches(userId, ctx.subscriptionVisibility, { assumeUserStateExists: true });
+    const sqlBranches = buildSqlVisibilityBranches(userId, ctx.subscriptionVisibility, {
+      assumeUserStateExists: true,
+    });
 
     if (sqlBranches.length === 0) {
       unreadByRepoId = new Map();
@@ -1222,7 +1345,9 @@ export const getDashboardData = cache(async (userId: string): Promise<DashboardD
     }
   } else {
     const visibilityWhere = ctx.hasVisibilityFields
-      ? visibleReleasesWhereForSubscriptions(userId, ctx.subscriptionVisibility, { assumeUserStateExists: true })
+      ? visibleReleasesWhereForSubscriptions(userId, ctx.subscriptionVisibility, {
+          assumeUserStateExists: true,
+        })
       : visibleReleasesWhere(userId);
     const unreadStates = visibilityWhere
       ? await prisma.userReleaseState.findMany({
@@ -1236,11 +1361,16 @@ export const getDashboardData = cache(async (userId: string): Promise<DashboardD
       unreadByRepoId.set(repoId, (unreadByRepoId.get(repoId) ?? 0) + 1);
     }
   }
-  const unreadBySubscriptionId = new Map(ctx.subscriptions.map((s) => [s.id, unreadByRepoId.get(s.repositoryId) ?? 0]));
+  const unreadBySubscriptionId = new Map(
+    ctx.subscriptions.map((s) => [s.id, unreadByRepoId.get(s.repositoryId) ?? 0]),
+  );
 
   const sidebarTags: SidebarTag[] = ctx.tags.map(({ subscriptionIds, ...tag }) => ({
     ...tag,
-    unreadCount: subscriptionIds.reduce((sum, subId) => sum + (unreadBySubscriptionId.get(subId) ?? 0), 0),
+    unreadCount: subscriptionIds.reduce(
+      (sum, subId) => sum + (unreadBySubscriptionId.get(subId) ?? 0),
+      0,
+    ),
   }));
 
   const unreadByRepository: UnreadByRepository[] = ctx.unreadByRepositoryBase
@@ -1353,8 +1483,12 @@ const FALLBACK_LATEST_RELEASE_SELECT = {
   source: true,
 } satisfies Prisma.ReleaseSelect;
 
-type TrackedRepositoryRow = Prisma.UserSubscriptionGetPayload<{ select: typeof TRACKED_REPOSITORY_SELECT }>;
-type FallbackReleaseRow = Prisma.ReleaseGetPayload<{ select: typeof FALLBACK_LATEST_RELEASE_SELECT }>;
+type TrackedRepositoryRow = Prisma.UserSubscriptionGetPayload<{
+  select: typeof TRACKED_REPOSITORY_SELECT;
+}>;
+type FallbackReleaseRow = Prisma.ReleaseGetPayload<{
+  select: typeof FALLBACK_LATEST_RELEASE_SELECT;
+}>;
 interface LatestRow {
   id: string;
   source: ReleaseSource;
@@ -1381,7 +1515,8 @@ const toTrackedRepository = (
     versionStatus: VersionStatus | null;
   },
 ): TrackedRepository => {
-  const { releases, backfillStatus, backfillNextPage, backfillTarget, ...repository } = row.repository;
+  const { releases, backfillStatus, backfillNextPage, backfillTarget, ...repository } =
+    row.repository;
   // The latest release when releases are tracked, else (or when none matches yet) the latest matching commit.
   const latestRelease =
     row.trackMode === "NONE"
@@ -1471,7 +1606,14 @@ const loadLatestCommitsForPaths = async (
     },
     orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
     distinct: ["repositoryId"],
-    select: { id: true, repositoryId: true, source: true, tagName: true, semverType: true, publishedAt: true },
+    select: {
+      id: true,
+      repositoryId: true,
+      source: true,
+      tagName: true,
+      semverType: true,
+      publishedAt: true,
+    },
   });
 };
 
@@ -1497,7 +1639,9 @@ export const loadTrackedRepositories = async (
               releases: {
                 // Filter before take: excluded tags/prereleases must never crowd out
                 // the latest visible release, however many newer rows exist.
-                where: { AND: [visibleReleasesWhere(userId), { source: { in: ["RELEASE", "TAG"] } }] },
+                where: {
+                  AND: [visibleReleasesWhere(userId), { source: { in: ["RELEASE", "TAG"] } }],
+                },
                 orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
                 take: 1,
                 select: FALLBACK_LATEST_RELEASE_SELECT,
@@ -1579,7 +1723,10 @@ export const loadTrackedRepositories = async (
   const releaseCountByRepo = new Map(releaseSummary.map((r) => [r.repositoryId, r._count._all]));
   const latestReleaseByRepo = new Map(latestReleases.map((r) => [r.repositoryId, r]));
   const latestCommitByRepo = new Map(latestCommits.map((r) => [r.repositoryId, r]));
-  const versionRowsByRepo = new Map<string, { tagName: string; publishedAt: Date; semverType: SemverType }[]>();
+  const versionRowsByRepo = new Map<
+    string,
+    { tagName: string; publishedAt: Date; semverType: SemverType }[]
+  >();
   for (const row of versionRows) {
     const list = versionRowsByRepo.get(row.repositoryId);
     if (list) {
@@ -1606,5 +1753,7 @@ export const loadTrackedRepositories = async (
 /** Subscriptions for the "Tracked Repositories" page, alphabetical (the page re-sorts with `applyRepoListFilters`). */
 export const getTrackedRepositories = async (userId: string): Promise<TrackedRepository[]> => {
   const repositories = await loadTrackedRepositories(userId);
-  return repositories.toSorted((a, b) => a.repository.fullName.localeCompare(b.repository.fullName));
+  return repositories.toSorted((a, b) =>
+    a.repository.fullName.localeCompare(b.repository.fullName),
+  );
 };

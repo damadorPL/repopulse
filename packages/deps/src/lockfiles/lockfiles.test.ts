@@ -21,20 +21,29 @@ import { readPoetryLock } from "./poetry-lock.js";
 import { readUvLock } from "./uv-lock.js";
 import { readYarnLock } from "./yarn-lock.js";
 
-const entries = (map: Map<string, string>): [string, string][] => [...map].toSorted((a, b) => (a[0] < b[0] ? -1 : 1));
+const entries = (map: Map<string, string>): [string, string][] =>
+  [...map].toSorted((a, b) => (a[0] < b[0] ? -1 : 1));
 
 describe("lockfile common helpers", () => {
   it("oversizeWarning measures UTF-8 byte length for multi-byte strings > 20 MiB", () => {
     const unitCount = Math.floor(MAX_LOCKFILE_BYTES / 3) + 10;
     const multiByte = "€".repeat(unitCount);
-    expect(oversizeWarning(multiByte, "package-lock.json")).toMatch(/package-lock\.json is larger than 20 MiB/u);
+    expect(oversizeWarning(multiByte, "package-lock.json")).toMatch(
+      /package-lock\.json is larger than 20 MiB/u,
+    );
     const asciiSameLength = "a".repeat(unitCount);
     expect(oversizeWarning(asciiSameLength, "package-lock.json")).toBeNull();
   });
 
   it("splitNameAtVersion splits scoped and unscoped package descriptors", () => {
-    expect(splitNameAtVersion("@scope/pkg@1.2.3")).toStrictEqual({ name: "@scope/pkg", version: "1.2.3" });
-    expect(splitNameAtVersion("lodash@4.17.21")).toStrictEqual({ name: "lodash", version: "4.17.21" });
+    expect(splitNameAtVersion("@scope/pkg@1.2.3")).toStrictEqual({
+      name: "@scope/pkg",
+      version: "1.2.3",
+    });
+    expect(splitNameAtVersion("lodash@4.17.21")).toStrictEqual({
+      name: "lodash",
+      version: "4.17.21",
+    });
     expect(splitNameAtVersion("@scope/pkg")).toBeNull();
     expect(splitNameAtVersion("lodash")).toBeNull();
     expect(splitNameAtVersion("")).toBeNull();
@@ -130,7 +139,8 @@ describe(readPnpmLock, () => {
   });
 
   it("reads the single-project layout", () => {
-    const old = "lockfileVersion: 5.4\nspecifiers:\n  a: ^1.0.0\ndependencies:\n  a: 1.2.0_b@2.0.0\n";
+    const old =
+      "lockfileVersion: 5.4\nspecifiers:\n  a: ^1.0.0\ndependencies:\n  a: 1.2.0_b@2.0.0\n";
     expect(entries(readPnpmLock(old).versions)).toStrictEqual([["a", "1.2.0"]]);
   });
 
@@ -181,7 +191,8 @@ describe(readPnpmLock, () => {
   });
 
   it("rejects syntax errors, non-mappings, empty streams, too many documents, and alias bombs across multi-doc pnpm-lock.yaml", () => {
-    const validDoc = "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      a: 1.0.0\n";
+    const validDoc =
+      "lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      a: 1.0.0\n";
 
     // Syntax error in doc 0 or doc 1
     for (const bad of [`---\n[unclosed\n---\n${validDoc}`, `---\n${validDoc}---\n[unclosed\n`]) {
@@ -195,14 +206,18 @@ describe(readPnpmLock, () => {
     for (const nonMap of [`---\n- item\n---\n${validDoc}`, `---\n${validDoc}---\n- item\n`]) {
       const res = readPnpmLock(nonMap);
       expect(res.versions.size).toBe(0);
-      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/u);
+      expect(res.warnings[0]).toMatch(
+        /pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/u,
+      );
     }
 
     // Empty stream
     for (const empty of ["", "# comment only\n"]) {
       const res = readPnpmLock(empty);
       expect(res.versions.size).toBe(0);
-      expect(res.warnings[0]).toMatch(/pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/u);
+      expect(res.warnings[0]).toMatch(
+        /pnpm-lock\.yaml could not be parsed \(not a YAML mapping\)/u,
+      );
     }
 
     // Too many documents (> 10)
@@ -225,7 +240,9 @@ describe(readBunLock, () => {
     const root = readBunLock(BUN_LOCK, "");
     expect(root.formatVersion).toBe("1");
     expect(entries(root.versions)).toStrictEqual([["typescript", "5.4.5"]]);
-    expect(entries(readBunLock(BUN_LOCK, "apps/web").versions)).toStrictEqual([["react", "18.2.0"]]);
+    expect(entries(readBunLock(BUN_LOCK, "apps/web").versions)).toStrictEqual([
+      ["react", "18.2.0"],
+    ]);
   });
 
   it("skips non-registry protocols, aliases, and returns empty for unknown importer", () => {
@@ -291,7 +308,9 @@ describe(readYarnLock, () => {
     const multiClassic = `${YARN_CLASSIC}\nlodash@^3.0.0:\n  version "3.10.1"\n`;
     const multiResult = readYarnLock(multiClassic, [{ name: "lodash", range: "^4.17.0" }]);
     expect(multiResult.versions.has("lodash")).toBeFalsy();
-    expect(readYarnLock(multiClassic, [{ name: "lodash", range: "^4.17.21" }]).versions.get("lodash")).toBe("4.17.21");
+    expect(
+      readYarnLock(multiClassic, [{ name: "lodash", range: "^4.17.21" }]).versions.get("lodash"),
+    ).toBe("4.17.21");
   });
 });
 
@@ -447,6 +466,8 @@ describe(readLockfile, () => {
       lockfilePath: "yarn.lock",
       text: YARN_CLASSIC,
     });
-    expect(yarnPrepared.readFor("", [{ name: "lodash", declared: "^4.17.21" }]).versions.get("lodash")).toBe("4.17.21");
+    expect(
+      yarnPrepared.readFor("", [{ name: "lodash", declared: "^4.17.21" }]).versions.get("lodash"),
+    ).toBe("4.17.21");
   });
 });

@@ -48,7 +48,9 @@ export interface DepsNotifyDeps {
 }
 
 type NotifyRule = NonNullable<Awaited<ReturnType<PrismaClient["notificationRule"]["findUnique"]>>>;
-type NotifyProject = NonNullable<Awaited<ReturnType<PrismaClient["dependencyProject"]["findUnique"]>>>;
+type NotifyProject = NonNullable<
+  Awaited<ReturnType<PrismaClient["dependencyProject"]["findUnique"]>>
+>;
 
 const validateNotifyTarget = async (
   prisma: PrismaClient,
@@ -58,7 +60,10 @@ const validateNotifyTarget = async (
   | { ok: false; outcome: DepsNotifyOutcome }
   | {
       ok: true;
-      rule: Pick<NotifyRule, "id" | "userId" | "tagId" | "channel" | "destinationUrl" | "enabled" | "events">;
+      rule: Pick<
+        NotifyRule,
+        "id" | "userId" | "tagId" | "channel" | "destinationUrl" | "enabled" | "events"
+      >;
       project: Pick<
         NotifyProject,
         "id" | "userId" | "fullName" | "owner" | "name" | "notificationLevel" | "updateMode"
@@ -68,7 +73,15 @@ const validateNotifyTarget = async (
   const [rule, project] = await Promise.all([
     prisma.notificationRule.findUnique({
       where: { id: data.ruleId },
-      select: { id: true, userId: true, tagId: true, channel: true, destinationUrl: true, enabled: true, events: true },
+      select: {
+        id: true,
+        userId: true,
+        tagId: true,
+        channel: true,
+        destinationUrl: true,
+        enabled: true,
+        events: true,
+      },
     }),
     prisma.dependencyProject.findUnique({
       where: { id: data.projectId },
@@ -92,7 +105,11 @@ const validateNotifyTarget = async (
   if (!rule.enabled) {
     return { ok: false, outcome: skip("RULE_DISABLED") };
   }
-  if (!rule.events.includes(data.kind === "digest" ? "DEPENDENCY_UPDATES" : "DEPENDENCY_PULL_REQUESTS")) {
+  if (
+    !rule.events.includes(
+      data.kind === "digest" ? "DEPENDENCY_UPDATES" : "DEPENDENCY_PULL_REQUESTS",
+    )
+  ) {
     return { ok: false, outcome: skip("EVENT_DISABLED") };
   }
   if (rule.tagId !== null) {
@@ -119,7 +136,13 @@ const loadDigestUpdates = async (
     }),
     prisma.dependencyUpdate.findMany({
       where: { projectId: project.id, id: { in: [...updateIds] }, status: "OUTDATED" },
-      select: { manifestId: true, name: true, currentVersion: true, targetVersion: true, level: true },
+      select: {
+        manifestId: true,
+        name: true,
+        currentVersion: true,
+        targetVersion: true,
+        level: true,
+      },
     }),
   ]);
   const manifestById = new Map(manifests.map((m) => [m.id, m]));
@@ -159,7 +182,8 @@ const loadPrPayload = async (
   projectId: string,
   data: Extract<DepsNotifyJobData, { kind: "pull_request" }>,
 ): Promise<
-  { status: "ok"; updates: DependencyUpdateInput[]; pullRequest: PullRequestPayload } | { status: "gone" }
+  | { status: "ok"; updates: DependencyUpdateInput[]; pullRequest: PullRequestPayload }
+  | { status: "gone" }
 > => {
   const pr = await prisma.dependencyPullRequest.findUnique({
     where: { id: data.prId },
@@ -216,22 +240,33 @@ const deliverNotification = async (params: {
   project: Pick<NotifyProject, "id" | "userId" | "fullName" | "owner" | "name">;
   updates: DependencyUpdateInput[];
   pullRequest: PullRequestPayload | null;
-  ctx: { queue: string; jobId: string | undefined; ruleId: string; projectId: string; kind: DepsNotifyJobData["kind"] };
+  ctx: {
+    queue: string;
+    jobId: string | undefined;
+    ruleId: string;
+    projectId: string;
+    kind: DepsNotifyJobData["kind"];
+  };
 }): Promise<DepsNotifyOutcome> => {
   const { job, deps, rule, project, updates, pullRequest, ctx } = params;
   const { prisma } = deps;
   const { data } = job;
   const trimmedDestination = rule.destinationUrl?.trim();
   const needsUserEmail =
-    rule.channel === "EMAIL_INSTANT" && (trimmedDestination === undefined || trimmedDestination.length === 0);
+    rule.channel === "EMAIL_INSTANT" &&
+    (trimmedDestination === undefined || trimmedDestination.length === 0);
   const user = needsUserEmail
-    ? await prisma.user.findUnique({ where: { id: project.userId }, select: { email: true, name: true } })
+    ? await prisma.user.findUnique({
+        where: { id: project.userId },
+        select: { email: true, name: true },
+      })
     : null;
   const appBaseUrl = (deps.appBaseUrl ?? resolveAppBaseUrl()).replace(/\/+$/u, "");
   const dispatch = deps.dispatch ?? dispatchDependencyNotification;
   const label = `${project.fullName} ${data.kind}${pullRequest ? ` (${pullRequest.event})` : ""} via ${rule.channel} (rule ${rule.id})`;
   try {
-    const smtp = rule.channel === "EMAIL_INSTANT" ? toSmtpConfig(await loadSmtp(prisma, deps.loadSmtp)) : null;
+    const smtp =
+      rule.channel === "EMAIL_INSTANT" ? toSmtpConfig(await loadSmtp(prisma, deps.loadSmtp)) : null;
     const result = await dispatch(
       {
         project: {
@@ -260,7 +295,10 @@ const deliverNotification = async (params: {
     return { status: "SENT", channel: result.channel, destination: result.destination };
   } catch (error) {
     if (error instanceof NotificationDeliveryError && error.permanent) {
-      log.warn({ ...ctx, err: error }, `${label}: permanent failure, not retrying: ${error.message}`);
+      log.warn(
+        { ...ctx, err: error },
+        `${label}: permanent failure, not retrying: ${error.message}`,
+      );
       throw new UnrecoverableError(error.message);
     }
     log.warn(
@@ -290,10 +328,15 @@ export const processDepsNotify = async (
     kind: data.kind,
   };
   const skip = (reason: DepsNotifySkipReason): DepsNotifyOutcome => {
-    log.info({ ...ctx, reason }, `rule ${data.ruleId} / project ${data.projectId} (${data.kind}): skipped (${reason})`);
+    log.info(
+      { ...ctx, reason },
+      `rule ${data.ruleId} / project ${data.projectId} (${data.kind}): skipped (${reason})`,
+    );
     return { status: "SKIPPED", reason };
   };
-  const enabled = deps.loadDepsEnabled ? await deps.loadDepsEnabled() : await loadDepsEnabled(prisma);
+  const enabled = deps.loadDepsEnabled
+    ? await deps.loadDepsEnabled()
+    : await loadDepsEnabled(prisma);
   if (!enabled) {
     return skip("DISABLED");
   }
@@ -327,7 +370,10 @@ export const processDepsNotify = async (
 };
 
 /** A stored password that can't be decrypted won't fix itself on retry. */
-const loadSmtp = async (prisma: PrismaClient, loader?: () => Promise<DecryptedSmtpSettings | null>) => {
+const loadSmtp = async (
+  prisma: PrismaClient,
+  loader?: () => Promise<DecryptedSmtpSettings | null>,
+) => {
   try {
     return await (loader ? loader() : loadSmtpSettings(prisma));
   } catch (error) {

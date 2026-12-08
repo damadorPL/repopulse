@@ -21,7 +21,13 @@ const ThemeContext = createContext<ThemeContextValue>({ theme: "system", setThem
  * Holds the theme preference. The root layout renders `data-theme` on `<html>` from the cookie;
  * switching updates the attribute and the cookie directly, with no server round trip.
  */
-export const ThemeProvider = ({ initialTheme, children }: { initialTheme: ThemePreference; children: ReactNode }) => {
+export const ThemeProvider = ({
+  initialTheme,
+  children,
+}: {
+  initialTheme: ThemePreference;
+  children: ReactNode;
+}) => {
   const [theme, setTheme] = useState(initialTheme);
 
   const applyTheme = (next: ThemePreference) => {

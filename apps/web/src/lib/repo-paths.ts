@@ -37,7 +37,10 @@ const compareEntries = (a: RepoPathEntry, b: RepoPathEntry): number => {
   return a.name.localeCompare(b.name, "en", { sensitivity: "base", numeric: true });
 };
 
-export const buildRepoPathIndex = (tree: { dirs: readonly string[]; files: readonly string[] }): RepoPathIndex => {
+export const buildRepoPathIndex = (tree: {
+  dirs: readonly string[];
+  files: readonly string[];
+}): RepoPathIndex => {
   const entries: RepoPathEntry[] = [
     ...tree.dirs.map((path) => ({ path, kind: "dir" as const, name: baseName(path) })),
     ...tree.files.map((path) => ({ path, kind: "file" as const, name: baseName(path) })),
@@ -87,7 +90,11 @@ const compareKind = (a: RepoPathKind, b: RepoPathKind): number => {
  * prefix (`CHANGE`), segment prefix, then anywhere. Ties go to shallower paths, folders, then
  * shorter and alphabetical paths. An empty query lists the repository root.
  */
-export const searchRepoPaths = (index: RepoPathIndex, query: string, limit = 8): PathSuggestion[] => {
+export const searchRepoPaths = (
+  index: RepoPathIndex,
+  query: string,
+  limit = 8,
+): PathSuggestion[] => {
   const q = query
     .trim()
     .replace(/^(?:\.\/|\/)+/u, "")
@@ -139,9 +146,12 @@ export const searchRepoPaths = (index: RepoPathIndex, query: string, limit = 8):
       a.entry.path.length - b.entry.path.length ||
       a.entry.path.localeCompare(b.entry.path),
   );
-  return scored
-    .slice(0, limit)
-    .map(({ entry, matchStart }) => ({ path: entry.path, kind: entry.kind, name: entry.name, matchStart }));
+  return scored.slice(0, limit).map(({ entry, matchStart }) => ({
+    path: entry.path,
+    kind: entry.kind,
+    name: entry.name,
+    matchStart,
+  }));
 };
 
 /**
@@ -185,5 +195,7 @@ export const isExpandedCombobox = (target: EventTarget | null): boolean => {
   if (typeof element?.getAttribute !== "function") {
     return false;
   }
-  return element.getAttribute("role") === "combobox" && element.getAttribute("aria-expanded") === "true";
+  return (
+    element.getAttribute("role") === "combobox" && element.getAttribute("aria-expanded") === "true"
+  );
 };

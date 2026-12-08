@@ -6,7 +6,8 @@ import type { DestinationStream, Logger as PinoLogger, LoggerOptions } from "pin
 export interface ServiceLogger {
   info: ((message: string) => void) & ((context: Record<string, unknown>, message: string) => void);
   warn: ((message: string) => void) & ((context: Record<string, unknown>, message: string) => void);
-  error: ((message: string, error?: unknown) => void) & ((context: Record<string, unknown>, message: string) => void);
+  error: ((message: string, error?: unknown) => void) &
+    ((context: Record<string, unknown>, message: string) => void);
   child: (bindings: Record<string, unknown>) => ServiceLogger;
 }
 
@@ -15,13 +16,18 @@ export interface CreateLoggerOptions {
   destination?: DestinationStream;
 }
 
-export const errorMessage = (err: unknown): string => (err instanceof Error ? (err.stack ?? err.message) : String(err));
+export const errorMessage = (err: unknown): string =>
+  err instanceof Error ? (err.stack ?? err.message) : String(err);
 
 const resolveLogLevel = (override?: string): string =>
   override ?? process.env.LOG_LEVEL ?? (process.env.NODE_ENV === "test" ? "silent" : "info");
 
 const resolvePrettyTransport = (): LoggerOptions["transport"] | undefined => {
-  if (process.env.NODE_ENV === "production" || process.env.NODE_ENV === "test" || !process.stdout.isTTY) {
+  if (
+    process.env.NODE_ENV === "production" ||
+    process.env.NODE_ENV === "test" ||
+    !process.stdout.isTTY
+  ) {
     return undefined;
   }
   try {

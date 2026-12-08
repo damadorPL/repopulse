@@ -32,7 +32,11 @@ const prismaWithTxTracking = new Proxy(prisma, {
       return async (
         fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
         options?: Parameters<typeof prisma.$transaction>[1],
-      ) => await target.$transaction(async (tx) => await txStorage.run(tx, async () => await fn(tx)), options);
+      ) =>
+        await target.$transaction(
+          async (tx) => await txStorage.run(tx, async () => await fn(tx)),
+          options,
+        );
     }
     const value: unknown = Reflect.get(target, prop, target);
     if (typeof value === "function") {
@@ -156,7 +160,11 @@ const createAuth = () => {
                 // Cookie writes may be unavailable here; the short-lived cookie expires itself.
               }
             }
-            if (decision.claimedInviteTokenHash !== null && decision.claimedInviteTokenHash.length > 0 && context) {
+            if (
+              decision.claimedInviteTokenHash !== null &&
+              decision.claimedInviteTokenHash.length > 0 &&
+              context
+            ) {
               pendingClaimedInvites.set(context, decision.claimedInviteTokenHash);
             }
             if (!decision.isSuperAdmin) {
@@ -204,7 +212,11 @@ const createAuth = () => {
         update: {
           // oxlint-disable-next-line eslint/require-await -- Better Auth databaseHooks.account.update.before requires a Promise return.
           async before(account, context) {
-            if (typeof account.accessToken === "string" && account.accessToken.length > 0 && context) {
+            if (
+              typeof account.accessToken === "string" &&
+              account.accessToken.length > 0 &&
+              context
+            ) {
               pendingAccountTokenUpdates.set(context, encryptToken(account.accessToken));
             }
             return {
@@ -298,7 +310,13 @@ export const getCurrentUserOrThrow = cache(async (): Promise<DbUser> => {
     githubLogin: sessionUser.githubLogin ?? null,
     isSuperAdmin: Boolean(sessionUser.isSuperAdmin),
     githubAccessTokenEncrypted: null,
-    createdAt: sessionUser.createdAt instanceof Date ? sessionUser.createdAt : new Date(sessionUser.createdAt),
-    updatedAt: sessionUser.updatedAt instanceof Date ? sessionUser.updatedAt : new Date(sessionUser.updatedAt),
+    createdAt:
+      sessionUser.createdAt instanceof Date
+        ? sessionUser.createdAt
+        : new Date(sessionUser.createdAt),
+    updatedAt:
+      sessionUser.updatedAt instanceof Date
+        ? sessionUser.updatedAt
+        : new Date(sessionUser.updatedAt),
   };
 });

@@ -22,7 +22,11 @@ import {
 import { resolveAppBaseUrl } from "@repopulse/notifications";
 
 import { githubAppWebhookTarget } from "@/lib/github-app";
-import { enableGitHubAppWebhooksInput, githubAppManifestInput, githubAppManualInput } from "@/lib/github-app-schema";
+import {
+  enableGitHubAppWebhooksInput,
+  githubAppManifestInput,
+  githubAppManualInput,
+} from "@/lib/github-app-schema";
 import type {
   EnableGitHubAppWebhooksInput,
   GitHubAppManifestInput,
@@ -67,7 +71,10 @@ export const startGitHubAppManifestAction = async (
     try {
       manifest = buildAppManifest({ appBaseUrl: resolveAppBaseUrl(), ...(name ? { name } : {}) });
     } catch {
-      return fail("UNAVAILABLE", "APP_BASE_URL is not a valid http(s) URL. Fix it in the server environment first.");
+      return fail(
+        "UNAVAILABLE",
+        "APP_BASE_URL is not a valid http(s) URL. Fix it in the server environment first.",
+      );
     }
     const state = createManifestState();
     const formUrl = appManifestFormUrl(state, organization || undefined);
@@ -105,10 +112,16 @@ export const saveGitHubAppSettingsAction = async (
       throw error;
     }
     if (app.id !== appId) {
-      return fail("INVALID_INPUT", "GitHub returned a different App for this key. Check the App ID.");
+      return fail(
+        "INVALID_INPUT",
+        "GitHub returned a different App for this key. Check the App ID.",
+      );
     }
     if (app.slug.toLowerCase() !== slug) {
-      return fail("INVALID_INPUT", `This key belongs to the App “${app.slug}”, not “${slug}”. Check the slug.`);
+      return fail(
+        "INVALID_INPUT",
+        `This key belongs to the App “${app.slug}”, not “${slug}”. Check the slug.`,
+      );
     }
 
     const current = await prisma.instanceSettings.findUnique({
@@ -212,10 +225,13 @@ export const enableGitHubAppWebhooksAction = async (
       return fail("NOT_FOUND", "Set up the GitHub App first.");
     }
 
-    const existingSecret = app.webhookSecret !== null && app.webhookSecret !== "" ? app.webhookSecret : null;
+    const existingSecret =
+      app.webhookSecret !== null && app.webhookSecret !== "" ? app.webhookSecret : null;
     const secretCreated = parsed.data.rotateSecret || existingSecret === null;
     const secret =
-      parsed.data.rotateSecret || existingSecret === null ? randomBytes(32).toString("hex") : existingSecret;
+      parsed.data.rotateSecret || existingSecret === null
+        ? randomBytes(32).toString("hex")
+        : existingSecret;
     try {
       await updateAppWebhookConfig(
         { appId: app.appId, privateKey: app.privateKey },

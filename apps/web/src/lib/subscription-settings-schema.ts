@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { CURRENT_VERSION_MAX_LENGTH, NOTE_MAX_LENGTH, NOTIFICATION_LEVELS } from "./subscription-settings";
+import {
+  CURRENT_VERSION_MAX_LENGTH,
+  NOTE_MAX_LENGTH,
+  NOTIFICATION_LEVELS,
+} from "./subscription-settings";
 
 /**
  * A version as the user types it: loosely a Git tag name (no spaces, control characters or
@@ -12,7 +16,10 @@ const VERSION_TEXT_RE = /^[^\s~^:?*[\\\u0000-\u001F\u007F]+$/u;
 const currentVersionSchema = z
   .string()
   .trim()
-  .max(CURRENT_VERSION_MAX_LENGTH, `Versions can be at most ${CURRENT_VERSION_MAX_LENGTH} characters.`)
+  .max(
+    CURRENT_VERSION_MAX_LENGTH,
+    `Versions can be at most ${CURRENT_VERSION_MAX_LENGTH} characters.`,
+  )
   .refine(
     (value) => value === "" || (VERSION_TEXT_RE.test(value) && !value.includes("..")),
     "Enter a version as it appears in the tag name, like v2.4.1.",
@@ -43,7 +50,10 @@ export const subscriptionSettingsInput = z
     currentVersion: currentVersionSchema.nullish(),
   })
   .refine(
-    (value) => Object.entries<unknown>(value).some(([key, field]) => key !== "subscriptionId" && field !== undefined),
+    (value) =>
+      Object.entries<unknown>(value).some(
+        ([key, field]) => key !== "subscriptionId" && field !== undefined,
+      ),
     "Nothing to update.",
   );
 

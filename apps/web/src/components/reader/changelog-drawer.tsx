@@ -87,10 +87,14 @@ const DrawerHeader = ({
     <SheetTitle className="mt-4 text-xl/tight wrap-break-word">{item.title}</SheetTitle>
     <SheetDescription asChild>
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">{item.tagName}</code>
+        <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+          {item.tagName}
+        </code>
         {item.source === "TAG" ? <TagSourceBadge /> : null}
         {item.source === "COMMIT" ? <CommitSourceBadge /> : <SemverBadge type={item.semverType} />}
-        {item.isPrerelease && item.semverType !== "PRERELEASE" ? <SemverBadge type="PRERELEASE" /> : null}
+        {item.isPrerelease && item.semverType !== "PRERELEASE" ? (
+          <SemverBadge type="PRERELEASE" />
+        ) : null}
         {item.tags.map((tag) => (
           <TagPill key={tag.id} name={tag.name} colorHex={tag.colorHex} />
         ))}
@@ -180,7 +184,8 @@ const AsyncDrawerSheet = ({ releaseId }: { releaseId: string }) => {
       <div className="p-6">
         <SheetTitle>Release not found</SheetTitle>
         <p className="mt-2 text-sm text-muted-foreground">
-          It may belong to a repository you no longer track, or be a pre-release hidden by your settings.
+          It may belong to a repository you no longer track, or be a pre-release hidden by your
+          settings.
         </p>
       </div>
     );
@@ -228,7 +233,13 @@ const DrawerSlot = ({
  * Slide-over changelog reader. `detail` + `children` (the sanitized markdown, rendered on the
  * server) arrive with the `?release=` navigation; client clicks stream via `use()` + `<Suspense>`.
  */
-export const ChangelogDrawer = ({ detail, children }: { detail: FeedItem | null; children?: ReactNode }) => {
+export const ChangelogDrawer = ({
+  detail,
+  children,
+}: {
+  detail: FeedItem | null;
+  children?: ReactNode;
+}) => {
   const { selectedId } = useReaderList();
   const { preview, closeRelease } = useReaderDrawer();
 
@@ -241,7 +252,11 @@ export const ChangelogDrawer = ({ detail, children }: { detail: FeedItem | null;
         }
       }}
     >
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-2xl lg:max-w-3xl" aria-describedby={undefined}>
+      <SheetContent
+        side="right"
+        className="w-full gap-0 p-0 sm:max-w-2xl lg:max-w-3xl"
+        aria-describedby={undefined}
+      >
         <DrawerSlot selectedId={selectedId} detail={detail} preview={preview}>
           {children}
         </DrawerSlot>

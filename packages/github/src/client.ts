@@ -33,7 +33,10 @@ export const wrapFetchWithSignal = (
   baseFetch: typeof globalThis.fetch,
   options: { timeoutMs?: number; signal?: AbortSignal },
 ): typeof globalThis.fetch => {
-  if (options.timeoutMs !== undefined && (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)) {
+  if (
+    options.timeoutMs !== undefined &&
+    (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)
+  ) {
     throw new RangeError("timeoutMs must be a positive finite number.");
   }
   if (options.timeoutMs === undefined && options.signal === undefined) {
@@ -74,7 +77,9 @@ export const createOctokit = (options: CreateOctokitOptions = {}): Octokit => {
     : undefined;
   return instantiateOctokit({
     auth:
-      options.accessToken !== undefined && options.accessToken !== null && options.accessToken.length > 0
+      options.accessToken !== undefined &&
+      options.accessToken !== null &&
+      options.accessToken.length > 0
         ? options.accessToken
         : undefined,
     userAgent: GITHUB_USER_AGENT,
@@ -83,7 +88,9 @@ export const createOctokit = (options: CreateOctokitOptions = {}): Octokit => {
       enabled: retries > 0,
       retries,
       doNotRetry: DO_NOT_RETRY_STATUSES,
-      ...(options.retryAfterBaseValue === undefined ? {} : { retryAfterBaseValue: options.retryAfterBaseValue }),
+      ...(options.retryAfterBaseValue === undefined
+        ? {}
+        : { retryAfterBaseValue: options.retryAfterBaseValue }),
     },
     ...(fetchFn ? { request: { fetch: fetchFn } } : {}),
   });
@@ -125,4 +132,7 @@ export interface GitHubHttpError {
 }
 
 export const isGitHubHttpError = (error: unknown): error is GitHubHttpError =>
-  typeof error === "object" && error !== null && "status" in error && typeof error.status === "number";
+  typeof error === "object" &&
+  error !== null &&
+  "status" in error &&
+  typeof error.status === "number";

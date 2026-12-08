@@ -42,7 +42,9 @@ describe(resolveRelativePath, () => {
   it("normalizes './', '//' and in-bounds '..' segments", () => {
     expect(resolveRelativePath("", "./a//b/./c.txt")).toBe("a/b/c.txt");
     expect(resolveRelativePath("apps/web", "./reqs//base.txt")).toBe("apps/web/reqs/base.txt");
-    expect(resolveRelativePath("apps/web", "../shared/./common.txt")).toBe("apps/shared/common.txt");
+    expect(resolveRelativePath("apps/web", "../shared/./common.txt")).toBe(
+      "apps/shared/common.txt",
+    );
     expect(resolveRelativePath("a/b/c", "../../d/e/../f.txt")).toBe("a/d/f.txt");
   });
 });
@@ -76,12 +78,12 @@ describe(utf8ByteLength, () => {
 describe("workspaceGlobToRegExp and matchesWorkspaceGlobs", () => {
   it("matches '**/' across zero or multiple directories and trailing '/**'", () => {
     const deep = workspaceGlobToRegExp("**/pkg");
-    expect([deep.test("pkg"), deep.test("a/pkg"), deep.test("a/b/c/pkg"), deep.test("a/pkg/extra")]).toStrictEqual([
-      true,
-      true,
-      true,
-      false,
-    ]);
+    expect([
+      deep.test("pkg"),
+      deep.test("a/pkg"),
+      deep.test("a/b/c/pkg"),
+      deep.test("a/pkg/extra"),
+    ]).toStrictEqual([true, true, true, false]);
 
     const mid = workspaceGlobToRegExp("packages/**/app");
     expect([
@@ -92,11 +94,11 @@ describe("workspaceGlobToRegExp and matchesWorkspaceGlobs", () => {
     ]).toStrictEqual([true, true, true, false]);
 
     const trailing = workspaceGlobToRegExp("packages/**");
-    expect([trailing.test("packages/a"), trailing.test("packages/a/b/c"), trailing.test("packages")]).toStrictEqual([
-      true,
-      true,
-      false,
-    ]);
+    expect([
+      trailing.test("packages/a"),
+      trailing.test("packages/a/b/c"),
+      trailing.test("packages"),
+    ]).toStrictEqual([true, true, false]);
   });
 
   it("matches '?' against a single non-slash character and escapes regex metacharacters", () => {
@@ -152,7 +154,17 @@ describe("other util helpers", () => {
       relativeTo("a/b", ""),
       relativeTo("a", "a"),
       relativeTo("a/b/c", "a"),
-    ]).toStrictEqual(["zope-interface-foo-bar", "a/b", "", "c.json", "c.json", "a/b", "a/b", "", "b/c"]);
+    ]).toStrictEqual([
+      "zope-interface-foo-bar",
+      "a/b",
+      "",
+      "c.json",
+      "c.json",
+      "a/b",
+      "a/b",
+      "",
+      "b/c",
+    ]);
   });
 
   it("compares values deeply", () => {

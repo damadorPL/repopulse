@@ -24,7 +24,11 @@ const components: Components = {
     // Absolute and protocol-relative (`//host/…`) URLs leave the app.
     const external = typeof href === "string" && /^(?:https?:)?\/\//iu.test(href);
     return (
-      <a href={href} {...props} {...(external ? { target: "_blank", rel: "noopener noreferrer nofollow ugc" } : {})}>
+      <a
+        href={href}
+        {...props}
+        {...(external ? { target: "_blank", rel: "noopener noreferrer nofollow ugc" } : {})}
+      >
         {children}
       </a>
     );
@@ -32,7 +36,15 @@ const components: Components = {
   img({ node: _node, alt, ...props }) {
     // Release notes use arbitrary third-party hosts, outside the Next image optimizer.
     // oxlint-disable-next-line nextjs/no-img-element
-    return <img alt={alt ?? ""} loading="lazy" decoding="async" referrerPolicy="no-referrer" {...props} />;
+    return (
+      <img
+        alt={alt ?? ""}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        {...props}
+      />
+    );
   },
   table({ node: _node, ...props }) {
     // Wide changelog tables scroll inside the reader instead of stretching it.
@@ -44,9 +56,17 @@ const components: Components = {
   },
 };
 
-export const ChangelogMarkdown = ({ markdown, className }: { markdown: string; className?: string }) => {
+export const ChangelogMarkdown = ({
+  markdown,
+  className,
+}: {
+  markdown: string;
+  className?: string;
+}) => {
   if (!markdown.trim()) {
-    return <p className="text-sm text-muted-foreground italic">This release has no release notes.</p>;
+    return (
+      <p className="text-sm text-muted-foreground italic">This release has no release notes.</p>
+    );
   }
   return (
     <div
@@ -62,7 +82,11 @@ export const ChangelogMarkdown = ({ markdown, className }: { markdown: string; c
     >
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeRaw, [rehypeSanitize, sanitizeSchema], [rehypeHighlight, { detect: false }]]}
+        rehypePlugins={[
+          rehypeRaw,
+          [rehypeSanitize, sanitizeSchema],
+          [rehypeHighlight, { detect: false }],
+        ]}
         components={components}
       >
         {markdown}

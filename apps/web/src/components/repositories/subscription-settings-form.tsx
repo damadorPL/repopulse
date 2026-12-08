@@ -13,7 +13,13 @@ import { useClientNow } from "@/components/repositories/use-client-now";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   CURRENT_VERSION_MAX_LENGTH,
   isNotificationLevel,
@@ -22,7 +28,10 @@ import {
   SNOOZE_PRESETS,
   snoozeUntil,
 } from "@/lib/subscription-settings";
-import type { NotificationLevelValue, SubscriptionSettingsInput } from "@/lib/subscription-settings";
+import type {
+  NotificationLevelValue,
+  SubscriptionSettingsInput,
+} from "@/lib/subscription-settings";
 import { cn } from "@/lib/utils";
 import { formatVersionStatus } from "@/lib/version-compare";
 import type { VersionStatus } from "@/lib/version-compare";
@@ -57,7 +66,9 @@ const Row = ({
       ) : (
         <span className="text-sm font-medium">{label}</span>
       )}
-      {hint !== undefined && hint !== "" ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+      {hint !== undefined && hint !== "" ? (
+        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      ) : null}
     </div>
     <div className="grid gap-1.5">{children}</div>
   </div>
@@ -170,7 +181,12 @@ const SnoozeControl = ({
               className="h-8 w-40"
               aria-label="Snooze until the end of"
             />
-            <Button variant="outline" size="sm" disabled={pending || !snoozeDate} onClick={snoozeUntilDate}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pending || !snoozeDate}
+              onClick={snoozeUntilDate}
+            >
               Snooze until
             </Button>
           </div>
@@ -198,7 +214,11 @@ const NoteRow = ({
   onChange: (value: string) => void;
   onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
 }) => (
-  <Row label="Note" htmlFor={id} hint="Only you see it. Shown on the repository card and included in the list search.">
+  <Row
+    label="Note"
+    htmlFor={id}
+    hint="Only you see it. Shown on the repository card and included in the list search."
+  >
     <form onSubmit={onSubmit} className="grid gap-2">
       <textarea
         id={id}
@@ -276,7 +296,9 @@ const MyVersionRow = ({
       ) : null}
       {currentVersion !== null && currentVersion !== "" ? (
         <span className="text-sm text-muted-foreground">
-          {versionStatus ? formatVersionStatus(versionStatus) : "No stored release matches this version."}
+          {versionStatus
+            ? formatVersionStatus(versionStatus)
+            : "No stored release matches this version."}
         </span>
       ) : null}
     </form>
@@ -326,7 +348,10 @@ export const SubscriptionSettingsForm = ({
   }
 
   const clientNow = useClientNow();
-  const snoozed = snoozedUntil !== null && clientNow !== null && new Date(snoozedUntil).getTime() > clientNow.getTime();
+  const snoozed =
+    snoozedUntil !== null &&
+    clientNow !== null &&
+    new Date(snoozedUntil).getTime() > clientNow.getTime();
   // Today in the viewer's time zone; derived on the client so SSR and hydration match.
   const minDate = clientNow ? dateInputValue(clientNow) : undefined;
 
@@ -349,7 +374,11 @@ export const SubscriptionSettingsForm = ({
 
   const submitNote = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    save("note", { note: noteDraft.trim() ? noteDraft : null }, noteDraft.trim() ? "Note saved" : "Note removed");
+    save(
+      "note",
+      { note: noteDraft.trim() ? noteDraft : null },
+      noteDraft.trim() ? "Note saved" : "Note removed",
+    );
   };
 
   const submitVersion = (event: SubmitEvent<HTMLFormElement>) => {
@@ -385,9 +414,14 @@ export const SubscriptionSettingsForm = ({
             if (!option) {
               return;
             }
-            save("level", { notificationLevel: value }, `${fullName}: ${option.label.toLowerCase()}`, () => {
-              setLevel(value);
-            });
+            save(
+              "level",
+              { notificationLevel: value },
+              `${fullName}: ${option.label.toLowerCase()}`,
+              () => {
+                setLevel(value);
+              },
+            );
           }}
           disabled={pending}
         >
@@ -404,7 +438,10 @@ export const SubscriptionSettingsForm = ({
         </Select>
         <p className="text-xs text-muted-foreground">
           {levelOption?.hint} Commits count as “other” updates.{" "}
-          <Link href="/settings/notifications" className="font-medium text-foreground hover:underline">
+          <Link
+            href="/settings/notifications"
+            className="font-medium text-foreground hover:underline"
+          >
             Notification rules
           </Link>
         </p>

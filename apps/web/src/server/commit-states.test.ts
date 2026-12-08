@@ -34,8 +34,12 @@ describe(planCommitStates, () => {
 describe(needsPathImport, () => {
   it("is needed for never-polled repositories and paths", () => {
     expect(needsPathImport(["docs"], { polledPaths: [], lastPathsPolledAt: null })).toBeTruthy();
-    expect(needsPathImport(["docs", "src"], { polledPaths: ["docs"], lastPathsPolledAt: new Date() })).toBeTruthy();
-    expect(needsPathImport(["docs"], { polledPaths: ["docs", "src"], lastPathsPolledAt: new Date() })).toBeFalsy();
+    expect(
+      needsPathImport(["docs", "src"], { polledPaths: ["docs"], lastPathsPolledAt: new Date() }),
+    ).toBeTruthy();
+    expect(
+      needsPathImport(["docs"], { polledPaths: ["docs", "src"], lastPathsPolledAt: new Date() }),
+    ).toBeFalsy();
   });
 });
 
@@ -79,7 +83,9 @@ describe(syncCommitStates, () => {
 
   it("loads commits and states concurrently and chunks createMany in batches of 2000", async () => {
     const order: string[] = [];
-    const manyCommits = Array.from({ length: 2500 }, (_, i) => commit(`c${i}`, "packages/db/index.ts"));
+    const manyCommits = Array.from({ length: 2500 }, (_, i) =>
+      commit(`c${i}`, "packages/db/index.ts"),
+    );
     const tx = {
       release: {
         findMany: vi.fn(async () => {
@@ -100,7 +106,11 @@ describe(syncCommitStates, () => {
     };
 
     await syncCommitStates(tx as never, "u1", "repo1", ["packages/db"]);
-    expect(order).toStrictEqual(["release.findMany:start", "userReleaseState.findMany", "release.findMany:end"]);
+    expect(order).toStrictEqual([
+      "release.findMany:start",
+      "userReleaseState.findMany",
+      "release.findMany:end",
+    ]);
     expect(tx.userReleaseState.createMany).toHaveBeenCalledTimes(2);
     const [firstCall, secondCall] = tx.userReleaseState.createMany.mock.calls;
     expect(firstCall?.[0]?.data).toHaveLength(2000);

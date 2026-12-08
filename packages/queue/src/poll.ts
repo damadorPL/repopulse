@@ -117,7 +117,9 @@ export const resolvePollSchedule = (
 };
 
 /** Converts a `PollSchedule` into BullMQ `upsertJobScheduler` repeat options. */
-export const pollScheduleRepeatOpts = (schedule: PollSchedule): { every: number } | { pattern: string } =>
+export const pollScheduleRepeatOpts = (
+  schedule: PollSchedule,
+): { every: number } | { pattern: string } =>
   schedule.kind === "every" ? { every: schedule.everyMs } : { pattern: schedule.pattern };
 
 /** Stable comparison key used by the worker to detect schedule changes without redundant upserts. */

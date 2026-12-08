@@ -25,7 +25,8 @@ const runExecFile = async (
     maxBuffer: number;
     windowsHide: boolean;
   },
-): Promise<{ stdout: string; stderr: string }> => await execFileAsync(file, args, { ...options, encoding: "utf-8" });
+): Promise<{ stdout: string; stderr: string }> =>
+  await execFileAsync(file, args, { ...options, encoding: "utf-8" });
 
 /** First `x.y.z` in a `--version` output (`10.9.2`, `uv 0.13.1 (…)`, `Poetry (version 2.5.1)`). */
 export const parseVersionOutput = (output: string): string | null => {
@@ -61,8 +62,16 @@ const defaultRunner: VersionRunner = async (tool) => {
   return `${stdout}${stderr}`;
 };
 
-export const detectToolVersions = async (run: VersionRunner = defaultRunner): Promise<ToolVersions> => {
-  const versions: ToolVersions = { npm: MISSING, pnpm: MISSING, bun: MISSING, uv: MISSING, poetry: MISSING };
+export const detectToolVersions = async (
+  run: VersionRunner = defaultRunner,
+): Promise<ToolVersions> => {
+  const versions: ToolVersions = {
+    npm: MISSING,
+    pnpm: MISSING,
+    bun: MISSING,
+    uv: MISSING,
+    poetry: MISSING,
+  };
   await Promise.all(
     TOOL_NAMES.map(async (tool) => {
       try {

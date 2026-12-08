@@ -23,7 +23,10 @@ const CreatePrButton = ({ projectId, plan }: { projectId: string; plan: PlannedP
 
   const create = () => {
     startTransition(async () => {
-      const result = await createDependencyPullRequestAction({ projectId, groupKey: plan.groupKey });
+      const result = await createDependencyPullRequestAction({
+        projectId,
+        groupKey: plan.groupKey,
+      });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
@@ -33,7 +36,9 @@ const CreatePrButton = ({ projectId, plan }: { projectId: string; plan: PlannedP
       }
       toast.info(update ? "Updating the pull request…" : "Opening a pull request…", {
         description:
-          plan.lockfiles.length > 0 ? "Regenerating the lockfile can take a few minutes." : "This takes a moment.",
+          plan.lockfiles.length > 0
+            ? "Regenerating the lockfile can take a few minutes."
+            : "This takes a moment.",
       });
     });
   };
@@ -70,7 +75,9 @@ export const PullRequestsSection = ({
 }) => (
   <div className="grid gap-5">
     {plans.length === 0 ? (
-      <p className="text-sm text-muted-foreground">Nothing to update: no dependency is outdated under your policy.</p>
+      <p className="text-sm text-muted-foreground">
+        Nothing to update: no dependency is outdated under your policy.
+      </p>
     ) : (
       <ul className="grid gap-3">
         {plans.map((plan) => (
@@ -101,7 +108,10 @@ export const PullRequestsSection = ({
             </div>
             <ul className="mt-2 grid gap-1 text-xs">
               {plan.updates.slice(0, SHOWN_UPDATES).map((u) => (
-                <li key={`${u.manifestPath}#${u.name}`} className="flex flex-wrap items-center gap-1.5">
+                <li
+                  key={`${u.manifestPath}#${u.name}`}
+                  className="flex flex-wrap items-center gap-1.5"
+                >
                   <code className="font-mono font-medium">{u.name}</code>
                   <span className="text-muted-foreground">
                     {u.from ?? "?"} → <span className="text-foreground">{u.to}</span>
@@ -111,7 +121,9 @@ export const PullRequestsSection = ({
                 </li>
               ))}
               {plan.updates.length > SHOWN_UPDATES ? (
-                <li className="text-muted-foreground">and {plan.updates.length - SHOWN_UPDATES} more</li>
+                <li className="text-muted-foreground">
+                  and {plan.updates.length - SHOWN_UPDATES} more
+                </li>
               ) : null}
             </ul>
             {plan.disabledReason !== null && plan.disabledReason !== "" ? (
@@ -147,7 +159,8 @@ export const PullRequestsSection = ({
                 {pr.closedAt ? (
                   <>
                     {" "}
-                    · {pr.state === "MERGED" ? "merged" : "closed"} <RelativeTime date={pr.closedAt} />
+                    · {pr.state === "MERGED" ? "merged" : "closed"}{" "}
+                    <RelativeTime date={pr.closedAt} />
                   </>
                 ) : null}
               </span>

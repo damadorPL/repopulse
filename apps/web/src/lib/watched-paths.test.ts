@@ -8,13 +8,17 @@ describe(validateWatchedPaths, () => {
       ok: true,
       paths: ["CHANGELOG.md", "packages/cli"],
     });
-    expect(validateWatchedPaths(["/docs/", "src"])).toStrictEqual({ ok: true, paths: ["docs", "src"] });
+    expect(validateWatchedPaths(["/docs/", "src"])).toStrictEqual({
+      ok: true,
+      paths: ["docs", "src"],
+    });
   });
 
   it("names the first invalid entry", () => {
     expect(validateWatchedPaths("docs, ../secrets")).toStrictEqual({
       ok: false,
-      message: '"../secrets" is not a valid path. Use a path relative to the repository root, like packages/cli.',
+      message:
+        '"../secrets" is not a valid path. Use a path relative to the repository root, like packages/cli.',
     });
   });
 

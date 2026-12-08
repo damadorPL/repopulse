@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import { npmBumpRange, npmLowerBound, npmMaxSatisfying, npmSatisfies, npmUnsupportedReason } from "./npm.js";
+import {
+  npmBumpRange,
+  npmLowerBound,
+  npmMaxSatisfying,
+  npmSatisfies,
+  npmUnsupportedReason,
+} from "./npm.js";
 
 describe(npmUnsupportedReason, () => {
   it("accepts semver ranges", () => {
-    for (const spec of ["1.2.3", "^1.2.3", "~1.2", ">=1 <3", "1.x", "1 || 2", "1.2.3 - 2.0.0", "=1.0.0"]) {
+    for (const spec of [
+      "1.2.3",
+      "^1.2.3",
+      "~1.2",
+      ">=1 <3",
+      "1.x",
+      "1 || 2",
+      "1.2.3 - 2.0.0",
+      "=1.0.0",
+    ]) {
       expect([spec, npmUnsupportedReason(spec)]).toStrictEqual([spec, null]);
     }
   });

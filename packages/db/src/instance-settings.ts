@@ -173,7 +173,10 @@ const isGitHubAppConfiguredRow = (row: {
   githubAppId: number;
   githubAppSlug: string;
   githubAppPrivateKeyEncrypted: string;
-} => row.githubAppId !== null && Boolean(row.githubAppSlug) && Boolean(row.githubAppPrivateKeyEncrypted);
+} =>
+  row.githubAppId !== null &&
+  Boolean(row.githubAppSlug) &&
+  Boolean(row.githubAppPrivateKeyEncrypted);
 
 /**
  * Reads the GitHub App settings, or `null` when the App is not configured (id, slug and key must all be set).
@@ -253,7 +256,9 @@ export const loadGitHubAppWebhookSettings = async (
 };
 
 /** Whether the Dependencies module is enabled (Admin → Dependencies). `false` when the settings row doesn't exist. */
-export const loadDepsEnabled = async (client: Pick<PrismaClient, "instanceSettings">): Promise<boolean> => {
+export const loadDepsEnabled = async (
+  client: Pick<PrismaClient, "instanceSettings">,
+): Promise<boolean> => {
   const row = await client.instanceSettings.findUnique({
     where: { id: INSTANCE_SETTINGS_ID },
     select: { depsEnabled: true },
@@ -373,7 +378,10 @@ export const loadAdminSettingsSnapshot = async (
       clientId: row.githubAppClientId,
       owner: row.githubAppOwner,
       keySaved,
-      keyReadable: encryptedPrivateKey !== null && encryptedPrivateKey !== "" && canDecrypt(encryptedPrivateKey),
+      keyReadable:
+        encryptedPrivateKey !== null &&
+        encryptedPrivateKey !== "" &&
+        canDecrypt(encryptedPrivateKey),
       webhookSecretSaved: Boolean(row.githubAppWebhookSecretEncrypted),
     },
   };

@@ -113,8 +113,14 @@ describe("repository actions", () => {
 
   describe("addRepositoryAction", () => {
     it("returns UNAUTHORIZED when signed out", async () => {
-      vi.mocked(getCurrentUserOrThrow).mockRejectedValueOnce(new UnauthorizedError("Not signed in"));
-      const result = await addRepositoryAction({ repoUrlOrSlug: "acme/web", includePrereleases: false, tagIds: [] });
+      vi.mocked(getCurrentUserOrThrow).mockRejectedValueOnce(
+        new UnauthorizedError("Not signed in"),
+      );
+      const result = await addRepositoryAction({
+        repoUrlOrSlug: "acme/web",
+        includePrereleases: false,
+        tagIds: [],
+      });
       expect(result).toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
       expect(validateAndFetchRepo).not.toHaveBeenCalled();
     });
@@ -166,8 +172,15 @@ describe("repository actions", () => {
         },
       ]);
 
-      const result = await addRepositoryAction({ repoUrlOrSlug: "acme/web", includePrereleases: false, tagIds: [] });
-      expect(result).toMatchObject({ ok: true, data: { repositoryId: "repo1", subscriptionId: "sub1" } });
+      const result = await addRepositoryAction({
+        repoUrlOrSlug: "acme/web",
+        includePrereleases: false,
+        tagIds: [],
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        data: { repositoryId: "repo1", subscriptionId: "sub1" },
+      });
       expect(validateAndFetchRepo).not.toHaveBeenCalled();
       expect(prisma.repository.upsert).not.toHaveBeenCalled();
       expect(enqueueReleaseBackfill).not.toHaveBeenCalled();
@@ -183,7 +196,11 @@ describe("repository actions", () => {
         },
       ]);
 
-      await addRepositoryAction({ repoUrlOrSlug: "my_org/web", includePrereleases: false, tagIds: [] });
+      await addRepositoryAction({
+        repoUrlOrSlug: "my_org/web",
+        includePrereleases: false,
+        tagIds: [],
+      });
       expect(validateAndFetchRepo).toHaveBeenCalledWith("my_org", "web", "ghp_test");
       expect(prisma.repository.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -342,7 +359,10 @@ describe("repository actions", () => {
     });
 
     it("deletes only the user's release states and subscription row in a transaction", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce({ id: "sub1", repositoryId: "repo1" });
+      prisma.userSubscription.findFirst.mockResolvedValueOnce({
+        id: "sub1",
+        repositoryId: "repo1",
+      });
       prisma.userReleaseState.deleteMany.mockResolvedValueOnce({ count: 3 });
       prisma.userSubscription.delete.mockResolvedValueOnce({ id: "sub1" });
 
@@ -362,7 +382,11 @@ describe("repository actions", () => {
         error: { code: "INVALID_INPUT" },
       });
 
-      const tree = { defaultBranch: "main", entries: [{ path: "src", type: "tree" as const }], truncated: false };
+      const tree = {
+        defaultBranch: "main",
+        entries: [{ path: "src", type: "tree" as const }],
+        truncated: false,
+      };
       fetchRepoTree.mockResolvedValueOnce(tree);
 
       const result = await listRepositoryPathsAction({ repoUrlOrSlug: "acme/web" });
@@ -374,16 +398,20 @@ describe("repository actions", () => {
 
     it("maps GitHubRepositoryNotFoundError to NOT_FOUND and GitHubRateLimitError to RATE_LIMITED", async () => {
       fetchRepoTree.mockRejectedValueOnce(new GitHubRepositoryNotFoundError("acme/missing"));
-      await expect(listRepositoryPathsAction({ repoUrlOrSlug: "acme/missing" })).resolves.toMatchObject({
+      await expect(
+        listRepositoryPathsAction({ repoUrlOrSlug: "acme/missing" }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "NOT_FOUND" },
       });
 
       fetchRepoTree.mockRejectedValueOnce(new GitHubRateLimitError("Rate limit exceeded"));
-      await expect(listRepositoryPathsAction({ repoUrlOrSlug: "acme/web" })).resolves.toMatchObject({
-        ok: false,
-        error: { code: "RATE_LIMITED" },
-      });
+      await expect(listRepositoryPathsAction({ repoUrlOrSlug: "acme/web" })).resolves.toMatchObject(
+        {
+          ok: false,
+          error: { code: "RATE_LIMITED" },
+        },
+      );
     });
   });
 
@@ -399,12 +427,18 @@ describe("repository actions", () => {
     };
 
     it("rejects empty updates, unknown fields, and invalid snooze dates", async () => {
-      await expect(updateSubscriptionSettingsAction({ subscriptionId: "sub1" })).resolves.toMatchObject({
+      await expect(
+        updateSubscriptionSettingsAction({ subscriptionId: "sub1" }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
       await expect(
-        updateSubscriptionSettingsAction({ subscriptionId: "sub1", isPinned: true, extra: 1 } as never),
+        updateSubscriptionSettingsAction({
+          subscriptionId: "sub1",
+          isPinned: true,
+          extra: 1,
+        } as never),
       ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
@@ -423,7 +457,10 @@ describe("repository actions", () => {
 
     it("returns NOT_FOUND for another user's subscription", async () => {
       prisma.userSubscription.findFirst.mockResolvedValueOnce(null);
-      const result = await updateSubscriptionSettingsAction({ subscriptionId: "sub-other", isPinned: true });
+      const result = await updateSubscriptionSettingsAction({
+        subscriptionId: "sub-other",
+        isPinned: true,
+      });
       expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       expect(prisma.userSubscription.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: "sub-other", userId: "u1" } }),
@@ -437,14 +474,23 @@ describe("repository actions", () => {
         trackMode: "RELEASES",
         includePrereleases: false,
       });
-      prisma.userSubscription.update.mockResolvedValueOnce({ ...updatedRow, includePrereleases: true });
+      prisma.userSubscription.update.mockResolvedValueOnce({
+        ...updatedRow,
+        includePrereleases: true,
+      });
       prisma.release.findMany.mockResolvedValueOnce([
         { id: "rel-stable", isPrerelease: false },
         { id: "rel-rc1", isPrerelease: true },
       ]);
 
-      const result = await updateSubscriptionSettingsAction({ subscriptionId: "sub1", includePrereleases: true });
-      expect(result).toMatchObject({ ok: true, data: { subscriptionId: "sub1", includePrereleases: true } });
+      const result = await updateSubscriptionSettingsAction({
+        subscriptionId: "sub1",
+        includePrereleases: true,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        data: { subscriptionId: "sub1", includePrereleases: true },
+      });
       expect(prisma.userReleaseState.createMany).toHaveBeenCalledWith({
         data: [{ userId: "u1", releaseId: "rel-rc1" }],
         skipDuplicates: true,
@@ -458,15 +504,28 @@ describe("repository actions", () => {
         trackMode: "TAGS_AND_COMMITS",
         includePrereleases: true,
       });
-      prisma.userSubscription.update.mockResolvedValueOnce({ ...updatedRow, includePrereleases: false });
+      prisma.userSubscription.update.mockResolvedValueOnce({
+        ...updatedRow,
+        includePrereleases: false,
+      });
 
-      const result = await updateSubscriptionSettingsAction({ subscriptionId: "sub1", includePrereleases: false });
-      expect(result).toMatchObject({ ok: true, data: { subscriptionId: "sub1", includePrereleases: false } });
+      const result = await updateSubscriptionSettingsAction({
+        subscriptionId: "sub1",
+        includePrereleases: false,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        data: { subscriptionId: "sub1", includePrereleases: false },
+      });
       expect(prisma.userReleaseState.deleteMany).toHaveBeenCalledWith({
         where: {
           userId: "u1",
           isRead: false,
-          release: { repositoryId: "repo1", isPrerelease: true, source: { in: ["RELEASE", "TAG"] } },
+          release: {
+            repositoryId: "repo1",
+            isPrerelease: true,
+            source: { in: ["RELEASE", "TAG"] },
+          },
         },
       });
     });

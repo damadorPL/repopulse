@@ -69,8 +69,17 @@ import {
   isDepsEnabled,
   readLockfileRegenerationAvailable,
 } from "@/server/deps-status";
-import { checkRepoAccess, loadAppCredentials, userDisplayName } from "@/server/queries/dependencies";
-import { getRedis, isRealtimeConfigured, RealtimeUnavailableError, withRedisTimeout } from "@/server/realtime";
+import {
+  checkRepoAccess,
+  loadAppCredentials,
+  userDisplayName,
+} from "@/server/queries/dependencies";
+import {
+  getRedis,
+  isRealtimeConfigured,
+  RealtimeUnavailableError,
+  withRedisTimeout,
+} from "@/server/realtime";
 
 /**
  * Server Actions of the Dependencies module. Every action is scoped to the signed-in
@@ -109,9 +118,15 @@ const getDepsUpdateQueue = (): DepsUpdateQueue => {
  * follow-up if one is currently active. Throws {@link RealtimeUnavailableError} when Redis is not
  * configured or does not answer.
  */
-const enqueueScan = async (projectId: string, trigger: DepsScanTrigger, userId: string): Promise<void> => {
+const enqueueScan = async (
+  projectId: string,
+  trigger: DepsScanTrigger,
+  userId: string,
+): Promise<void> => {
   if (!isRealtimeConfigured()) {
-    throw new RealtimeUnavailableError("Background jobs are not configured (REDIS_URL is not set).");
+    throw new RealtimeUnavailableError(
+      "Background jobs are not configured (REDIS_URL is not set).",
+    );
   }
   await withRedisTimeout(
     enqueueDeduplicated({
@@ -127,7 +142,11 @@ const enqueueScan = async (projectId: string, trigger: DepsScanTrigger, userId: 
 };
 
 /** Best-effort re-check (ignore rules / policy changed): `true` when queued; the project shows "Re-checking…". */
-const queueRecheck = async (projectId: string, userId: string, caller: string): Promise<boolean> => {
+const queueRecheck = async (
+  projectId: string,
+  userId: string,
+  caller: string,
+): Promise<boolean> => {
   try {
     await enqueueScan(projectId, "manual", userId);
     await prisma.dependencyProject.updateMany({
@@ -174,7 +193,10 @@ const claimPrOwnership = async (
   const repoId = BigInt(githubRepoId);
   const owner = await tx.dependencyPrOwner.findUnique({
     where: { githubRepoId: repoId },
-    select: { projectId: true, project: { select: { user: { select: { githubLogin: true, name: true } } } } },
+    select: {
+      projectId: true,
+      project: { select: { user: { select: { githubLogin: true, name: true } } } },
+    },
   });
   if (owner) {
     if (owner.projectId !== projectId) {
@@ -206,7 +228,10 @@ const lockAndReadIgnoreRules = async (
 };
 
 /** Range syntaxes an ignore rule's `versions` is tried in, for a row of this ecosystem / manager. */
-const rangeSyntaxes = (ecosystem: DependencyEcosystem, packageManager: PackageManager): RangeSyntax[] => {
+const rangeSyntaxes = (
+  ecosystem: DependencyEcosystem,
+  packageManager: PackageManager,
+): RangeSyntax[] => {
   if (ecosystem === "NPM") {
     return ["npm"];
   }
@@ -248,7 +273,8 @@ const ruleCoversRow = (rule: IgnoreRuleValue, row: StoredRow): boolean => {
   }
   const version = row.targetVersion ?? row.latestVersion;
   return (
-    version !== null && versionInRange(row.manifest.ecosystem, row.manifest.packageManager, version, rule.versions)
+    version !== null &&
+    versionInRange(row.manifest.ecosystem, row.manifest.packageManager, version, rule.versions)
   );
 };
 
@@ -274,7 +300,9 @@ const applyIgnoreRules = async (
       manifest: { select: { ecosystem: true, packageManager: true } },
     },
   });
-  const ids = rows.filter((row) => rules.some((rule) => ruleCoversRow(rule, row))).map((row) => row.id);
+  const ids = rows
+    .filter((row) => rules.some((rule) => ruleCoversRow(rule, row)))
+    .map((row) => row.id);
   if (ids.length === 0) {
     return 0;
   }
@@ -351,14 +379,20 @@ const toFetchedRepo = (data: RepoData): FetchedRepo => ({
 
 const GITHUB_FETCH_TIMEOUT_MS = 10_000;
 const timedFetch: typeof globalThis.fetch = async (input, init) =>
-  await globalThis.fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS) });
+  await globalThis.fetch(input, {
+    ...init,
+    signal: init?.signal ?? AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+  });
 
 /**
  * Reads the repository with the user's token. The sign-in token can't read private repositories, so a
  * 404 falls back to the GitHub App: when it is installed on the repository, a metadata-only
  * installation token narrowed to it reads the repository. Rate limits are re-thrown (→ `RATE_LIMITED`).
  */
-const fetchRepository = async (ref: RepoRefInput, userToken: string | undefined): Promise<FetchOutcome> => {
+const fetchRepository = async (
+  ref: RepoRefInput,
+  userToken: string | undefined,
+): Promise<FetchOutcome> => {
   const notFound = `${ref.owner}/${ref.name} was not found. For a private repository, install the RepoPulse GitHub App on it first.`;
   try {
     const octokit = createOctokit({ accessToken: userToken, fetch: timedFetch });
@@ -378,7 +412,10 @@ const fetchRepository = async (ref: RepoRefInput, userToken: string | undefined)
           error instanceof Error ? error.message : error,
         );
       });
-      return { ok: false, message: `GitHub did not answer for ${ref.owner}/${ref.name}. Try again.` };
+      return {
+        ok: false,
+        message: `GitHub did not answer for ${ref.owner}/${ref.name}. Try again.`,
+      };
     }
   }
   const credentials = await loadAppCredentials();
@@ -387,15 +424,20 @@ const fetchRepository = async (ref: RepoRefInput, userToken: string | undefined)
   }
   try {
     const appOctokit = createAppOctokit(credentials.app.auth, { fetch: timedFetch });
-    const installation = await getRepoInstallation(credentials.app.auth, ref.owner, ref.name, { octokit: appOctokit });
+    const installation = await getRepoInstallation(credentials.app.auth, ref.owner, ref.name, {
+      octokit: appOctokit,
+    });
     if (!installation) {
       return { ok: false, message: notFound };
     }
-    const token = await appOctokit.request("POST /app/installations/{installation_id}/access_tokens", {
-      installation_id: installation.installationId,
-      repositories: [ref.name],
-      permissions: { metadata: "read" },
-    });
+    const token = await appOctokit.request(
+      "POST /app/installations/{installation_id}/access_tokens",
+      {
+        installation_id: installation.installationId,
+        repositories: [ref.name],
+        permissions: { metadata: "read" },
+      },
+    );
     const octokit = createOctokit({ accessToken: token.data.token, fetch: timedFetch });
     const { data } = await octokit.rest.repos.get({ owner: ref.owner, repo: ref.name });
     return { ok: true, repo: toFetchedRepo(data) };
@@ -423,7 +465,9 @@ const resolveProjectRefs = async (
   userId: string,
 ): Promise<ActionResult<RepoRefInput[]>> => {
   // Subscriptions must be the user's own.
-  const subscriptionIds = [...new Set(sources.flatMap((s) => ("subscriptionId" in s ? [s.subscriptionId] : [])))];
+  const subscriptionIds = [
+    ...new Set(sources.flatMap((s) => ("subscriptionId" in s ? [s.subscriptionId] : []))),
+  ];
   const subscriptions =
     subscriptionIds.length > 0
       ? await prisma.userSubscription.findMany({
@@ -500,7 +544,10 @@ const fetchAndAuthorizeRepos = async (
   return { fetched, failed };
 };
 
-const queueInitialScans = async (added: readonly { projectId: string }[], userId: string): Promise<boolean> => {
+const queueInitialScans = async (
+  added: readonly { projectId: string }[],
+  userId: string,
+): Promise<boolean> => {
   let scansQueued = added.length > 0;
   const queueFailures: string[] = [];
   await Promise.all(
@@ -720,7 +767,9 @@ const parseIgnoreRulesInput = (
   for (const rule of rules.data) {
     if (!deduped.some((r) => sameIgnoreRule(r, rule))) {
       const hasVersions = rule.versions !== undefined && rule.versions !== "";
-      deduped.push(hasVersions ? { name: rule.name, versions: rule.versions } : { name: rule.name });
+      deduped.push(
+        hasVersions ? { name: rule.name, versions: rule.versions } : { name: rule.name },
+      );
     }
   }
   return ok(deduped);
@@ -780,7 +829,10 @@ const hasPolicyChanged = (
   if (manifestPaths !== undefined && !sameStrings(manifestPaths, project.manifestPaths)) {
     return true;
   }
-  return removedRules.length > 0 || addedRules.some((rule) => rule.versions !== undefined && rule.versions !== "");
+  return (
+    removedRules.length > 0 ||
+    addedRules.some((rule) => rule.versions !== undefined && rule.versions !== "")
+  );
 };
 
 const assignIfDefined = <K extends keyof Prisma.DependencyProjectUpdateInput>(
@@ -813,7 +865,9 @@ const buildProjectUpdateData = (
   assignIfDefined(data, "ignoreRules", ignoreRules);
   assignIfDefined(data, "manifestPaths", manifestPaths);
   if (fields.scanIntervalHours !== undefined) {
-    data.nextScanAt = new Date((lastScannedAt ?? new Date()).getTime() + fields.scanIntervalHours * 60 * 60 * 1000);
+    data.nextScanAt = new Date(
+      (lastScannedAt ?? new Date()).getTime() + fields.scanIntervalHours * 60 * 60 * 1000,
+    );
   }
   return data;
 };
@@ -870,7 +924,11 @@ export const updateDependencyProjectSettingsAction = async (
 
     const updateMode = fields.updateMode ?? project.updateMode;
     if (fields.updateMode && fields.updateMode !== "NOTIFY" && !project.prOwnership) {
-      const access = await checkRepoAccess(user, { ...project, githubRepoId: Number(project.githubRepoId) }, "write");
+      const access = await checkRepoAccess(
+        user,
+        { ...project, githubRepoId: Number(project.githubRepoId) },
+        "write",
+      );
       if (!access.ok) {
         return fail(access.code, access.message);
       }
@@ -883,11 +941,18 @@ export const updateDependencyProjectSettingsAction = async (
       }
 
       const storedRules = readIgnoreRules(locked.ignoreRules);
-      const addedRules = ignoreRules?.filter((rule) => !storedRules.some((r) => sameIgnoreRule(r, rule))) ?? [];
+      const addedRules =
+        ignoreRules?.filter((rule) => !storedRules.some((r) => sameIgnoreRule(r, rule))) ?? [];
       const removedRules = ignoreRules
         ? storedRules.filter((rule) => !ignoreRules.some((r) => sameIgnoreRule(r, rule)))
         : [];
-      const policyChanged = hasPolicyChanged(fields, project, manifestPaths, addedRules, removedRules);
+      const policyChanged = hasPolicyChanged(
+        fields,
+        project,
+        manifestPaths,
+        addedRules,
+        removedRules,
+      );
 
       if (fields.updateMode !== undefined) {
         await (fields.updateMode === "NOTIFY"
@@ -987,7 +1052,11 @@ export interface CreateProjectPullRequestsResult {
   groupKeys: string[];
 }
 
-const enqueueUpdateGroup = async (queue: DepsUpdateQueue, projectId: string, groupKey: string): Promise<void> => {
+const enqueueUpdateGroup = async (
+  queue: DepsUpdateQueue,
+  projectId: string,
+  groupKey: string,
+): Promise<void> => {
   await enqueueDeduplicated({
     queue,
     name: DEPS_JOB_NAMES.update,
@@ -1016,7 +1085,9 @@ const loadPrOwnedProject = async (userId: string, projectId: string) => {
         select: {
           name: true,
           level: true,
-          manifest: { select: { path: true, ecosystem: true, packageManager: true, lockfilePath: true } },
+          manifest: {
+            select: { path: true, ecosystem: true, packageManager: true, lockfilePath: true },
+          },
         },
       },
     },
@@ -1030,7 +1101,10 @@ const loadPrOwnedProject = async (userId: string, projectId: string) => {
   if (project.updateMode === "NOTIFY") {
     return {
       ok: false as const,
-      error: fail("CONFLICT", "This project only notifies. Choose a pull request mode in its settings first."),
+      error: fail(
+        "CONFLICT",
+        "This project only notifies. Choose a pull request mode in its settings first.",
+      ),
     };
   }
   if (!project.prOwnership) {
@@ -1064,7 +1138,10 @@ const loadPrOwnedProject = async (userId: string, projectId: string) => {
   return { ok: true as const, project, groups, prByGroup };
 };
 
-type PrOwnedGroup = Extract<Awaited<ReturnType<typeof loadPrOwnedProject>>, { ok: true }>["groups"][number];
+type PrOwnedGroup = Extract<
+  Awaited<ReturnType<typeof loadPrOwnedProject>>,
+  { ok: true }
+>["groups"][number];
 
 const groupDisabledMessage = (
   group: PrOwnedGroup,
@@ -1081,7 +1158,11 @@ const groupDisabledMessage = (
   }
   const manifests = [...new Map(group.updates.map((u) => [u.manifest.path, u.manifest])).values()];
   const capability = groupCapability(
-    manifests.map((m) => ({ path: m.path, packageManager: m.packageManager, lockfilePath: m.lockfilePath })),
+    manifests.map((m) => ({
+      path: m.path,
+      packageManager: m.packageManager,
+      lockfilePath: m.lockfilePath,
+    })),
     // The worker refuses lockfile groups while the sandbox is unreachable: say so now instead of queueing.
     { lockfileRegeneration },
   );
@@ -1120,7 +1201,10 @@ export const createDependencyPullRequestAction = async (input: {
 
     const group = groups.find((g) => g.groupKey === groupKey);
     if (!group) {
-      return fail("NOT_FOUND", "Nothing to update in this group any more. Check the project again.");
+      return fail(
+        "NOT_FOUND",
+        "Nothing to update in this group any more. Check the project again.",
+      );
     }
     const pr = prByGroup.get(groupKey);
     const disabled = groupDisabledMessage(
@@ -1133,13 +1217,19 @@ export const createDependencyPullRequestAction = async (input: {
       return fail("CONFLICT", disabled);
     }
 
-    const access = await checkRepoAccess(user, { ...project, githubRepoId: Number(project.githubRepoId) }, "write");
+    const access = await checkRepoAccess(
+      user,
+      { ...project, githubRepoId: Number(project.githubRepoId) },
+      "write",
+    );
     if (!access.ok) {
       return fail(access.code, access.message);
     }
 
     if (!isRealtimeConfigured()) {
-      throw new RealtimeUnavailableError("Background jobs are not configured (REDIS_URL is not set).");
+      throw new RealtimeUnavailableError(
+        "Background jobs are not configured (REDIS_URL is not set).",
+      );
     }
     const queue = getDepsUpdateQueue();
     await withRedisTimeout(enqueueUpdateGroup(queue, project.id, groupKey));
@@ -1171,7 +1261,10 @@ export const createProjectDependencyPullRequestsAction = async (input: {
     const { project, groups, prByGroup } = loaded;
 
     if (groups.length === 0) {
-      return fail("NOT_FOUND", "Nothing to update in this project any more. Check the project again.");
+      return fail(
+        "NOT_FOUND",
+        "Nothing to update in this project any more. Check the project again.",
+      );
     }
 
     const lockfileRegeneration = await readLockfileRegenerationAvailable();
@@ -1192,16 +1285,25 @@ export const createProjectDependencyPullRequestsAction = async (input: {
     }
 
     if (eligible.length === 0) {
-      return fail("CONFLICT", firstDisabledReason ?? "No pull request group can be updated right now.");
+      return fail(
+        "CONFLICT",
+        firstDisabledReason ?? "No pull request group can be updated right now.",
+      );
     }
 
-    const access = await checkRepoAccess(user, { ...project, githubRepoId: Number(project.githubRepoId) }, "write");
+    const access = await checkRepoAccess(
+      user,
+      { ...project, githubRepoId: Number(project.githubRepoId) },
+      "write",
+    );
     if (!access.ok) {
       return fail(access.code, access.message);
     }
 
     if (!isRealtimeConfigured()) {
-      throw new RealtimeUnavailableError("Background jobs are not configured (REDIS_URL is not set).");
+      throw new RealtimeUnavailableError(
+        "Background jobs are not configured (REDIS_URL is not set).",
+      );
     }
     const queue = getDepsUpdateQueue();
     await withRedisTimeout(
@@ -1243,7 +1345,10 @@ export const ignoreDependencyAction = async (
     if (!parsed.success) {
       return invalidInput(parsed.error);
     }
-    const ruleParsed = ignoreRuleSchema.safeParse({ name: parsed.data.name, versions: parsed.data.versions });
+    const ruleParsed = ignoreRuleSchema.safeParse({
+      name: parsed.data.name,
+      versions: parsed.data.versions,
+    });
     if (!ruleParsed.success) {
       return invalidInput(ruleParsed.error);
     }
@@ -1265,7 +1370,10 @@ export const ignoreDependencyAction = async (
         return { status: "limit" as const };
       }
       const next = [...rules, rule];
-      await tx.dependencyProject.update({ where: { id: parsed.data.projectId }, data: { ignoreRules: next } });
+      await tx.dependencyProject.update({
+        where: { id: parsed.data.projectId },
+        data: { ignoreRules: next },
+      });
       const ignored = await applyIgnoreRules(tx, parsed.data.projectId, [rule]);
       return { status: "updated" as const, next, ignored };
     });
@@ -1314,14 +1422,21 @@ export const removeIgnoreRuleAction = async (
       if (next.length === rules.length) {
         return { status: "not_found" as const, message: "Ignore rule not found." };
       }
-      await tx.dependencyProject.update({ where: { id: parsed.data.projectId }, data: { ignoreRules: next } });
+      await tx.dependencyProject.update({
+        where: { id: parsed.data.projectId },
+        data: { ignoreRules: next },
+      });
       return { status: "updated" as const, next };
     });
     if (txResult.status === "not_found") {
       return fail("NOT_FOUND", txResult.message);
     }
 
-    const rescanQueued = await queueRecheck(parsed.data.projectId, user.id, "removeIgnoreRuleAction");
+    const rescanQueued = await queueRecheck(
+      parsed.data.projectId,
+      user.id,
+      "removeIgnoreRuleAction",
+    );
     revalidateDependencies();
     return ok({ ignoreRules: txResult.next, ignored: 0, rescanQueued });
   } catch (error) {

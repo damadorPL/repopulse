@@ -70,7 +70,13 @@ export interface DependencyMessageContext extends DependencyNotificationInput {
   event: "dependencies.outdated" | "dependencies.pull_request";
 }
 
-const LEVEL_RANK: Record<DependencyUpdateLevel, number> = { MAJOR: 4, MINOR: 3, PATCH: 2, PRERELEASE: 1, OTHER: 0 };
+const LEVEL_RANK: Record<DependencyUpdateLevel, number> = {
+  MAJOR: 4,
+  MINOR: 3,
+  PATCH: 2,
+  PRERELEASE: 1,
+  OTHER: 0,
+};
 
 const LEVEL_LABELS: Record<DependencyUpdateLevel, string> = {
   MAJOR: "Major",
@@ -80,13 +86,16 @@ const LEVEL_LABELS: Record<DependencyUpdateLevel, string> = {
   OTHER: "Other",
 };
 
-const dependencyLevelLabel = (level: DependencyUpdateLevel | null): string => LEVEL_LABELS[level ?? "OTHER"];
+const dependencyLevelLabel = (level: DependencyUpdateLevel | null): string =>
+  LEVEL_LABELS[level ?? "OTHER"];
 
 export const buildDependencyContext = (
   input: DependencyNotificationInput,
   appBaseUrl: string,
 ): DependencyMessageContext => {
-  const sorted = input.updates.toSorted((a, b) => LEVEL_RANK[b.level ?? "OTHER"] - LEVEL_RANK[a.level ?? "OTHER"]);
+  const sorted = input.updates.toSorted(
+    (a, b) => LEVEL_RANK[b.level ?? "OTHER"] - LEVEL_RANK[a.level ?? "OTHER"],
+  );
   const shown = sorted.slice(0, DIGEST_MAX_ITEMS);
   const total = Math.max(input.totalUpdates ?? 0, input.updates.length);
   const highest = sorted[0]?.level ?? "OTHER";
@@ -104,27 +113,37 @@ export const buildDependencyContext = (
 
 // ─── Shared text ───────────────────────────────────────────────────────────
 
-const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string, many: string): string =>
+  `${count} ${count === 1 ? one : many}`;
 
 const prLabel = (ctx: DependencyMessageContext): string => {
   const number = ctx.pullRequest?.number;
-  return number !== null && number !== undefined && number !== 0 ? `pull request #${number}` : "pull request";
+  return number !== null && number !== undefined && number !== 0
+    ? `pull request #${number}`
+    : "pull request";
 };
 
-const HEADLINE_BY_EVENT: Record<DependencyPullRequestEvent, (name: string, label: string) => string> = {
+const HEADLINE_BY_EVENT: Record<
+  DependencyPullRequestEvent,
+  (name: string, label: string) => string
+> = {
   opened: (name, label) => `${name}: ${label} opened`,
   updated: (name, label) => `${name}: ${label} updated`,
   edited: (name, label) => `${name}: ${label} was changed by someone else`,
   access_lost: (name) => `${name}: dependency pull requests paused`,
 };
 
-const INTRO_BY_EVENT: Record<DependencyPullRequestEvent, (title: string | undefined) => string | null> = {
+const INTRO_BY_EVENT: Record<
+  DependencyPullRequestEvent,
+  (title: string | undefined) => string | null
+> = {
   opened: (title) => title ?? null,
   updated: (title) =>
     title !== undefined && title !== ""
       ? `New versions were pushed: ${title}`
       : "New versions were pushed to the pull request.",
-  edited: () => "Someone else pushed to the branch of this pull request, so RepoPulse no longer updates it.",
+  edited: () =>
+    "Someone else pushed to the branch of this pull request, so RepoPulse no longer updates it.",
   access_lost: () =>
     "RepoPulse can no longer open pull requests for this repository with your account (write access or the GitHub App installation is missing). The project switched to notify-only.",
 };
@@ -157,7 +176,8 @@ const versionChange = (update: DependencyUpdateInput): string =>
 const markdownLine = (update: DependencyUpdateInput): string =>
   `- \`${plainName(update.name)}\` ${versionChange(update)} · ${dependencyLevelLabel(update.level)} · ${update.manifest}`;
 
-const moreLine = (ctx: DependencyMessageContext): string | null => (ctx.more > 0 ? `… and ${ctx.more} more` : null);
+const moreLine = (ctx: DependencyMessageContext): string | null =>
+  ctx.more > 0 ? `… and ${ctx.more} more` : null;
 
 /** The Markdown body shared by Discord, ntfy and Gotify. */
 const dependencyMarkdown = (ctx: DependencyMessageContext): string => {
@@ -175,7 +195,8 @@ const dependencyMarkdown = (ctx: DependencyMessageContext): string => {
   return parts.join("\n\n");
 };
 
-const pullRequestUrl = (ctx: DependencyMessageContext): string | null => ctx.pullRequest?.url ?? null;
+const pullRequestUrl = (ctx: DependencyMessageContext): string | null =>
+  ctx.pullRequest?.url ?? null;
 
 // ─── Discord ───────────────────────────────────────────────────────────────
 
@@ -226,7 +247,10 @@ export const formatDependencyDiscordPayload = (
         description,
         fields,
         footer: {
-          text: ctx.test === true ? "RepoPulse · Dependencies · test notification" : "RepoPulse · Dependencies",
+          text:
+            ctx.test === true
+              ? "RepoPulse · Dependencies · test notification"
+              : "RepoPulse · Dependencies",
         },
         timestamp: now.toISOString(),
       },
@@ -236,7 +260,9 @@ export const formatDependencyDiscordPayload = (
 
 // ─── Slack ─────────────────────────────────────────────────────────────────
 
-type SlackText = { type: "plain_text"; text: string; emoji?: boolean } | { type: "mrkdwn"; text: string };
+type SlackText =
+  | { type: "plain_text"; text: string; emoji?: boolean }
+  | { type: "mrkdwn"; text: string };
 
 export interface DependencySlackPayload {
   text: string;
@@ -246,7 +272,13 @@ export interface DependencySlackPayload {
     | { type: "section"; text: SlackText }
     | {
         type: "actions";
-        elements: { type: "button"; text: SlackText; url: string; style?: "primary"; action_id: string }[];
+        elements: {
+          type: "button";
+          text: SlackText;
+          url: string;
+          style?: "primary";
+          action_id: string;
+        }[];
       }
   )[];
   unfurl_links: boolean;
@@ -256,7 +288,9 @@ export interface DependencySlackPayload {
 const escapeSlack = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-export const formatDependencySlackPayload = (ctx: DependencyMessageContext): DependencySlackPayload => {
+export const formatDependencySlackPayload = (
+  ctx: DependencyMessageContext,
+): DependencySlackPayload => {
   const headline = dependencyHeadline(ctx);
   const context = [
     ctx.kind === "digest" ? "*Dependencies*" : "*Dependency pull request*",
@@ -268,12 +302,18 @@ export const formatDependencySlackPayload = (ctx: DependencyMessageContext): Dep
     .join("  ·  ");
 
   const blocks: DependencySlackPayload["blocks"] = [
-    { type: "header", text: { type: "plain_text", text: truncateText(headline, 150), emoji: true } },
+    {
+      type: "header",
+      text: { type: "plain_text", text: truncateText(headline, 150), emoji: true },
+    },
     { type: "context", elements: [{ type: "mrkdwn", text: context }] },
   ];
   const intro = dependencyIntro(ctx);
   if (intro !== null && intro !== "") {
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: truncateText(escapeSlack(intro), 2900) } });
+    blocks.push({
+      type: "section",
+      text: { type: "mrkdwn", text: truncateText(escapeSlack(intro), 2900) },
+    });
   }
   if (ctx.shown.length > 0) {
     const lines = ctx.shown.map(
@@ -285,9 +325,18 @@ export const formatDependencySlackPayload = (ctx: DependencyMessageContext): Dep
       lines.push(`_${more}_`);
     }
     // Built as mrkdwn directly (escaped), not converted from the shared Markdown.
-    blocks.push({ type: "section", text: { type: "mrkdwn", text: truncateText(lines.join("\n"), 2900) } });
+    blocks.push({
+      type: "section",
+      text: { type: "mrkdwn", text: truncateText(lines.join("\n"), 2900) },
+    });
   }
-  const buttons: { type: "button"; text: SlackText; url: string; style?: "primary"; action_id: string }[] = [
+  const buttons: {
+    type: "button";
+    text: SlackText;
+    url: string;
+    style?: "primary";
+    action_id: string;
+  }[] = [
     {
       type: "button",
       text: { type: "plain_text", text: "Open in RepoPulse" },
@@ -316,7 +365,10 @@ const NTFY_BODY_LIMIT_BYTES = 3800;
 const GOTIFY_MESSAGE_LIMIT = 3800;
 
 /** ntfy: Markdown body; priority `high` when a major update is present; the click opens the project page. */
-export const buildDependencyNtfyRequest = (ctx: DependencyMessageContext, destinationUrl: string): PreparedRequest => {
+export const buildDependencyNtfyRequest = (
+  ctx: DependencyMessageContext,
+  destinationUrl: string,
+): PreparedRequest => {
   const projectUrl = sanitizeNtfyHeaderUrl(ctx.project.url);
   const actions = [`view, Open in RepoPulse, ${projectUrl}`];
   const prUrl = pullRequestUrl(ctx);
@@ -350,7 +402,9 @@ export interface DependencyGotifyMessage {
 }
 
 /** Gotify: priority 8 when a major update is present, else 5. */
-export const formatDependencyGotifyMessage = (ctx: DependencyMessageContext): DependencyGotifyMessage => {
+export const formatDependencyGotifyMessage = (
+  ctx: DependencyMessageContext,
+): DependencyGotifyMessage => {
   const prUrl = pullRequestUrl(ctx);
   const links = [
     `[Open in RepoPulse](${ctx.project.url})`,
@@ -406,7 +460,9 @@ export interface DependencyWebhookPayload {
   links: { repopulse: string; pullRequest: string | null };
 }
 
-export const formatDependencyWebhookPayload = (ctx: DependencyMessageContext): DependencyWebhookPayload => {
+export const formatDependencyWebhookPayload = (
+  ctx: DependencyMessageContext,
+): DependencyWebhookPayload => {
   const pr = ctx.pullRequest;
   return {
     event: ctx.event,
@@ -472,7 +528,9 @@ export const renderDependencyEmail = (ctx: DependencyMessageContext): RenderedDe
     headline,
     showIntro ? `\n${intro}` : null,
     ctx.shown.length > 0 ? "" : null,
-    ...ctx.shown.map((u) => `- ${u.name} ${versionChange(u)} (${dependencyLevelLabel(u.level)}) in ${u.manifest}`),
+    ...ctx.shown.map(
+      (u) => `- ${u.name} ${versionChange(u)} (${dependencyLevelLabel(u.level)}) in ${u.manifest}`,
+    ),
     moreLine(ctx),
     "",
     `Open in RepoPulse: ${ctx.project.url}`,

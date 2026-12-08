@@ -31,7 +31,8 @@ const parsePrEvent = (value: unknown): PrNotificationEvent | null => {
   }
 };
 
-const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0;
 
 /** Strict runtime validation matching `DepsNotifyJobData` so one corrupt row never blocks the outbox. */
 const parseDepsNotifyJobData = (payload: unknown): DepsNotifyJobData | null => {
@@ -100,7 +101,10 @@ const toOutboxJsonPayload = (data: DepsNotifyJobData): Prisma.InputJsonObject =>
 let inFlightFlush: Promise<number> | null = null;
 
 /** Call inside the same transaction that marks the updates notified so intents are persisted atomically. */
-export const storeNotificationIntents = async (prisma: OutboxClient, jobs: DepsNotifyJobData[]): Promise<void> => {
+export const storeNotificationIntents = async (
+  prisma: OutboxClient,
+  jobs: DepsNotifyJobData[],
+): Promise<void> => {
   if (jobs.length === 0) {
     return;
   }
@@ -114,7 +118,10 @@ export const storeNotificationIntents = async (prisma: OutboxClient, jobs: DepsN
   });
 };
 
-const drainNotificationOutbox = async (prisma: OutboxClient, queue: NotifyQueue): Promise<number> => {
+const drainNotificationOutbox = async (
+  prisma: OutboxClient,
+  queue: NotifyQueue,
+): Promise<number> => {
   let totalFlushed = 0;
   for (let batch = 0; batch < MAX_FLUSH_BATCHES; batch += 1) {
     const rows = await prisma.dependencyNotificationOutbox.findMany({
@@ -126,7 +133,11 @@ const drainNotificationOutbox = async (prisma: OutboxClient, queue: NotifyQueue)
       break;
     }
 
-    const validJobs: { name: typeof DEPS_JOB_NAMES.notify; data: DepsNotifyJobData; opts: { jobId: string } }[] = [];
+    const validJobs: {
+      name: typeof DEPS_JOB_NAMES.notify;
+      data: DepsNotifyJobData;
+      opts: { jobId: string };
+    }[] = [];
     const validIds: string[] = [];
     const corruptIds: string[] = [];
     for (const row of rows) {
@@ -164,7 +175,10 @@ const drainNotificationOutbox = async (prisma: OutboxClient, queue: NotifyQueue)
  * Drains durable outbox intents in batches up to {@link MAX_FLUSH_BATCHES} with an in-process single-flight guard
  * so concurrent scans and the periodic recovery timer never flush overlapping batches.
  */
-export const flushNotificationOutbox = async (prisma: OutboxClient, queue: NotifyQueue): Promise<number> => {
+export const flushNotificationOutbox = async (
+  prisma: OutboxClient,
+  queue: NotifyQueue,
+): Promise<number> => {
   if (inFlightFlush) {
     return await inFlightFlush;
   }

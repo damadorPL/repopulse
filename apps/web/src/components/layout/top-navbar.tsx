@@ -1,6 +1,15 @@
 "use client";
 
-import { BellIcon, BellRingIcon, LogOutIcon, MenuIcon, PlusIcon, SearchIcon, ShieldIcon, XIcon } from "lucide-react";
+import {
+  BellIcon,
+  BellRingIcon,
+  LogOutIcon,
+  MenuIcon,
+  PlusIcon,
+  SearchIcon,
+  ShieldIcon,
+  XIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -107,7 +116,11 @@ export const TopNavbar = ({
               className="rounded-full outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
               aria-label="Account"
             >
-              <RepoAvatar src={user.avatarUrl} name={user.name ?? user.email} className="size-8 rounded-full" />
+              <RepoAvatar
+                src={user.avatarUrl}
+                name={user.name ?? user.email}
+                className="size-8 rounded-full"
+              />
             </button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-60 p-2">
@@ -169,7 +182,9 @@ const SearchBox = () => {
 
   const navigate = (query: string, mode: "push" | "replace") => {
     const trimmed = recordPush(query);
-    const filters = onFeed ? parseFeedFilters(searchParams) : { onlyUnread: false, sort: "newest" as const };
+    const filters = onFeed
+      ? parseFeedFilters(searchParams)
+      : { onlyUnread: false, sort: "newest" as const };
     const href = feedHref({ ...filters, searchQuery: trimmed || undefined });
     if (mode === "push") {
       router.push(href);
@@ -242,7 +257,12 @@ const UnreadBell = ({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="relative" aria-label={`${totalUnread} unread releases`}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="relative"
+          aria-label={`${totalUnread} unread releases`}
+        >
           <BellIcon />
           {totalUnread > 0 ? (
             <span
@@ -260,7 +280,9 @@ const UnreadBell = ({
           <span className="text-xs text-muted-foreground tabular-nums">{totalUnread}</span>
         </div>
         {unreadByRepository.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-muted-foreground">You&apos;re all caught up.</p>
+          <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+            You&apos;re all caught up.
+          </p>
         ) : (
           <ul className="max-h-80 overflow-y-auto p-1">
             {unreadByRepository.map((repo) => (

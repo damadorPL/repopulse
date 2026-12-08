@@ -2,7 +2,11 @@ import { UnrecoverableError } from "bullmq";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LockRequest } from "@repopulse/deps";
-import { GitHubAppAuthError, GitHubRateLimitError, RefUpdateConflictError } from "@repopulse/github";
+import {
+  GitHubAppAuthError,
+  GitHubRateLimitError,
+  RefUpdateConflictError,
+} from "@repopulse/github";
 import type { DepsUpdateJobData } from "@repopulse/queue";
 
 import { SandboxLockError } from "../sandbox-client.js";
@@ -22,13 +26,22 @@ import {
   pypiRegistry,
   version,
 } from "../testing/fixtures.js";
-import { EMPTY_GROUP_COMMENT, processDepsUpdate, workspaceFilePaths } from "./deps-update.processor.js";
+import {
+  EMPTY_GROUP_COMMENT,
+  processDepsUpdate,
+  workspaceFilePaths,
+} from "./deps-update.processor.js";
 
 const BRANCH = "repopulse/deps/all";
 
 const seedRows = (
   prisma: FakePrisma,
-  manifest: { path: string; packageManager: string; lockfilePath?: string | null; ecosystem: string },
+  manifest: {
+    path: string;
+    packageManager: string;
+    lockfilePath?: string | null;
+    ecosystem: string;
+  },
   rows: Record<string, unknown>[],
 ) => {
   prisma.dependencyManifest.rows.push({
@@ -85,14 +98,23 @@ const setup = (
     enabled: true,
     events: ["DEPENDENCY_PULL_REQUESTS"],
   });
-  const files = options.files ?? { "requirements.txt": HASHED_REQUIREMENTS, "README.md": "# widget\n" };
+  const files = options.files ?? {
+    "requirements.txt": HASHED_REQUIREMENTS,
+    "README.md": "# widget\n",
+  };
   const github = createFakeGitHub({
     files,
     ...(options.isPrivate === undefined ? {} : { isPrivate: options.isPrivate }),
   });
   if (!options.files) {
     seedRows(prisma, { path: "requirements.txt", packageManager: "PIP", ecosystem: "PYPI" }, [
-      { name: "requests", declared: "==2.31.0", currentVersion: "2.31.0", targetVersion: "2.32.3", level: "MINOR" },
+      {
+        name: "requests",
+        declared: "==2.31.0",
+        currentVersion: "2.31.0",
+        targetVersion: "2.32.3",
+        level: "MINOR",
+      },
     ]);
   }
   const queues = fakeQueues();
@@ -111,10 +133,13 @@ const setup = (
   return { prisma, github, queues, deps };
 };
 
-const updateJob = (groupKey = "all") => job<DepsUpdateJobData>({ projectId: "p1", groupKey, trigger: "manual" });
+const updateJob = (groupKey = "all") =>
+  job<DepsUpdateJobData>({ projectId: "p1", groupKey, trigger: "manual" });
 
 const notifyJobs = (queues: ReturnType<typeof fakeQueues>) =>
-  queues.notifyQueue.addBulk.mock.calls.flatMap(([jobs]) => jobs.map((j) => j.data as Record<string, unknown>));
+  queues.notifyQueue.addBulk.mock.calls.flatMap(([jobs]) =>
+    jobs.map((j) => j.data as Record<string, unknown>),
+  );
 
 const commits = (github: ReturnType<typeof createFakeGitHub>) =>
   github.state.calls.filter((call) => call.startsWith("commitFiles"));
@@ -131,7 +156,10 @@ describe("processDepsUpdate: server-side checks", () => {
   it("skips a queued automatic update after switching to manual mode", async () => {
     const { deps, github } = setup({ project: { updateMode: "MANUAL_PR" } });
     const queued = job<DepsUpdateJobData>({ projectId: "p1", groupKey: "all", trigger: "auto" });
-    await expect(processDepsUpdate(queued, deps)).resolves.toStrictEqual({ status: "SKIPPED", reason: "MODE_CHANGED" });
+    await expect(processDepsUpdate(queued, deps)).resolves.toStrictEqual({
+      status: "SKIPPED",
+      reason: "MODE_CHANGED",
+    });
     expect(commits(github)).toStrictEqual([]);
   });
 
@@ -165,9 +193,13 @@ describe("processDepsUpdate: server-side checks", () => {
     });
     expect(commits(github)).toStrictEqual([]);
     proj.maxOpenPrs = 2;
-    await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toMatchObject({ status: "OPENED" });
+    await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toMatchObject({
+      status: "OPENED",
+    });
     proj.maxOpenPrs = 1;
-    await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toMatchObject({ status: "UNCHANGED" });
+    await expect(processDepsUpdate(updateJob("pypi-requests"), deps)).resolves.toMatchObject({
+      status: "UNCHANGED",
+    });
   });
 
   it("refuses a project in NOTIFY mode", async () => {
@@ -186,7 +218,9 @@ describe("processDepsUpdate: server-side checks", () => {
   it("refuses when another project owns PRs for the repository", async () => {
     const { deps, prisma, github } = setup({ owner: false });
     prisma.dependencyPrOwner.rows.push({ githubRepoId: 42n, projectId: "someone-else" });
-    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Another RepoPulse user manages pull requests");
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow(
+      "Another RepoPulse user manages pull requests",
+    );
     expect(commits(github)).toStrictEqual([]);
   });
 
@@ -223,7 +257,9 @@ describe("processDepsUpdate: server-side checks", () => {
   it("keeps the mode and PR ownership when the App credentials fail (refused, not lost access)", async () => {
     const { deps, prisma, github } = setup();
     deps.access = fakeAccess(github, {
-      installationError: new GitHubAppAuthError("Could not sign a GitHub App token with this private key."),
+      installationError: new GitHubAppAuthError(
+        "Could not sign a GitHub App token with this private key.",
+      ),
     });
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("credentials were rejected");
     expect(firstRow(prisma.dependencyProject.rows).updateMode).toBe("MANUAL_PR");
@@ -239,7 +275,9 @@ describe("processDepsUpdate: server-side checks", () => {
 
   it("rejects invalid groupKey and empty default branch", async () => {
     const { deps, github } = setup();
-    await expect(processDepsUpdate(updateJob("../invalid"), deps)).rejects.toBeInstanceOf(UnrecoverableError);
+    await expect(processDepsUpdate(updateJob("../invalid"), deps)).rejects.toBeInstanceOf(
+      UnrecoverableError,
+    );
 
     const origTree = github.raw.fetchGitTree;
     vi.spyOn(github.raw, "fetchGitTree").mockImplementationOnce(async (p) => ({
@@ -254,7 +292,9 @@ describe("processDepsUpdate: server-side checks", () => {
     const origCommit = github.raw.commitFiles;
     const commitSpy = vi
       .spyOn(github.raw, "commitFiles")
-      .mockRejectedValueOnce(new RefUpdateConflictError("refs/heads/repopulse/deps/all", 422, "conflict"))
+      .mockRejectedValueOnce(
+        new RefUpdateConflictError("refs/heads/repopulse/deps/all", 422, "conflict"),
+      )
       .mockImplementation(origCommit);
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
     expect(commitSpy).toHaveBeenCalledTimes(2);
@@ -263,7 +303,9 @@ describe("processDepsUpdate: server-side checks", () => {
     vi.spyOn(github.raw, "fetchGitTree").mockRejectedValueOnce(
       new GitHubRateLimitError(new Date(NOW.getTime() + 120_000)),
     );
-    await expect(processDepsUpdate(updateJob(), deps)).rejects.toMatchObject({ name: "RateLimitError" });
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toMatchObject({
+      name: "RateLimitError",
+    });
     expect(queues.updateQueue.rateLimit).toHaveBeenCalledWith(121_000);
   });
 
@@ -271,17 +313,31 @@ describe("processDepsUpdate: server-side checks", () => {
     const { deps, prisma } = setup();
     prisma.dependencyPullRequest.rows = [];
     deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "NOTHING_TO_DO" });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "NOTHING_TO_DO",
+    });
 
     const noopCtx = setup({
       files: { "requirements.txt": "requests>=2.31.0\n" },
       project: { rangeStrategy: "LOCKFILE_ONLY" },
       registry: fakeRegistry({ "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40)] }),
     });
-    seedRows(noopCtx.prisma, { path: "requirements.txt", packageManager: "PIP", ecosystem: "PYPI" }, [
-      { name: "requests", declared: ">=2.31.0", currentVersion: "2.31.0", targetVersion: "2.32.3", level: "MINOR" },
-    ]);
-    await expect(processDepsUpdate(updateJob(), noopCtx.deps)).resolves.toStrictEqual({ status: "NOTHING_TO_DO" });
+    seedRows(
+      noopCtx.prisma,
+      { path: "requirements.txt", packageManager: "PIP", ecosystem: "PYPI" },
+      [
+        {
+          name: "requests",
+          declared: ">=2.31.0",
+          currentVersion: "2.31.0",
+          targetVersion: "2.32.3",
+          level: "MINOR",
+        },
+      ],
+    );
+    await expect(processDepsUpdate(updateJob(), noopCtx.deps)).resolves.toStrictEqual({
+      status: "NOTHING_TO_DO",
+    });
   });
 });
 
@@ -294,10 +350,15 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       .mockRejectedValueOnce(new Error("GitHub unavailable"))
       .mockImplementation(upsert);
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("GitHub unavailable");
-    expect(firstRow(prisma.dependencyBranchWriteIntent.rows).commitSha).toBe(github.branches.get(BRANCH));
+    expect(firstRow(prisma.dependencyBranchWriteIntent.rows).commitSha).toBe(
+      github.branches.get(BRANCH),
+    );
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
     expect(spy).toHaveBeenCalledTimes(2);
-    expect({ commits: commits(github).length, intents: prisma.dependencyBranchWriteIntent.rows.length }).toStrictEqual({
+    expect({
+      commits: commits(github).length,
+      intents: prisma.dependencyBranchWriteIntent.rows.length,
+    }).toStrictEqual({
       commits: 1,
       intents: 0,
     });
@@ -318,7 +379,9 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     const previousHead = firstRow(prisma.dependencyPullRequest.rows).headSha;
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Database unavailable");
     expect(github.branches.get(BRANCH)).not.toBe(previousHead);
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "UPDATED" });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "UPDATED",
+    });
     expect({
       pr: firstRow(prisma.dependencyPullRequest.rows),
       intents: prisma.dependencyBranchWriteIntent.rows,
@@ -344,7 +407,9 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
 
   it("preserves human edits after a failed bot push workflow", async () => {
     const { deps, github } = setup();
-    vi.spyOn(github.raw, "upsertPullRequest").mockRejectedValueOnce(new Error("GitHub unavailable"));
+    vi.spyOn(github.raw, "upsertPullRequest").mockRejectedValueOnce(
+      new Error("GitHub unavailable"),
+    );
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("GitHub unavailable");
     github.push(BRANCH, { "human.txt": "do not overwrite" });
     const humanHead = github.branches.get(BRANCH);
@@ -380,8 +445,12 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       })
       .mockImplementation(write);
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Ref API unavailable");
-    expect(firstRow(prisma.dependencyBranchWriteIntent.rows).commitSha).toBe("prepared-but-not-pushed");
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "UPDATED" });
+    expect(firstRow(prisma.dependencyBranchWriteIntent.rows).commitSha).toBe(
+      "prepared-but-not-pushed",
+    );
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "UPDATED",
+    });
     expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("OPEN");
   });
 
@@ -467,7 +536,11 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     await processDepsUpdate(updateJob(), deps);
 
     const pr = firstRow(github.prs);
-    expect(pr).toMatchObject({ head: BRANCH, base: "main", title: "chore(deps): update requests to 2.32.3" });
+    expect(pr).toMatchObject({
+      head: BRANCH,
+      base: "main",
+      title: "chore(deps): update requests to 2.32.3",
+    });
     expect(pr.body).toContain("<!-- repopulse:deps:all -->");
     expect(pr.body).toContain("Opened by RepoPulse");
     expect(pr.body).not.toMatch(/pulse\.example\.com|settings:|inst-token/u);
@@ -486,7 +559,9 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     await processDepsUpdate(updateJob(), deps);
 
     const pr = firstRow(github.prs);
-    expect(pr.body).toContain("Opened by RepoPulse · settings: https://pulse.example.com/dependencies/acme/widget");
+    expect(pr.body).toContain(
+      "Opened by RepoPulse · settings: https://pulse.example.com/dependencies/acme/widget",
+    );
   });
 
   it("emits SSE event and notification job when opening a PR", async () => {
@@ -496,7 +571,10 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       expect.objectContaining({ type: "DEPS_PULL_REQUEST_UPDATED", state: "OPEN", number: 1 }),
     );
     expect(notifyJobs(queues)).toStrictEqual([
-      expect.objectContaining({ event: "opened", prId: firstRow(prisma.dependencyPullRequest.rows).id }),
+      expect.objectContaining({
+        event: "opened",
+        prId: firstRow(prisma.dependencyPullRequest.rows).id,
+      }),
     ]);
   });
 
@@ -505,7 +583,10 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     await processDepsUpdate(updateJob(), deps);
 
     const prUpsertSpy = vi.spyOn(prisma.dependencyPullRequest, "upsert");
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "UNCHANGED", number: 1 });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "UNCHANGED",
+      number: 1,
+    });
     expect(prUpsertSpy).not.toHaveBeenCalled();
     expect(commits(github)).toHaveLength(1);
     expect(notifyJobs(queues)).toHaveLength(1);
@@ -523,7 +604,10 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     github.push(BRANCH, { "requirements.txt": "requests==2.32.3\nflask==3.0.0\n" });
     const humanHead = github.branches.get(BRANCH);
 
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "EDITED", number: 1 });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "EDITED",
+      number: 1,
+    });
     expect(github.branches.get(BRANCH)).toBe(humanHead);
     expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
     expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
@@ -540,7 +624,10 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
       previousHeadSha: null,
     });
     deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "CLOSED", number: 1 });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "CLOSED",
+      number: 1,
+    });
     expect(github.prs[0]).toMatchObject({ state: "closed", comments: [EMPTY_GROUP_COMMENT] });
     expect(prisma.dependencyPullRequest.rows[0]).toMatchObject({ state: "CLOSED", closedAt: NOW });
     expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
@@ -551,7 +638,10 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     await processDepsUpdate(updateJob(), deps);
     github.push(BRANCH, { "README.md": "human change" });
     deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
-    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({ status: "EDITED", number: 1 });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "EDITED",
+      number: 1,
+    });
     expect(github.prs[0]).toMatchObject({ state: "open", comments: [] });
     expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
   });
@@ -597,8 +687,21 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
     });
     seedRows(
       ctx.prisma,
-      { path: "package.json", packageManager: "NPM", lockfilePath: "package-lock.json", ecosystem: "NPM" },
-      [{ name: "left-pad", declared: "^1.0.0", currentVersion: "1.0.0", targetVersion: "1.3.0", level: "MINOR" }],
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
     );
     return ctx;
   };
@@ -610,7 +713,10 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
     }) satisfies SandboxClient;
 
   it("sends the rewritten manifests and the current lockfile, validates and commits both", async () => {
-    const sandbox = fakeSandbox((request) => ({ path: request.expectLockfile, text: lock("1.3.0") }));
+    const sandbox = fakeSandbox((request) => ({
+      path: request.expectLockfile,
+      text: lock("1.3.0"),
+    }));
     const { deps, github } = npmSetup(sandbox);
     await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
       status: "OPENED",
@@ -641,7 +747,9 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
   });
 
   it("rejects a lockfile at another path", async () => {
-    const { deps, github } = npmSetup(fakeSandbox(() => ({ path: "other/package-lock.json", text: lock("1.3.0") })));
+    const { deps, github } = npmSetup(
+      fakeSandbox(() => ({ path: "other/package-lock.json", text: lock("1.3.0") })),
+    );
     await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("unexpected path");
     expect(commits(github)).toStrictEqual([]);
   });
@@ -650,13 +758,19 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
     const { deps, github } = npmSetup(
       fakeSandbox((request) => ({ path: request.expectLockfile, text: lock("1.3.0", 2) })),
     );
-    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("format changed from 3 to 2");
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow(
+      "format changed from 3 to 2",
+    );
     expect(commits(github)).toStrictEqual([]);
   });
 
   it("rejects a lockfile that does not resolve the planned version", async () => {
-    const { deps } = npmSetup(fakeSandbox((request) => ({ path: request.expectLockfile, text: lock("1.2.0") })));
-    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("left-pad resolves to 1.2.0 instead of 1.3.0");
+    const { deps } = npmSetup(
+      fakeSandbox((request) => ({ path: request.expectLockfile, text: lock("1.2.0") })),
+    );
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow(
+      "left-pad resolves to 1.2.0 instead of 1.3.0",
+    );
   });
 
   it("keeps the sandbox's stderr in the job log only", async () => {
@@ -679,7 +793,9 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
 
   it("refuses groups that need a lockfile when no sandbox is configured", async () => {
     const { deps } = npmSetup(null);
-    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Needs a regenerated lockfile");
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow(
+      "Needs a regenerated lockfile",
+    );
   });
 
   it("refuses check-only package managers", async () => {
@@ -692,7 +808,9 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       { path: "package.json", packageManager: "YARN", lockfilePath: "yarn.lock", ecosystem: "NPM" },
       [{ name: "left-pad", declared: "^1.0.0", targetVersion: "1.3.0", level: "MINOR" }],
     );
-    await expect(processDepsUpdate(updateJob(), ctx.deps)).rejects.toThrow("Yarn projects are check only");
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).rejects.toThrow(
+      "Yarn projects are check only",
+    );
   });
 
   it("rewrites pnpm-workspace.yaml catalog entries and regenerates pnpm-lock.yaml through the sandbox", async () => {
@@ -729,8 +847,14 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       "",
     ].join("\n");
     const updatedLock = initialLock
-      .replace("specifier: ^3.23.0\n      version: 3.23.8", "specifier: ^3.24.1\n      version: 3.24.1")
-      .replace("specifier: ^19.0.0\n      version: 19.0.0", "specifier: ^19.1.0\n      version: 19.1.0")
+      .replace(
+        "specifier: ^3.23.0\n      version: 3.23.8",
+        "specifier: ^3.24.1\n      version: 3.24.1",
+      )
+      .replace(
+        "specifier: ^19.0.0\n      version: 19.0.0",
+        "specifier: ^19.1.0\n      version: 19.1.0",
+      )
       .replaceAll("version: 3.23.8", "version: 3.24.1")
       .replaceAll("version: 19.0.0", "version: 19.1.0");
 
@@ -750,7 +874,9 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       files: {
         "package.json": JSON.stringify({ name: "root", packageManager: "pnpm@9.12.0" }),
         "pnpm-workspace.yaml": initialWorkspace,
-        "apps/web/package.json": JSON.stringify({ dependencies: { zod: "catalog:", react: "catalog:react19" } }),
+        "apps/web/package.json": JSON.stringify({
+          dependencies: { zod: "catalog:", react: "catalog:react19" },
+        }),
         "pnpm-lock.yaml": initialLock,
       },
       sandbox,
@@ -761,7 +887,12 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
     });
     seedRows(
       ctx.prisma,
-      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      {
+        path: "pnpm-workspace.yaml",
+        packageManager: "PNPM",
+        lockfilePath: "pnpm-lock.yaml",
+        ecosystem: "NPM",
+      },
       [
         {
           name: "zod",
@@ -810,7 +941,9 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       },
       sandbox: {
         async lock() {
-          throw new Error("sandbox should not be called for unreferenced LOCKFILE_ONLY catalog entry");
+          throw new Error(
+            "sandbox should not be called for unreferenced LOCKFILE_ONLY catalog entry",
+          );
         },
         async health() {
           return null;
@@ -822,7 +955,12 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
     });
     seedRows(
       ctx.prisma,
-      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      {
+        path: "pnpm-workspace.yaml",
+        packageManager: "PNPM",
+        lockfilePath: "pnpm-lock.yaml",
+        ecosystem: "NPM",
+      },
       [
         {
           name: "unused",
@@ -858,7 +996,10 @@ describe(workspaceFilePaths, () => {
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
     ]);
-    expect(workspaceFilePaths(entries, "py/uv.lock", "UV")).toStrictEqual(["py/pyproject.toml", "py/uv.lock"]);
+    expect(workspaceFilePaths(entries, "py/uv.lock", "UV")).toStrictEqual([
+      "py/pyproject.toml",
+      "py/uv.lock",
+    ]);
   });
 
   it("includes registry config so the sandbox can refuse a custom registry", () => {
@@ -915,8 +1056,14 @@ describe("pnpm catalog updates", () => {
       "",
     ].join("\n");
     const updatedLock = initialLock
-      .replace("specifier: ^3.23.0\n      version: 3.23.8", "specifier: ^3.24.1\n      version: 3.24.1")
-      .replace("specifier: ^3.22.0\n      version: 3.22.5", "specifier: ^3.24.1\n      version: 3.24.1");
+      .replace(
+        "specifier: ^3.23.0\n      version: 3.23.8",
+        "specifier: ^3.24.1\n      version: 3.24.1",
+      )
+      .replace(
+        "specifier: ^3.22.0\n      version: 3.22.5",
+        "specifier: ^3.24.1\n      version: 3.24.1",
+      );
 
     const received: LockRequest[] = [];
     const sandbox: SandboxClient = {
@@ -939,7 +1086,12 @@ describe("pnpm catalog updates", () => {
     });
     seedRows(
       ctx.prisma,
-      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      {
+        path: "pnpm-workspace.yaml",
+        packageManager: "PNPM",
+        lockfilePath: "pnpm-lock.yaml",
+        ecosystem: "NPM",
+      },
       [
         {
           name: "zod",
@@ -994,7 +1146,12 @@ describe("pnpm catalog updates", () => {
     });
     seedRows(
       ctx.prisma,
-      { path: "pnpm-workspace.yaml", packageManager: "PNPM", lockfilePath: "pnpm-lock.yaml", ecosystem: "NPM" },
+      {
+        path: "pnpm-workspace.yaml",
+        packageManager: "PNPM",
+        lockfilePath: "pnpm-lock.yaml",
+        ecosystem: "NPM",
+      },
       [
         {
           name: "zod",

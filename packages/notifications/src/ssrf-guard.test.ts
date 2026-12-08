@@ -2,7 +2,12 @@ import type { LookupAddress } from "node:dns";
 
 import { describe, expect, it } from "vitest";
 
-import { classifyAddress, createGuardedLookup, parseInternalHostsPolicy, validateWebhookUrl } from "./ssrf-guard.js";
+import {
+  classifyAddress,
+  createGuardedLookup,
+  parseInternalHostsPolicy,
+  validateWebhookUrl,
+} from "./ssrf-guard.js";
 import type { InternalHostsPolicy, ResolveAll } from "./ssrf-guard.js";
 import { WebhookUrlError } from "./webhook-url-error.js";
 
@@ -30,17 +35,20 @@ const dns = resolver({
 
 describe(validateWebhookUrl, () => {
   it("blocks http://127.0.0.1:8080", async () => {
-    await expect(validateWebhookUrl("http://127.0.0.1:8080", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      WebhookUrlError,
-    );
-    await expect(validateWebhookUrl("http://127.0.0.1:8080", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /private or loopback/u,
-    );
+    await expect(
+      validateWebhookUrl("http://127.0.0.1:8080", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(WebhookUrlError);
+    await expect(
+      validateWebhookUrl("http://127.0.0.1:8080", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(/private or loopback/u);
   });
 
   it("blocks the cloud metadata endpoint http://169.254.169.254/latest/meta-data/", async () => {
     await expect(
-      validateWebhookUrl("http://169.254.169.254/latest/meta-data/", { policy: NONE, resolveAll: dns }),
+      validateWebhookUrl("http://169.254.169.254/latest/meta-data/", {
+        policy: NONE,
+        resolveAll: dns,
+      }),
     ).rejects.toThrow(/link-local, metadata or reserved/u);
   });
 
@@ -51,14 +59,17 @@ describe(validateWebhookUrl, () => {
     });
     expect(discord.hostname).toBe("discord.com");
     await expect(
-      validateWebhookUrl("https://hooks.slack.com/services/T0/B0/XYZ", { policy: NONE, resolveAll: dns }),
+      validateWebhookUrl("https://hooks.slack.com/services/T0/B0/XYZ", {
+        policy: NONE,
+        resolveAll: dns,
+      }),
     ).resolves.toBeInstanceOf(URL);
-    await expect(validateWebhookUrl("http://ntfy.sh/topic", { policy: NONE, resolveAll: dns })).resolves.toBeInstanceOf(
-      URL,
-    );
-    await expect(validateWebhookUrl("https://8.8.8.8/hook", { policy: NONE, resolveAll: dns })).resolves.toBeInstanceOf(
-      URL,
-    );
+    await expect(
+      validateWebhookUrl("http://ntfy.sh/topic", { policy: NONE, resolveAll: dns }),
+    ).resolves.toBeInstanceOf(URL);
+    await expect(
+      validateWebhookUrl("https://8.8.8.8/hook", { policy: NONE, resolveAll: dns }),
+    ).resolves.toBeInstanceOf(URL);
   });
 
   it.each([
@@ -84,42 +95,46 @@ describe(validateWebhookUrl, () => {
     "http://198.51.100.1/hook",
     "http://203.0.113.1/hook",
   ])("blocks %s", async (url) => {
-    await expect(validateWebhookUrl(url, { policy: NONE, resolveAll: dns })).rejects.toThrow(WebhookUrlError);
+    await expect(validateWebhookUrl(url, { policy: NONE, resolveAll: dns })).rejects.toThrow(
+      WebhookUrlError,
+    );
   });
 
   it("blocks host names that resolve to a private address, including when only one record is private", async () => {
-    await expect(validateWebhookUrl("http://localhost:6379", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /localhost \(127\.0\.0\.1\)/u,
-    );
-    await expect(validateWebhookUrl("https://rebind.example/x", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /10\.0\.0\.5/u,
-    );
+    await expect(
+      validateWebhookUrl("http://localhost:6379", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(/localhost \(127\.0\.0\.1\)/u);
+    await expect(
+      validateWebhookUrl("https://rebind.example/x", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(/10\.0\.0\.5/u);
   });
 
   it("rejects non-http schemes, garbage and unresolvable hosts", async () => {
-    await expect(validateWebhookUrl("ftp://ntfy.sh/topic", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /Only http/u,
-    );
-    await expect(validateWebhookUrl("file:///etc/passwd", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /Only http/u,
-    );
-    await expect(validateWebhookUrl("not a url", { policy: NONE, resolveAll: dns })).rejects.toThrow(/valid URL/u);
-    await expect(validateWebhookUrl("https://nope.invalid/", { policy: NONE, resolveAll: dns })).rejects.toThrow(
-      /Could not resolve/u,
-    );
+    await expect(
+      validateWebhookUrl("ftp://ntfy.sh/topic", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(/Only http/u);
+    await expect(
+      validateWebhookUrl("file:///etc/passwd", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(/Only http/u);
+    await expect(
+      validateWebhookUrl("not a url", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(/valid URL/u);
+    await expect(
+      validateWebhookUrl("https://nope.invalid/", { policy: NONE, resolveAll: dns }),
+    ).rejects.toThrow(/Could not resolve/u);
   });
 
   it("ALLOW_INTERNAL_WEBHOOK_HOSTS=true opens private ranges (including IPv6 literals)", async () => {
     const all = parseInternalHostsPolicy("true");
-    await expect(validateWebhookUrl("http://127.0.0.1:8080", { policy: all, resolveAll: dns })).resolves.toBeInstanceOf(
-      URL,
-    );
-    await expect(validateWebhookUrl("http://[::1]:8080", { policy: all, resolveAll: dns })).resolves.toBeInstanceOf(
-      URL,
-    );
-    await expect(validateWebhookUrl("http://[fd00::1]:8080", { policy: all, resolveAll: dns })).resolves.toBeInstanceOf(
-      URL,
-    );
+    await expect(
+      validateWebhookUrl("http://127.0.0.1:8080", { policy: all, resolveAll: dns }),
+    ).resolves.toBeInstanceOf(URL);
+    await expect(
+      validateWebhookUrl("http://[::1]:8080", { policy: all, resolveAll: dns }),
+    ).resolves.toBeInstanceOf(URL);
+    await expect(
+      validateWebhookUrl("http://[fd00::1]:8080", { policy: all, resolveAll: dns }),
+    ).resolves.toBeInstanceOf(URL);
     await expect(
       validateWebhookUrl("http://gotify.lan/message", { policy: all, resolveAll: dns }),
     ).resolves.toBeInstanceOf(URL);
@@ -127,16 +142,21 @@ describe(validateWebhookUrl, () => {
 
   it("ALLOW_INTERNAL_WEBHOOK_HOSTS=true never opens link-local or unspecified ranges", async () => {
     const all = parseInternalHostsPolicy("true");
-    await expect(validateWebhookUrl("http://metadata.example/", { policy: all, resolveAll: dns })).rejects.toThrow(
-      WebhookUrlError,
-    );
     await expect(
-      validateWebhookUrl("http://169.254.169.254/latest/meta-data/", { policy: all, resolveAll: dns }),
+      validateWebhookUrl("http://metadata.example/", { policy: all, resolveAll: dns }),
     ).rejects.toThrow(WebhookUrlError);
-    await expect(validateWebhookUrl("http://[fe80::1]/", { policy: all, resolveAll: dns })).rejects.toThrow(
-      WebhookUrlError,
-    );
-    await expect(validateWebhookUrl("http://[::]/", { policy: all, resolveAll: dns })).rejects.toThrow(WebhookUrlError);
+    await expect(
+      validateWebhookUrl("http://169.254.169.254/latest/meta-data/", {
+        policy: all,
+        resolveAll: dns,
+      }),
+    ).rejects.toThrow(WebhookUrlError);
+    await expect(
+      validateWebhookUrl("http://[fe80::1]/", { policy: all, resolveAll: dns }),
+    ).rejects.toThrow(WebhookUrlError);
+    await expect(
+      validateWebhookUrl("http://[::]/", { policy: all, resolveAll: dns }),
+    ).rejects.toThrow(WebhookUrlError);
   });
 
   it("a host list only opens the listed hosts (normalizing trailing dots) and rejects empty DNS results", async () => {
@@ -152,12 +172,12 @@ describe(validateWebhookUrl, () => {
     await expect(
       validateWebhookUrl("http://gotify.lan./message", { policy: list, resolveAll: dnsWithDot }),
     ).resolves.toBeInstanceOf(URL);
-    await expect(validateWebhookUrl("http://localhost:8080", { policy: list, resolveAll: dns })).rejects.toThrow(
-      WebhookUrlError,
-    );
-    await expect(validateWebhookUrl("http://empty.lan/hook", { policy: list, resolveAll: dnsWithDot })).rejects.toThrow(
-      /Could not resolve/u,
-    );
+    await expect(
+      validateWebhookUrl("http://localhost:8080", { policy: list, resolveAll: dns }),
+    ).rejects.toThrow(WebhookUrlError);
+    await expect(
+      validateWebhookUrl("http://empty.lan/hook", { policy: list, resolveAll: dnsWithDot }),
+    ).rejects.toThrow(/Could not resolve/u);
   });
 });
 
@@ -233,7 +253,10 @@ describe(createGuardedLookup, () => {
     hostname: string,
     options: { all?: boolean; family?: number | "IPv4" | "IPv6" },
   ) => {
-    const { promise, resolve } = Promise.withResolvers<{ error: NodeJS.ErrnoException | null; result: unknown }>();
+    const { promise, resolve } = Promise.withResolvers<{
+      error: NodeJS.ErrnoException | null;
+      result: unknown;
+    }>();
     // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Testing Node net LookupFunction callback contract.
     lookup(hostname, options, (error, address, family) => {
       resolve({ error, result: options.all === true ? address : { address, family } });

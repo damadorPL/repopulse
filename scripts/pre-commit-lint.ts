@@ -90,7 +90,11 @@ const getStagedFiles = (repoRoot: string): string[] => {
 
 const runPnpmExec = (toolArgs: readonly string[], cwd: string): number => {
   const npmExecPath = process.env.npm_execpath;
-  if (npmExecPath !== undefined && npmExecPath.length > 0 && /\.(?:cjs|mjs|js)$/iu.test(npmExecPath)) {
+  if (
+    npmExecPath !== undefined &&
+    npmExecPath.length > 0 &&
+    /\.(?:cjs|mjs|js)$/iu.test(npmExecPath)
+  ) {
     const res = spawnSync(process.execPath, [npmExecPath, "exec", ...toolArgs], {
       cwd,
       stdio: "inherit",
@@ -177,7 +181,9 @@ const isDirectExecution = (metaUrl: string): boolean => {
     return false;
   }
   const entryUrl = pathToFileURL(path.resolve(entry)).href;
-  return process.platform === "win32" ? entryUrl.toLowerCase() === metaUrl.toLowerCase() : entryUrl === metaUrl;
+  return process.platform === "win32"
+    ? entryUrl.toLowerCase() === metaUrl.toLowerCase()
+    : entryUrl === metaUrl;
 };
 
 if (isDirectExecution(import.meta.url)) {

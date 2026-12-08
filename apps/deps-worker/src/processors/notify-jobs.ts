@@ -42,7 +42,11 @@ export const passesDependencyNotificationLevel = (
 };
 
 /** Publishing is best effort: the data is committed, a missed live update is fixed by the next page load. */
-export const publish = async (redis: Pick<Redis, "publish">, userId: string, event: RealtimeEvent): Promise<void> => {
+export const publish = async (
+  redis: Pick<Redis, "publish">,
+  userId: string,
+  event: RealtimeEvent,
+): Promise<void> => {
   try {
     await publishUserEvent(redis, userId, event);
   } catch (error) {
@@ -62,16 +66,26 @@ export const rulesFor = async (
     where: { userId, enabled: true, tagId: null, events: { has: event } },
     select: { id: true, channel: true },
   });
-  return rules.filter((rule) => isDeliverableChannel(rule.channel)).map((rule) => ({ id: rule.id }));
+  return rules
+    .filter((rule) => isDeliverableChannel(rule.channel))
+    .map((rule) => ({ id: rule.id }));
 };
 
-const addNotifyJobs = async (queue: NotifyQueue, jobs: DepsNotifyJobData[], label: string): Promise<void> => {
+const addNotifyJobs = async (
+  queue: NotifyQueue,
+  jobs: DepsNotifyJobData[],
+  label: string,
+): Promise<void> => {
   if (jobs.length === 0) {
     return;
   }
   try {
     await queue.addBulk(
-      jobs.map((data) => ({ name: DEPS_JOB_NAMES.notify, data, opts: { jobId: depsNotifyJobId(data) } })),
+      jobs.map((data) => ({
+        name: DEPS_JOB_NAMES.notify,
+        data,
+        opts: { jobId: depsNotifyJobId(data) },
+      })),
     );
   } catch (error) {
     // Not rethrown: the state is committed; a retry could not re-plan these jobs.
@@ -116,5 +130,10 @@ export const digestScanId = (
   updates: readonly { id: string; targetVersion: string | null }[],
 ): string => {
   const keys = updates.map((update) => `${update.id}@${update.targetVersion ?? ""}`).toSorted();
-  return createHash("sha1").update(projectId).update("\0").update(keys.join(",")).digest("hex").slice(0, 20);
+  return createHash("sha1")
+    .update(projectId)
+    .update("\0")
+    .update(keys.join(","))
+    .digest("hex")
+    .slice(0, 20);
 };

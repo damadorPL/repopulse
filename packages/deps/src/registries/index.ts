@@ -11,7 +11,9 @@ export const fetchRegistryPackage = async (
   name: string,
   options: NpmFetchOptions & PypiFetchOptions,
 ): Promise<RegistryLookup> =>
-  ecosystem === "NPM" ? await fetchNpmPackage(name, options) : await fetchPypiPackage(name, options);
+  ecosystem === "NPM"
+    ? await fetchNpmPackage(name, options)
+    : await fetchPypiPackage(name, options);
 
 export * from "./cache.js";
 export * from "./github-url.js";

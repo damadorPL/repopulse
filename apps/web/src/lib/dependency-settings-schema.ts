@@ -46,7 +46,11 @@ export const projectIdInput = z.strictObject({ projectId: idSchema });
 
 /** Loose shape of one ignore rule; the action re-validates with `ignoreRuleSchema` from `@repopulse/deps`. */
 const ignoreRuleInput = z.strictObject({
-  name: z.string().trim().min(1, "Enter a package name or pattern").max(214, "That name is too long"),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Enter a package name or pattern")
+    .max(214, "That name is too long"),
   versions: z.string().trim().max(256, "That range is too long").optional(),
 });
 
@@ -73,7 +77,10 @@ export const dependencySettingsInput = z.strictObject({
   scanIntervalHours: z
     .number()
     .int()
-    .refine((value) => (SCAN_INTERVAL_HOURS as readonly number[]).includes(value), "Choose a check interval")
+    .refine(
+      (value) => (SCAN_INTERVAL_HOURS as readonly number[]).includes(value),
+      "Choose a check interval",
+    )
     .optional(),
   notificationLevel: z.enum(NOTIFICATION_LEVELS).optional(),
   /** Raw paths; empty = auto-detect. Normalized by the action. */
@@ -87,7 +94,10 @@ export const dependencySettingsInput = z.strictObject({
     .max(COMMIT_PREFIX_MAX_LENGTH, `At most ${COMMIT_PREFIX_MAX_LENGTH} characters`)
     .refine((value) => COMMIT_PREFIX_RE.test(value), "Use a single line")
     .optional(),
-  ignoreRules: z.array(ignoreRuleInput).max(MAX_IGNORE_RULES, `At most ${MAX_IGNORE_RULES} ignore rules`).optional(),
+  ignoreRules: z
+    .array(ignoreRuleInput)
+    .max(MAX_IGNORE_RULES, `At most ${MAX_IGNORE_RULES} ignore rules`)
+    .optional(),
 });
 export type DependencySettingsInput = z.input<typeof dependencySettingsInput>;
 

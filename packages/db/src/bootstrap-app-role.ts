@@ -111,7 +111,9 @@ export const bootstrapAppRole = async (
     );
   }
 
-  console.info(`[db-bootstrap] Runtime role "${appUser}" configured on database "${session.current_db}"`);
+  console.info(
+    `[db-bootstrap] Runtime role "${appUser}" configured on database "${session.current_db}"`,
+  );
   return {
     status: "configured",
     appUser,

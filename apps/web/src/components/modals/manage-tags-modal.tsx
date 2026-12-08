@@ -27,7 +27,13 @@ const focusOnMount = (node: HTMLInputElement | null) => {
 };
 
 /** Create, rename, recolor and delete tags; `children` is the trigger element. */
-export const ManageTagsModal = ({ tags, children }: { tags: SidebarTag[]; children: ReactNode }) => {
+export const ManageTagsModal = ({
+  tags,
+  children,
+}: {
+  tags: SidebarTag[];
+  children: ReactNode;
+}) => {
   const [open, setOpen] = useState(false);
 
   return (
@@ -36,7 +42,9 @@ export const ManageTagsModal = ({ tags, children }: { tags: SidebarTag[]; childr
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Tags</DialogTitle>
-          <DialogDescription>Group repositories by topic and filter the feed with one click.</DialogDescription>
+          <DialogDescription>
+            Group repositories by topic and filter the feed with one click.
+          </DialogDescription>
         </DialogHeader>
 
         <CreateTagForm />
@@ -217,7 +225,8 @@ const TagRow = ({ tag }: { tag: SidebarTag }) => {
   };
 
   if (mode === "edit") {
-    const unchanged = name.trim() === tag.name && color.toUpperCase() === tag.colorHex.toUpperCase();
+    const unchanged =
+      name.trim() === tag.name && color.toUpperCase() === tag.colorHex.toUpperCase();
     return (
       <li className="rounded-md border p-3">
         <form onSubmit={save} className="grid gap-3">
@@ -274,7 +283,13 @@ const TagRow = ({ tag }: { tag: SidebarTag }) => {
           <span className="text-muted-foreground">
             Delete{tag.repositoryCount > 0 ? ` (used by ${tag.repositoryCount})` : ""}?
           </span>
-          <Button size="sm" variant="destructive" className="h-7" onClick={remove} disabled={pending}>
+          <Button
+            size="sm"
+            variant="destructive"
+            className="h-7"
+            onClick={remove}
+            disabled={pending}
+          >
             Delete
           </Button>
           <Button

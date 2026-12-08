@@ -3,9 +3,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GitHubAppKeyUnreadableError } from "@repopulse/db";
 import { GitHubAppAuthError, GitHubAppInstallationError } from "@repopulse/github";
 
-import { GitHubAccess, PRIVATE_WITHOUT_APP_MESSAGE, TOKEN_REFRESH_MARGIN_MS } from "./github-access.js";
+import {
+  GitHubAccess,
+  PRIVATE_WITHOUT_APP_MESSAGE,
+  TOKEN_REFRESH_MARGIN_MS,
+} from "./github-access.js";
 
-const APP = { appId: 1, slug: "repopulse", clientId: null, owner: null, privateKey: "PEM", webhookSecret: null };
+const APP = {
+  appId: 1,
+  slug: "repopulse",
+  clientId: null,
+  owner: null,
+  privateKey: "PEM",
+  webhookSecret: null,
+};
 const PROJECT = { owner: "acme", name: "widget", githubRepoId: 42n, isPrivate: false };
 const USER = { id: "u1", githubAccessTokenEncrypted: "enc" };
 
@@ -20,7 +31,11 @@ const setup = (
   let clock = 1_000_000;
   let issued = 0;
   const createInstallationToken = vi.fn(
-    async (_auth: unknown, _id: number, _opts: { repositoryIds: number[]; permissions: Record<string, string> }) => {
+    async (
+      _auth: unknown,
+      _id: number,
+      _opts: { repositoryIds: number[]; permissions: Record<string, string> },
+    ) => {
       if (options.tokenError) {
         throw options.tokenError;
       }
@@ -128,7 +143,9 @@ describe(GitHubAccess, () => {
       setup({ installed: false }),
       setup({ tokenError: new GitHubAppInstallationError("lacks permissions", 422) }),
     ]) {
-      await expect(ctx.access.readAccess({ ...PROJECT, isPrivate: true }, USER)).resolves.toStrictEqual({
+      await expect(
+        ctx.access.readAccess({ ...PROJECT, isPrivate: true }, USER),
+      ).resolves.toStrictEqual({
         kind: "private-without-app",
         message: PRIVATE_WITHOUT_APP_MESSAGE,
       });
@@ -179,9 +196,9 @@ describe(GitHubAccess, () => {
 
     const appBad = await requireApp(access);
     await expect(access.installation(appBad, "acme", "widget")).resolves.toBeNull();
-    await expect(access.installation(appBad, "acme", "widget", { strict: true })).rejects.toBeInstanceOf(
-      GitHubAppAuthError,
-    );
+    await expect(
+      access.installation(appBad, "acme", "widget", { strict: true }),
+    ).rejects.toBeInstanceOf(GitHubAppAuthError);
   });
 
   it("never logs tokens", async () => {
@@ -193,7 +210,10 @@ describe(GitHubAccess, () => {
     };
     const { access } = setup({ log });
     await access.readAccess(PROJECT, USER);
-    await access.readAccess({ ...PROJECT, isPrivate: true }, { id: "u1", githubAccessTokenEncrypted: "corrupt" });
+    await access.readAccess(
+      { ...PROJECT, isPrivate: true },
+      { id: "u1", githubAccessTokenEncrypted: "corrupt" },
+    );
     const noApp = setup({ installed: false, log });
     await noApp.access.readAccess(PROJECT, USER);
     expect(lines.join("\n")).not.toMatch(/ghs_secret|gho_/u);

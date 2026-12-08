@@ -1,4 +1,9 @@
-import { decryptToken, GITHUB_APP_SETTINGS_SELECT, INSTANCE_SETTINGS_ID, prisma } from "@repopulse/db";
+import {
+  decryptToken,
+  GITHUB_APP_SETTINGS_SELECT,
+  INSTANCE_SETTINGS_ID,
+  prisma,
+} from "@repopulse/db";
 
 import { githubAppPublicUrl, githubAppSettingsUrl } from "@/lib/github-app";
 
@@ -79,6 +84,9 @@ export const isGitHubAppConfigured = async (): Promise<boolean> => {
     select: { githubAppId: true, githubAppSlug: true, githubAppPrivateKeyEncrypted: true },
   });
   return (
-    row !== null && row.githubAppId !== null && Boolean(row.githubAppSlug) && Boolean(row.githubAppPrivateKeyEncrypted)
+    row !== null &&
+    row.githubAppId !== null &&
+    Boolean(row.githubAppSlug) &&
+    Boolean(row.githubAppPrivateKeyEncrypted)
   );
 };

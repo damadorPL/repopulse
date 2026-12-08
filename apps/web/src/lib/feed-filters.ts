@@ -63,10 +63,14 @@ export const parseFeedFilters = (params: RawParams): FeedFilters => {
   };
 };
 
-export const parseReleaseParam = (params: RawParams): string | undefined => token(read(params, PARAM.release));
+export const parseReleaseParam = (params: RawParams): string | undefined =>
+  token(read(params, PARAM.release));
 
 /** Serializes filters to search params (defaults omitted to keep URLs short). */
-const feedSearchParams = (filters: Partial<FeedFilters>, releaseId?: string | null): URLSearchParams => {
+const feedSearchParams = (
+  filters: Partial<FeedFilters>,
+  releaseId?: string | null,
+): URLSearchParams => {
   const params = new URLSearchParams();
   if (filters.tagSlug !== undefined && filters.tagSlug.length > 0) {
     params.set(PARAM.tag, filters.tagSlug);
@@ -98,4 +102,5 @@ export const feedHref = (filters: Partial<FeedFilters> = {}, releaseId?: string 
 };
 
 /** Stable identity of a filter combination (ignores the open release). */
-export const feedFiltersKey = (filters: FeedFilters): string => feedSearchParams(filters).toString();
+export const feedFiltersKey = (filters: FeedFilters): string =>
+  feedSearchParams(filters).toString();

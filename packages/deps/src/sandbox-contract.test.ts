@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { MAX_SANDBOX_FILES } from "./limits.js";
-import { lockRequestSchema, lockResponseSchema, sandboxFileSchema, sandboxHealthSchema } from "./sandbox-contract.js";
+import {
+  lockRequestSchema,
+  lockResponseSchema,
+  sandboxFileSchema,
+  sandboxHealthSchema,
+} from "./sandbox-contract.js";
 
 const VALID_FILE = { path: "package.json", contentBase64: "e30=" };
 const VALID_REQUEST = {
@@ -19,7 +24,11 @@ describe("lockRequestSchema validation", () => {
       lockfileOnly: false,
     });
     expect(
-      lockRequestSchema.parse({ ...VALID_REQUEST, workdir: "apps/web", expectLockfile: "apps/web/package-lock.json" }),
+      lockRequestSchema.parse({
+        ...VALID_REQUEST,
+        workdir: "apps/web",
+        expectLockfile: "apps/web/package-lock.json",
+      }),
     ).toMatchObject({
       workdir: "apps/web",
     });
@@ -67,24 +76,40 @@ describe("lockRequestSchema validation", () => {
       path: `p${i}/package.json`,
       contentBase64: "",
     }));
-    const tooManyUpgrades = Array.from({ length: 1001 }, (_, i) => ({ name: `pkg-${i}`, version: "1.0.0" }));
+    const tooManyUpgrades = Array.from({ length: 1001 }, (_, i) => ({
+      name: `pkg-${i}`,
+      version: "1.0.0",
+    }));
     expect([
       lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [] }).success,
       lockRequestSchema.safeParse({ ...VALID_REQUEST, files: tooManyFiles }).success,
       lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: tooManyUpgrades }).success,
-      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "", version: "1.0.0" }] }).success,
-      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a".repeat(215), version: "1.0.0" }] }).success,
-      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "" }] }).success,
-      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "1".repeat(129) }] }).success,
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "", version: "1.0.0" }] })
+        .success,
+      lockRequestSchema.safeParse({
+        ...VALID_REQUEST,
+        upgrade: [{ name: "a".repeat(215), version: "1.0.0" }],
+      }).success,
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "" }] })
+        .success,
+      lockRequestSchema.safeParse({
+        ...VALID_REQUEST,
+        upgrade: [{ name: "a", version: "1".repeat(129) }],
+      }).success,
     ]).toStrictEqual([false, false, false, false, false, false, false]);
   });
 
   it("rejects unknown keys via .strict()", () => {
     expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, token: "secret" }).success).toBeFalsy();
-    expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [{ ...VALID_FILE, extra: 1 }] }).success).toBeFalsy();
     expect(
-      lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "a", version: "1.0.0", extra: true }] })
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [{ ...VALID_FILE, extra: 1 }] })
         .success,
+    ).toBeFalsy();
+    expect(
+      lockRequestSchema.safeParse({
+        ...VALID_REQUEST,
+        upgrade: [{ name: "a", version: "1.0.0", extra: true }],
+      }).success,
     ).toBeFalsy();
   });
 });
@@ -106,10 +131,14 @@ describe("lockResponseSchema and sandboxHealthSchema", () => {
     });
 
     expect([
-      lockResponseSchema.safeParse({ ok: true, lockfile: { path: "../etc/passwd", contentBase64: "" } }).success,
+      lockResponseSchema.safeParse({
+        ok: true,
+        lockfile: { path: "../etc/passwd", contentBase64: "" },
+      }).success,
       lockResponseSchema.safeParse({ ok: true, lockfile: VALID_FILE, extra: 1 }).success,
       lockResponseSchema.safeParse({ ok: false, code: "BUSY", extra: 1 }).success,
-      lockResponseSchema.safeParse({ ok: false, code: "BUSY", stderrTail: "x".repeat(4097) }).success,
+      lockResponseSchema.safeParse({ ok: false, code: "BUSY", stderrTail: "x".repeat(4097) })
+        .success,
       lockResponseSchema.safeParse({ ok: false, code: "UNKNOWN_CODE" }).success,
     ]).toStrictEqual([false, false, false, false, false]);
   });

@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createFakePrisma, PROJECT_DEFAULTS } from "../testing/fake-prisma.js";
 import { NOW } from "../testing/fixtures.js";
-import { processDepsSchedulerTick, SCHEDULER_BATCH_SIZE, STALE_SCANNING_MS } from "./deps-scheduler.processor.js";
+import {
+  processDepsSchedulerTick,
+  SCHEDULER_BATCH_SIZE,
+  STALE_SCANNING_MS,
+} from "./deps-scheduler.processor.js";
 
 const setup = (depsEnabled = true) => {
   const prisma = createFakePrisma();
@@ -19,7 +23,12 @@ const setup = (depsEnabled = true) => {
       ) => [],
     ),
   };
-  return { prisma, project, scanQueue, deps: { prisma: prisma as never, scanQueue, now: () => NOW } };
+  return {
+    prisma,
+    project,
+    scanQueue,
+    deps: { prisma: prisma as never, scanQueue, now: () => NOW },
+  };
 };
 
 const queued = (scanQueue: ReturnType<typeof setup>["scanQueue"]) =>

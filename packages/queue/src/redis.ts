@@ -12,7 +12,10 @@ export { Redis, type RedisOptions } from "ioredis";
  * fast (web requests) override it.
  */
 export const createRedisConnection = (
-  options: Omit<RedisOptions, "replyMapping"> & { url?: string | undefined; replyMapping?: "legacy" } = {},
+  options: Omit<RedisOptions, "replyMapping"> & {
+    url?: string | undefined;
+    replyMapping?: "legacy";
+  } = {},
 ): Redis => {
   const { url = process.env.REDIS_URL, ...rest } = options;
   if (url === undefined || url === "") {

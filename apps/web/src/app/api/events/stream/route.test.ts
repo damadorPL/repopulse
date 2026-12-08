@@ -37,13 +37,17 @@ describe("GET /api/events/stream", () => {
   it("streams validated events over SSE and unsubscribes on abort", async () => {
     const unsubscribe = vi.fn(async () => {});
     let capturedListener: ((raw: string) => void) | undefined;
-    subscribeUserEvents.mockImplementation(async (_userId: string, listener: (raw: string) => void) => {
-      capturedListener = listener;
-      return unsubscribe;
-    });
+    subscribeUserEvents.mockImplementation(
+      async (_userId: string, listener: (raw: string) => void) => {
+        capturedListener = listener;
+        return unsubscribe;
+      },
+    );
 
     const controller = new AbortController();
-    const response = await GET(new Request("http://localhost/api/events/stream", { signal: controller.signal }));
+    const response = await GET(
+      new Request("http://localhost/api/events/stream", { signal: controller.signal }),
+    );
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("text/event-stream");
 
@@ -62,7 +66,14 @@ describe("GET /api/events/stream", () => {
     }
     // Malformed event is ignored; valid event has unknown fields stripped.
     capturedListener("not-json");
-    capturedListener(JSON.stringify({ type: "SYNC_STARTED", repositoryId: "r1", repositoryName: "a/b", leaked: 123 }));
+    capturedListener(
+      JSON.stringify({
+        type: "SYNC_STARTED",
+        repositoryId: "r1",
+        repositoryName: "a/b",
+        leaked: 123,
+      }),
+    );
 
     const eventChunk = await reader.read();
     expect(decoder.decode(eventChunk.value)).toBe(

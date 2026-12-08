@@ -9,15 +9,27 @@
 export const NOTIFICATION_LEVELS = ["ALL", "MINOR_AND_UP", "MAJOR_ONLY", "NONE"] as const;
 export type NotificationLevelValue = (typeof NOTIFICATION_LEVELS)[number];
 
-export const NOTIFICATION_LEVEL_OPTIONS: readonly { value: NotificationLevelValue; label: string; hint: string }[] = [
+export const NOTIFICATION_LEVEL_OPTIONS: readonly {
+  value: NotificationLevelValue;
+  label: string;
+  hint: string;
+}[] = [
   { value: "ALL", label: "All updates", hint: "Your notification rules decide." },
   {
     value: "MINOR_AND_UP",
     label: "Minor and major",
     hint: "Skips patch releases, pre-releases and commits.",
   },
-  { value: "MAJOR_ONLY", label: "Major releases only", hint: "Skips everything else, commits included." },
-  { value: "NONE", label: "Feed only", hint: "No external notifications. The feed and unread count still update." },
+  {
+    value: "MAJOR_ONLY",
+    label: "Major releases only",
+    hint: "Skips everything else, commits included.",
+  },
+  {
+    value: "NONE",
+    label: "Feed only",
+    hint: "No external notifications. The feed and unread count still update.",
+  },
 ];
 
 export const isNotificationLevel = (value: string): value is NotificationLevelValue =>

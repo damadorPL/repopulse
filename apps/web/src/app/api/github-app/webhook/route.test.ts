@@ -20,7 +20,9 @@ vi.mock("@repopulse/db", () => ({
 vi.mock("@/server/deps-webhook-queue", () => ({ enqueueWebhookScan: vi.fn() }));
 vi.mock("@/server/github-app-webhook", () => ({ handleGitHubAppWebhook }));
 vi.mock("@/server/realtime", async (importOriginal) => {
-  const actual = await importOriginal<{ RealtimeUnavailableError: typeof RealtimeUnavailableError }>();
+  const actual = await importOriginal<{
+    RealtimeUnavailableError: typeof RealtimeUnavailableError;
+  }>();
   return { RealtimeUnavailableError: actual.RealtimeUnavailableError };
 });
 

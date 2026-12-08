@@ -35,7 +35,11 @@ vi.mock("@repopulse/github", () => ({
 }));
 vi.mock("@/server/realtime", () => ({
   RealtimeUnavailableError,
-  getRepoPollQueue: () => ({ add: queueAdd, getDeduplicationJobId: queueGetDeduplicationJobId, getJob: queueGetJob }),
+  getRepoPollQueue: () => ({
+    add: queueAdd,
+    getDeduplicationJobId: queueGetDeduplicationJobId,
+    getJob: queueGetJob,
+  }),
   publishToUser,
   withRedisTimeout: async <T>(op: Promise<T>) => await op,
 }));
@@ -79,7 +83,10 @@ describe("triggerManualRepoSyncAction", () => {
     expect(queueAdd).toHaveBeenCalledWith(
       JOB_NAMES.poll,
       { repositoryId: "repo1", trigger: "manual", requestedByUserId: "u1" },
-      { deduplication: { id: "poll-repo1", keepLastIfActive: true }, priority: REPO_POLL_PRIORITY.manual },
+      {
+        deduplication: { id: "poll-repo1", keepLastIfActive: true },
+        priority: REPO_POLL_PRIORITY.manual,
+      },
     );
     expect(publishToUser).toHaveBeenCalledWith("u1", {
       type: "SYNC_STARTED",
@@ -155,9 +162,14 @@ describe("triggerManualRepoSyncAction", () => {
     prisma.userSubscription.findUnique.mockResolvedValueOnce({
       repository: { fullName: "acme/web", lastPolledAt: null },
     });
-    queueGetDeduplicationJobId.mockRejectedValueOnce(new RealtimeUnavailableError("Redis unavailable"));
+    queueGetDeduplicationJobId.mockRejectedValueOnce(
+      new RealtimeUnavailableError("Redis unavailable"),
+    );
 
     const result = await triggerManualRepoSyncAction({ repositoryId: "repo1" });
-    expect(result).toStrictEqual({ ok: false, error: { code: "UNAVAILABLE", message: "Redis unavailable" } });
+    expect(result).toStrictEqual({
+      ok: false,
+      error: { code: "UNAVAILABLE", message: "Redis unavailable" },
+    });
   });
 });

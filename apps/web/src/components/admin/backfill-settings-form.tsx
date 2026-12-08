@@ -15,7 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { repositorySettingsHref } from "@/lib/repo-list-filters";
 import { cn } from "@/lib/utils";
-import { reapplyBackfillSettingsAction, saveBackfillSettingsAction } from "@/server/actions/backfill-settings";
+import {
+  reapplyBackfillSettingsAction,
+  saveBackfillSettingsAction,
+} from "@/server/actions/backfill-settings";
 import type { BackfillSettingsInput } from "@/server/actions/backfill-settings";
 import type { BackfillSettingView, ReapplyCandidate } from "@/server/backfill-settings";
 
@@ -200,7 +203,13 @@ const BackfillFieldRow = ({
   );
 };
 
-const ReapplyCandidateRow = ({ repo, effectiveTarget }: { repo: ReapplyCandidate; effectiveTarget: number }) => {
+const ReapplyCandidateRow = ({
+  repo,
+  effectiveTarget,
+}: {
+  repo: ReapplyCandidate;
+  effectiveTarget: number;
+}) => {
   const missing = Math.max(0, effectiveTarget - repo.releaseCount);
   return (
     <li className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-muted/30">
@@ -219,7 +228,8 @@ const ReapplyCandidateRow = ({ repo, effectiveTarget }: { repo: ReapplyCandidate
           </Link>
           {repo.oldestRelease ? (
             <p className="truncate text-[11px] text-muted-foreground">
-              oldest: <span className="font-mono text-foreground/80">{repo.oldestRelease.tagName}</span>
+              oldest:{" "}
+              <span className="font-mono text-foreground/80">{repo.oldestRelease.tagName}</span>
               {" · "}
               <RelativeTime date={repo.oldestRelease.publishedAt} />
             </p>
@@ -276,12 +286,13 @@ const ReapplySummaryHeader = ({
           Apply to existing repositories
         </h3>
         <p className="text-sm text-muted-foreground">
-          New settings apply to repositories added from now on. To give repositories already imported the new automatic
-          target and age limit, re-run their automatic import. <span className="tabular-nums">{countText}</span>{" "}
+          New settings apply to repositories added from now on. To give repositories already
+          imported the new automatic target and age limit, re-run their automatic import.{" "}
+          <span className="tabular-nums">{countText}</span>{" "}
           {candidatesCount > 0 && totalMissing > 0 ? (
             <span className="tabular-nums">
-              Across these repositories, approximately {numberFormat.format(totalMissing)} releases are missing to reach
-              the target of {numberFormat.format(effectiveTarget)}.
+              Across these repositories, approximately {numberFormat.format(totalMissing)} releases
+              are missing to reach the target of {numberFormat.format(effectiveTarget)}.
             </span>
           ) : null}{" "}
           Imported history stays read and sends no notifications.
@@ -289,7 +300,8 @@ const ReapplySummaryHeader = ({
       </div>
       {candidatesCount > 0 ? (
         <Badge variant="outline" className="font-mono text-xs tabular-nums">
-          {candidateCount} {candidateCount === 1 ? "repo" : "repos"} · {numberFormat.format(totalMissing)} missing
+          {candidateCount} {candidateCount === 1 ? "repo" : "repos"} ·{" "}
+          {numberFormat.format(totalMissing)} missing
         </Badge>
       ) : null}
     </div>
@@ -363,14 +375,20 @@ const ReapplySection = ({
           : `Importing more history for ${queued} ${queued === 1 ? "repository" : "repositories"}`,
         queued === 0
           ? undefined
-          : { description: "Imports run in the background and pause when the GitHub quota runs low." },
+          : {
+              description:
+                "Imports run in the background and pause when the GitHub quota runs low.",
+            },
       );
       router.refresh();
     });
   };
 
   return (
-    <section aria-labelledby="reapply-heading" className="space-y-4 rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="reapply-heading"
+      className="space-y-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
       <ReapplySummaryHeader
         candidatesCount={candidates.length}
         candidateCount={candidateCount}
@@ -385,8 +403,8 @@ const ReapplySection = ({
           <span className="mr-auto">
             Re-run the automatic import for {numberFormat.format(candidateCount)}{" "}
             {candidateCount === 1 ? "repository" : "repositories"}
-            {totalMissing > 0 ? ` (~${numberFormat.format(totalMissing)} releases missing)` : ""}? This uses GitHub API
-            quota.
+            {totalMissing > 0 ? ` (~${numberFormat.format(totalMissing)} releases missing)` : ""}?
+            This uses GitHub API quota.
           </span>
           <Button
             type="button"
@@ -442,8 +460,14 @@ export const BackfillSettingsForm = ({
   const dirty = ALL_KEYS.some((key) => draft[key].trim() !== savedDraft[key]);
 
   const candidateCount = candidates.length > 0 ? candidates.length : (reapplyCandidates ?? 0);
-  const effectiveTarget = resolveEffectiveTarget(draft.defaultTarget, byKey.get("defaultTarget")?.value ?? 100);
-  const totalMissing = candidates.reduce((sum, c) => sum + Math.max(0, effectiveTarget - c.releaseCount), 0);
+  const effectiveTarget = resolveEffectiveTarget(
+    draft.defaultTarget,
+    byKey.get("defaultTarget")?.value ?? 100,
+  );
+  const totalMissing = candidates.reduce(
+    (sum, c) => sum + Math.max(0, effectiveTarget - c.releaseCount),
+    0,
+  );
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();

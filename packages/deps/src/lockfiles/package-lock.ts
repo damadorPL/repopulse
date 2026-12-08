@@ -3,7 +3,12 @@ import { isRecord } from "../util.js";
 import { formatLockfileVersion, guardPrepareLockfile } from "./common.js";
 import type { LockfileVersions, PreparedLockfile } from "./common.js";
 
-const DEPENDENCY_KEYS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] as const;
+const DEPENDENCY_KEYS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+] as const;
 
 /** Parses `package-lock.json` / `npm-shrinkwrap.json` once and allows reading any importer without re-parsing JSON. */
 export const preparePackageLock = (text: string, path = "package-lock.json"): PreparedLockfile =>
@@ -34,7 +39,9 @@ export const preparePackageLock = (text: string, path = "package-lock.json"): Pr
           }
           for (const name of names) {
             const candidates =
-              importer === "" ? [`node_modules/${name}`] : [`${importer}/node_modules/${name}`, `node_modules/${name}`];
+              importer === ""
+                ? [`node_modules/${name}`]
+                : [`${importer}/node_modules/${name}`, `node_modules/${name}`];
             for (const key of candidates) {
               const entry = packages[key];
               if (!isRecord(entry)) {
@@ -52,7 +59,11 @@ export const preparePackageLock = (text: string, path = "package-lock.json"): Pr
         } else if (importer === "" && v1Dependencies) {
           // lockfileVersion 1: no importer list; every top-level entry is reported (callers look up direct names).
           for (const [name, entry] of Object.entries(v1Dependencies)) {
-            if (isRecord(entry) && typeof entry.version === "string" && !entry.version.startsWith("file:")) {
+            if (
+              isRecord(entry) &&
+              typeof entry.version === "string" &&
+              !entry.version.startsWith("file:")
+            ) {
               versions.set(name, entry.version);
             }
           }
@@ -71,5 +82,8 @@ export const preparePackageLock = (text: string, path = "package-lock.json"): Pr
  *
  * @internal
  */
-export const readPackageLock = (text: string, importer = "", path = "package-lock.json"): LockfileVersions =>
-  preparePackageLock(text, path).readFor(importer, []);
+export const readPackageLock = (
+  text: string,
+  importer = "",
+  path = "package-lock.json",
+): LockfileVersions => preparePackageLock(text, path).readFor(importer, []);

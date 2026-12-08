@@ -63,7 +63,12 @@ describe("registration", () => {
         const current = (async () => {
           await previous;
           const res: unknown = await fn(tx);
-          if (typeof res === "object" && res !== null && "admitted" in res && res.admitted === true) {
+          if (
+            typeof res === "object" &&
+            res !== null &&
+            "admitted" in res &&
+            res.admitted === true
+          ) {
             userCount += 1;
           }
           return res;
@@ -75,7 +80,10 @@ describe("registration", () => {
       });
       tx.user.findFirst.mockImplementation(async () => (userCount > 0 ? { id: "u1" } : null));
 
-      const results = await Promise.all([admitNewGitHubUser(undefined), admitNewGitHubUser(undefined)]);
+      const results = await Promise.all([
+        admitNewGitHubUser(undefined),
+        admitNewGitHubUser(undefined),
+      ]);
       expect(results).toStrictEqual([
         { admitted: true, isSuperAdmin: true, claimedInviteTokenHash: null },
         { admitted: false, errorCode: "InviteRequired", redirectTo: INVITE_REQUIRED_REDIRECT },
@@ -117,7 +125,11 @@ describe("registration", () => {
       });
 
       expect(tx.invite.updateMany).toHaveBeenCalledWith({
-        where: { tokenHash: hashInviteToken(token), usedAt: null, expiresAt: { gt: expect.any(Date) } },
+        where: {
+          tokenHash: hashInviteToken(token),
+          usedAt: null,
+          expiresAt: { gt: expect.any(Date) },
+        },
         data: { usedAt: expect.any(Date) },
       });
     });

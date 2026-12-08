@@ -4,7 +4,12 @@ import { isRecord } from "../util.js";
 import { formatLockfileVersion, guardPrepareLockfile, splitNameAtVersion } from "./common.js";
 import type { LockfileVersions, PreparedLockfile } from "./common.js";
 
-const DEPENDENCY_KEYS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] as const;
+const DEPENDENCY_KEYS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+] as const;
 
 /** Parses `bun.lock` once and allows reading any workspace importer without re-parsing JSONC. */
 export const prepareBunLock = (text: string, path = "bun.lock"): PreparedLockfile =>

@@ -19,7 +19,11 @@ import type { RegistryVersion } from "./registries/types.js";
 const NOW = new Date("2026-11-03T12:00:00Z");
 const daysAgo = (days: number): Date => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
 
-const v = (version: string, ageDays = 30, extra: Partial<RegistryVersion> = {}): RegistryVersion => ({
+const v = (
+  version: string,
+  ageDays = 30,
+  extra: Partial<RegistryVersion> = {},
+): RegistryVersion => ({
   version,
   publishedAt: daysAgo(ageDays),
   deprecated: false,
@@ -65,13 +69,29 @@ describe(classifyUpdate, () => {
       classifyUpdate("1.2", "1.2.post1", "PYPI"),
       classifyUpdate("2024.1", "2025.1", "PYPI"),
       classifyUpdate("1.0", "1.0.0", "PYPI"),
-    ]).toStrictEqual(["MAJOR", "MAJOR", "MINOR", "PATCH", "PATCH", "PRERELEASE", "PATCH", "PATCH", "MAJOR", "OTHER"]);
+    ]).toStrictEqual([
+      "MAJOR",
+      "MAJOR",
+      "MINOR",
+      "PATCH",
+      "PATCH",
+      "PRERELEASE",
+      "PATCH",
+      "PATCH",
+      "MAJOR",
+      "OTHER",
+    ]);
   });
 });
 
 describe(selectTarget, () => {
   it("targets the newest minor while showing the major as latest (maxUpdateLevel = MINOR)", () => {
-    const result = selectTarget([v("18.2.0"), v("18.3.1"), v("19.0.0")], npmDep("^18.2.0", "18.2.0"), POLICY, NOW);
+    const result = selectTarget(
+      [v("18.2.0"), v("18.3.1"), v("19.0.0")],
+      npmDep("^18.2.0", "18.2.0"),
+      POLICY,
+      NOW,
+    );
     expect(result).toMatchObject({
       status: "OUTDATED",
       currentVersion: "18.2.0",
@@ -85,7 +105,12 @@ describe(selectTarget, () => {
   });
 
   it("ABOVE_LEVEL when only majors exist", () => {
-    const result = selectTarget([v("18.2.0"), v("19.0.0")], npmDep("^18.2.0", "18.2.0"), POLICY, NOW);
+    const result = selectTarget(
+      [v("18.2.0"), v("19.0.0")],
+      npmDep("^18.2.0", "18.2.0"),
+      POLICY,
+      NOW,
+    );
     expect(result).toMatchObject({
       status: "ABOVE_LEVEL",
       targetVersion: null,
@@ -95,25 +120,50 @@ describe(selectTarget, () => {
   });
 
   it("TOO_NEW for a 1-day-old release with minReleaseAgeDays = 3, falls back to an older one", () => {
-    const tooNew = selectTarget([v("1.0.0"), v("1.1.0", 1)], npmDep("^1.0.0", "1.0.0"), POLICY, NOW);
-    expect(tooNew).toMatchObject({ status: "TOO_NEW", consideredVersion: "1.1.0", targetVersion: null });
-    const fallback = selectTarget([v("1.0.0"), v("1.0.5", 10), v("1.1.0", 1)], npmDep("^1.0.0", "1.0.0"), POLICY, NOW);
+    const tooNew = selectTarget(
+      [v("1.0.0"), v("1.1.0", 1)],
+      npmDep("^1.0.0", "1.0.0"),
+      POLICY,
+      NOW,
+    );
+    expect(tooNew).toMatchObject({
+      status: "TOO_NEW",
+      consideredVersion: "1.1.0",
+      targetVersion: null,
+    });
+    const fallback = selectTarget(
+      [v("1.0.0"), v("1.0.5", 10), v("1.1.0", 1)],
+      npmDep("^1.0.0", "1.0.0"),
+      POLICY,
+      NOW,
+    );
     expect(fallback).toMatchObject({ status: "OUTDATED", targetVersion: "1.0.5" });
     expect(fallback.targetReleasedAt).toStrictEqual(daysAgo(10));
   });
 
   it("never targets deprecated or yanked versions", () => {
     const result = selectTarget(
-      [v("1.0.0"), v("1.1.0"), v("1.2.0", 30, { deprecated: true }), v("1.3.0", 30, { yanked: true })],
+      [
+        v("1.0.0"),
+        v("1.1.0"),
+        v("1.2.0", 30, { deprecated: true }),
+        v("1.3.0", 30, { yanked: true }),
+      ],
       npmDep("^1.0.0", "1.0.0"),
       POLICY,
       NOW,
     );
-    expect(result).toMatchObject({ status: "OUTDATED", targetVersion: "1.1.0", latestVersion: "1.1.0" });
+    expect(result).toMatchObject({
+      status: "OUTDATED",
+      targetVersion: "1.1.0",
+      latestVersion: "1.1.0",
+    });
   });
 
   it("UP_TO_DATE when nothing newer passes", () => {
-    expect(selectTarget([v("1.0.0")], npmDep("^1.0.0", "1.0.0"), POLICY, NOW).status).toBe("UP_TO_DATE");
+    expect(selectTarget([v("1.0.0")], npmDep("^1.0.0", "1.0.0"), POLICY, NOW).status).toBe(
+      "UP_TO_DATE",
+    );
     expect(
       selectTarget(
         [v("1.0.0"), v("2.0.0-rc.1")],
@@ -127,7 +177,9 @@ describe(selectTarget, () => {
   it("allows pre-releases of the same line only when opted in and current is a pre-release", () => {
     const candidates = [v("2.0.0-rc.1"), v("2.0.0-rc.2"), v("2.1.0-alpha.1")];
     const dep = npmDep("^2.0.0-rc.1", "2.0.0-rc.1");
-    expect(selectTarget(candidates, dep, { ...POLICY, includePrereleases: true }, NOW)).toMatchObject({
+    expect(
+      selectTarget(candidates, dep, { ...POLICY, includePrereleases: true }, NOW),
+    ).toMatchObject({
       status: "OUTDATED",
       targetVersion: "2.0.0-rc.2",
       level: "PRERELEASE",
@@ -138,7 +190,12 @@ describe(selectTarget, () => {
   it("applies ignore rules (whole dependency or version ranges)", () => {
     const candidates = [v("1.0.0"), v("1.1.0"), v("1.2.0")];
     expect(
-      selectTarget(candidates, npmDep("^1.0.0", "1.0.0"), { ...POLICY, ignoreRules: [{ name: "re*" }] }, NOW).status,
+      selectTarget(
+        candidates,
+        npmDep("^1.0.0", "1.0.0"),
+        { ...POLICY, ignoreRules: [{ name: "re*" }] },
+        NOW,
+      ).status,
     ).toBe("IGNORED");
     expect(
       selectTarget(
@@ -152,17 +209,23 @@ describe(selectTarget, () => {
 
   it("LOCKFILE_ONLY: in range → OUTDATED with the declared spec kept; otherwise BLOCKED_BY_RANGE", () => {
     const policy: DepsPolicy = { ...POLICY, rangeStrategy: "LOCKFILE_ONLY" };
-    expect(selectTarget([v("1.2.0"), v("1.3.0")], npmDep("^1.2.0", "1.2.0"), policy, NOW)).toMatchObject({
+    expect(
+      selectTarget([v("1.2.0"), v("1.3.0")], npmDep("^1.2.0", "1.2.0"), policy, NOW),
+    ).toMatchObject({
       status: "OUTDATED",
       targetVersion: "1.3.0",
       newDeclared: "^1.2.0",
     });
-    expect(selectTarget([v("1.2.0"), v("1.3.0")], npmDep("~1.2.0", "1.2.0"), policy, NOW)).toMatchObject({
+    expect(
+      selectTarget([v("1.2.0"), v("1.3.0")], npmDep("~1.2.0", "1.2.0"), policy, NOW),
+    ).toMatchObject({
       status: "BLOCKED_BY_RANGE",
       consideredVersion: "1.3.0",
     });
     // Falls back to the newest version the range admits.
-    expect(selectTarget([v("1.2.0"), v("1.2.4"), v("1.3.0")], npmDep("~1.2.0", "1.2.0"), policy, NOW)).toMatchObject({
+    expect(
+      selectTarget([v("1.2.0"), v("1.2.4"), v("1.3.0")], npmDep("~1.2.0", "1.2.0"), policy, NOW),
+    ).toMatchObject({
       status: "OUTDATED",
       targetVersion: "1.2.4",
     });
@@ -230,7 +293,9 @@ describe(selectTarget, () => {
       v("1.1", 30, { requiresPython: [">=3.8"] }),
       v("1.2", 30, { requiresPython: [">=3.13"] }),
     ];
-    expect(selectTarget(candidates, dep, { ...POLICY, requiresPython: ">=3.9,<3.12" }, NOW)).toMatchObject({
+    expect(
+      selectTarget(candidates, dep, { ...POLICY, requiresPython: ">=3.9,<3.12" }, NOW),
+    ).toMatchObject({
       status: "OUTDATED",
       targetVersion: "1.1",
       newDeclared: "==1.1",
@@ -263,7 +328,10 @@ describe(selectTarget, () => {
     expect(
       selectTarget(
         [],
-        npmDep("workspace:*", null, { supported: false, unsupportedReason: "Workspace dependency" }),
+        npmDep("workspace:*", null, {
+          supported: false,
+          unsupportedReason: "Workspace dependency",
+        }),
         POLICY,
         NOW,
       ),
@@ -271,8 +339,15 @@ describe(selectTarget, () => {
       status: "UNSUPPORTED_SOURCE",
       reason: "Workspace dependency",
     });
-    const [missing] = applyPolicy([{ dependency: npmDep("^1.0.0", "1.0.0"), candidates: null }], POLICY, NOW);
-    expect(missing).toMatchObject({ status: "UNSUPPORTED_SOURCE", reason: "Not on the public registry" });
+    const [missing] = applyPolicy(
+      [{ dependency: npmDep("^1.0.0", "1.0.0"), candidates: null }],
+      POLICY,
+      NOW,
+    );
+    expect(missing).toMatchObject({
+      status: "UNSUPPORTED_SOURCE",
+      reason: "Not on the public registry",
+    });
   });
 
   it("handles current === null (no lower bound) and publishedAt: null with minReleaseAgeDays > 0", () => {
@@ -335,39 +410,81 @@ describe("ignore rules", () => {
       { name: "django", versions: undefined },
     ]);
     expect(ignoreRulesSchema.safeParse([{ name: "re*ct" }]).success).toBeFalsy();
-    expect(ignoreRulesSchema.safeParse([{ name: "a", versions: "not a range" }]).success).toBeFalsy();
+    expect(
+      ignoreRulesSchema.safeParse([{ name: "a", versions: "not a range" }]).success,
+    ).toBeFalsy();
     expect(ignoreRulesSchema.safeParse([{ name: "a", extra: 1 }]).success).toBeFalsy();
-    expect(ignoreRulesSchema.safeParse(Array.from({ length: 51 }, () => ({ name: "a" }))).success).toBeFalsy();
+    expect(
+      ignoreRulesSchema.safeParse(Array.from({ length: 51 }, () => ({ name: "a" }))).success,
+    ).toBeFalsy();
   });
 });
 
 describe(groupUpdates, () => {
   const updates = [
-    { ecosystem: "NPM" as const, name: "react", manifestPath: "apps/web/package.json", level: "MAJOR" as const },
-    { ecosystem: "NPM" as const, name: "react", manifestPath: "package.json", level: "MAJOR" as const },
-    { ecosystem: "NPM" as const, name: "@types/node", manifestPath: "package.json", level: "MINOR" as const },
-    { ecosystem: "PYPI" as const, name: "django", manifestPath: "requirements.txt", level: "PATCH" as const },
-    { ecosystem: "NPM" as const, name: "axios", manifestPath: "package.json", level: "MAJOR" as const },
+    {
+      ecosystem: "NPM" as const,
+      name: "react",
+      manifestPath: "apps/web/package.json",
+      level: "MAJOR" as const,
+    },
+    {
+      ecosystem: "NPM" as const,
+      name: "react",
+      manifestPath: "package.json",
+      level: "MAJOR" as const,
+    },
+    {
+      ecosystem: "NPM" as const,
+      name: "@types/node",
+      manifestPath: "package.json",
+      level: "MINOR" as const,
+    },
+    {
+      ecosystem: "PYPI" as const,
+      name: "django",
+      manifestPath: "requirements.txt",
+      level: "PATCH" as const,
+    },
+    {
+      ecosystem: "NPM" as const,
+      name: "axios",
+      manifestPath: "package.json",
+      level: "MAJOR" as const,
+    },
   ];
 
   it("SINGLE", () => {
     const groups = groupUpdates(updates, "SINGLE");
     expect(groups.map((g) => [g.groupKey, g.updates.length])).toStrictEqual([["all", 5]]);
-    expect(groups[0]?.updates.map((u) => u.name)).toStrictEqual(["@types/node", "axios", "django", "react", "react"]);
+    expect(groups[0]?.updates.map((u) => u.name)).toStrictEqual([
+      "@types/node",
+      "axios",
+      "django",
+      "react",
+      "react",
+    ]);
   });
 
   it("SEPARATE_MAJORS with majors last and PR slots", () => {
     const groups = groupUpdates(updates, "SEPARATE_MAJORS", 2);
-    expect(groups.map((g) => [g.groupKey, g.updates.length, g.isMajor, g.hasPrSlot])).toStrictEqual([
-      ["all", 2, false, true],
-      ["major-axios", 1, true, true],
-      ["major-react", 2, true, false],
-    ]);
+    expect(groups.map((g) => [g.groupKey, g.updates.length, g.isMajor, g.hasPrSlot])).toStrictEqual(
+      [
+        ["all", 2, false, true],
+        ["major-axios", 1, true, true],
+        ["major-react", 2, true, false],
+      ],
+    );
   });
 
   it("PER_DEPENDENCY", () => {
     const groups = groupUpdates(updates, "PER_DEPENDENCY");
-    expect(groups.map((g) => g.groupKey)).toStrictEqual(["npm-types-node", "pypi-django", "npm-axios", "npm-react"]);
+    expect(groups.map((g) => g.groupKey)).toStrictEqual([
+      "npm-types-node",
+      "pypi-django",
+      "npm-axios",
+      "npm-react",
+    ]);
   });
 
   it("slugifies and validates group keys at boundaries", () => {
@@ -403,7 +520,11 @@ describe(groupCapability, () => {
 
   it("needs the sandbox for lockfiles", () => {
     const manifests = [
-      { path: "apps/web/package.json", packageManager: "PNPM" as const, lockfilePath: "pnpm-lock.yaml" },
+      {
+        path: "apps/web/package.json",
+        packageManager: "PNPM" as const,
+        lockfilePath: "pnpm-lock.yaml",
+      },
       { path: "package.json", packageManager: "PNPM" as const, lockfilePath: "pnpm-lock.yaml" },
     ];
     expect(groupCapability(manifests, { lockfileRegeneration: false })).toMatchObject({
@@ -421,10 +542,17 @@ describe(groupCapability, () => {
     for (const manifest of [
       { path: "package.json", packageManager: "YARN" as const, lockfilePath: "yarn.lock" },
       { path: "package.json", packageManager: "BUN" as const, lockfilePath: "bun.lockb" },
-      { path: "requirements.in", packageManager: "PIP_TOOLS" as const, lockfilePath: "requirements.txt" },
+      {
+        path: "requirements.in",
+        packageManager: "PIP_TOOLS" as const,
+        lockfilePath: "requirements.txt",
+      },
     ]) {
       const capability = groupCapability([manifest], { lockfileRegeneration: true });
-      expect([manifest.packageManager, capability.canCreatePr]).toStrictEqual([manifest.packageManager, false]);
+      expect([manifest.packageManager, capability.canCreatePr]).toStrictEqual([
+        manifest.packageManager,
+        false,
+      ]);
       expect(capability.reason).toMatch(/check only|binary/u);
     }
   });

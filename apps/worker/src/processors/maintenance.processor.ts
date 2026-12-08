@@ -26,7 +26,10 @@ export interface MaintenanceResult {
   releaseStates: number;
 }
 
-const deleteInBatches = async (table: string, deleteBatch: () => Promise<number>): Promise<number> => {
+const deleteInBatches = async (
+  table: string,
+  deleteBatch: () => Promise<number>,
+): Promise<number> => {
   let total = 0;
   for (let batch = 0; batch < MAINTENANCE_MAX_BATCHES; batch += 1) {
     const deleted = await deleteBatch();
@@ -36,7 +39,10 @@ const deleteInBatches = async (table: string, deleteBatch: () => Promise<number>
     }
   }
   if (total > 0) {
-    log.info({ queue: QUEUE_NAMES.scheduler, table, deleted: total }, `pruned ${total} ${table} row(s)`);
+    log.info(
+      { queue: QUEUE_NAMES.scheduler, table, deleted: total },
+      `pruned ${total} ${table} row(s)`,
+    );
   }
   return total;
 };

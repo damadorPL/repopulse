@@ -56,24 +56,32 @@ describe("requestDeepBackfillAction", () => {
     const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
     expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
     expect(prisma.userSubscription.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId_repositoryId: { userId: "u1", repositoryId: "repo1" } } }),
+      expect.objectContaining({
+        where: { userId_repositoryId: { userId: "u1", repositoryId: "repo1" } },
+      }),
     );
   });
 
-  it.each(["QUEUED", "RUNNING"] as const)("returns IN_PROGRESS when status is %s", async (backfillStatus) => {
-    prisma.userSubscription.findUnique.mockResolvedValueOnce({
-      repository: {
-        fullName: "acme/web",
-        backfillStatus,
-        backfillTarget: 100,
-        backfillNextPage: 2,
-        backfillRequestedAt: null,
-      },
-    });
-    const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
-    expect(result).toStrictEqual({ ok: true, data: { status: "IN_PROGRESS", fullName: "acme/web" } });
-    expect(prisma.repository.updateMany).not.toHaveBeenCalled();
-  });
+  it.each(["QUEUED", "RUNNING"] as const)(
+    "returns IN_PROGRESS when status is %s",
+    async (backfillStatus) => {
+      prisma.userSubscription.findUnique.mockResolvedValueOnce({
+        repository: {
+          fullName: "acme/web",
+          backfillStatus,
+          backfillTarget: 100,
+          backfillNextPage: 2,
+          backfillRequestedAt: null,
+        },
+      });
+      const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
+      expect(result).toStrictEqual({
+        ok: true,
+        data: { status: "IN_PROGRESS", fullName: "acme/web" },
+      });
+      expect(prisma.repository.updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns AT_CAP when status is PARTIAL or backfillTarget >= hardCap", async () => {
     prisma.userSubscription.findUnique.mockResolvedValueOnce({
@@ -139,7 +147,10 @@ describe("requestDeepBackfillAction", () => {
         ok: true,
         data: { status: "QUEUED", fullName: "acme/web", target: 100, retry: true },
       });
-      expect(enqueueReleaseBackfill).toHaveBeenCalledWith({ repositoryId: "repo1", trigger: "retry" }, 1);
+      expect(enqueueReleaseBackfill).toHaveBeenCalledWith(
+        { repositoryId: "repo1", trigger: "retry" },
+        1,
+      );
     },
   );
 
@@ -159,7 +170,10 @@ describe("requestDeepBackfillAction", () => {
       ok: true,
       data: { status: "QUEUED", fullName: "acme/web", target: 500, retry: false },
     });
-    expect(enqueueReleaseBackfill).toHaveBeenCalledWith({ repositoryId: "repo1", trigger: "deep" }, 1);
+    expect(enqueueReleaseBackfill).toHaveBeenCalledWith(
+      { repositoryId: "repo1", trigger: "deep" },
+      1,
+    );
   });
 
   it("returns COOLDOWN when claim updateMany returns count 0 and backfillRequestedAt is within cooldown window", async () => {
@@ -202,7 +216,10 @@ describe("requestDeepBackfillAction", () => {
     enqueueReleaseBackfill.mockRejectedValueOnce(new RealtimeUnavailableError("Redis down"));
 
     const result = await requestDeepBackfillAction({ repositoryId: "repo1" });
-    expect(result).toStrictEqual({ ok: false, error: { code: "UNAVAILABLE", message: "Redis down" } });
+    expect(result).toStrictEqual({
+      ok: false,
+      error: { code: "UNAVAILABLE", message: "Redis down" },
+    });
     expect(prisma.repository.updateMany).toHaveBeenCalledTimes(2);
     expect(prisma.repository.updateMany).toHaveBeenLastCalledWith({
       where: { id: "repo1", backfillStatus: "QUEUED", backfillRequestedAt: expect.any(Date) },

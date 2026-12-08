@@ -48,7 +48,8 @@ export const toNotificationRuleView = (rule: {
     ...rest,
     events: normalizeEvents(rule.events),
     destination: maskDestination(rule.channel, destinationUrl),
-    usesAccountEmail: rule.channel === "EMAIL_INSTANT" && (destinationUrl === null || destinationUrl === ""),
+    usesAccountEmail:
+      rule.channel === "EMAIL_INSTANT" && (destinationUrl === null || destinationUrl === ""),
   };
 };
 

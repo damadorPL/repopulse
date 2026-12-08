@@ -49,7 +49,9 @@ export const versionCore = (
 ): { major: number; minor: number; patch: number; rest: number[] } | null => {
   if (ecosystem === "NPM") {
     const parsed = semver.parse(version);
-    return parsed ? { major: parsed.major, minor: parsed.minor, patch: parsed.patch, rest: [] } : null;
+    return parsed
+      ? { major: parsed.major, minor: parsed.minor, patch: parsed.patch, rest: [] }
+      : null;
   }
   const parsed = parsePep440(version);
   if (!parsed) {
@@ -65,8 +67,14 @@ export const isValidRange = (syntax: RangeSyntax, range: string): boolean =>
 export const satisfiesRange = (syntax: RangeSyntax, version: string, range: string): boolean =>
   syntax === "npm" ? npmSatisfies(version, range) : pep440Satisfies(version, range, syntax);
 
-export const maxSatisfying = (syntax: RangeSyntax, versions: readonly string[], range: string): string | null =>
-  syntax === "npm" ? npmMaxSatisfying(versions, range) : pep440MaxSatisfying(versions, range, syntax);
+export const maxSatisfying = (
+  syntax: RangeSyntax,
+  versions: readonly string[],
+  range: string,
+): string | null =>
+  syntax === "npm"
+    ? npmMaxSatisfying(versions, range)
+    : pep440MaxSatisfying(versions, range, syntax);
 
 export const rangeLowerBound = (syntax: RangeSyntax, range: string): string | null =>
   syntax === "npm" ? npmLowerBound(range) : pep440LowerBound(range, syntax);

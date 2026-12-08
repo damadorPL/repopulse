@@ -13,14 +13,21 @@ import type {
 const IGNORE_DIRECTIVE_RE =
   /guardrail-ignore:\s*(?<ruleId>[a-z0-9-]+(?:\/[a-z0-9-]+)+)\s*(?:—|--)\s*(?<reason>.+?)(?:\*\/|$)/iu;
 
-const DEPENDENCY_SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] as const;
+const DEPENDENCY_SECTIONS = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+  "peerDependencies",
+] as const;
 
 const MIGRATION_BASELINE_TIMESTAMP = "20261128000000";
 const MIGRATION_FOLDER_RE = /^\d{14}_[a-z0-9_]+$/u;
-const MIGRATION_SQL_PATH_RE = /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)\/migration\.sql$/u;
+const MIGRATION_SQL_PATH_RE =
+  /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)\/migration\.sql$/u;
 const MIGRATION_ANY_PATH_RE = /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)\/.+$/u;
 const PEM_PRIVATE_KEY_RE = /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/u;
-const GITHUB_TOKEN_RE = /\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/u;
+const GITHUB_TOKEN_RE =
+  /\b(?:ghp|gho|ghs|ghu)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/u;
 const FORBIDDEN_ENV_FILE_RE = /(?:^|\/)\.env(?:\..+)?$/u;
 const UI_PLACEHOLDER_PEM_RE =
   /\bplaceholder\s*=\s*\{?\s*["'`].*-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----.*(?:…|\.\.\.).*-----END/u;
@@ -77,7 +84,9 @@ const isTestFilePath = (relPath: string): boolean => {
 const isGuardrailSelfPath = (relPath: string): boolean => {
   const norm = toPosixPath(relPath);
   return (
-    norm === "scripts/guardrails.ts" || norm.startsWith("scripts/guardrails/") || norm.startsWith("scripts/tests/")
+    norm === "scripts/guardrails.ts" ||
+    norm.startsWith("scripts/guardrails/") ||
+    norm.startsWith("scripts/tests/")
   );
 };
 
@@ -102,7 +111,11 @@ export const parseIgnoreDirective = (line: string): ParsedIgnoreDirective | null
  * Check whether `ruleId` is suppressed for `lineIndex` via an inline comment on the
  * same line, the immediately preceding line, or 2 lines above inside a JSX opening tag.
  */
-export const isLineIgnored = (lines: readonly string[], lineIndex: number, ruleId: GuardrailRuleId): boolean => {
+export const isLineIgnored = (
+  lines: readonly string[],
+  lineIndex: number,
+  ruleId: GuardrailRuleId,
+): boolean => {
   const candidates = [lineIndex, lineIndex - 1, lineIndex - 2];
   for (const idx of candidates) {
     if (idx < 0 || idx >= lines.length) {
@@ -150,7 +163,11 @@ const parseJsonObject = (content: string): Record<string, unknown> | null => {
   }
 };
 
-const findPackagePropertyLine = (lines: readonly string[], pkgName: string, specifier?: string): number | undefined => {
+const findPackagePropertyLine = (
+  lines: readonly string[],
+  pkgName: string,
+  specifier?: string,
+): number | undefined => {
   const quotedKey = `"${pkgName}"`;
   const quotedSpec = specifier === undefined ? null : `"${specifier}"`;
   for (let i = 0; i < lines.length; i += 1) {
@@ -186,14 +203,20 @@ const isUnpinnedRangeSpecifier = (specifier: string): boolean => {
 
 const stripYamlScalarQuotes = (value: string): string => {
   const trimmed = value.trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
     return trimmed.slice(1, -1);
   }
   const inlineComment = trimmed.indexOf(" #");
   return (inlineComment === -1 ? trimmed : trimmed.slice(0, inlineComment)).trim();
 };
 
-const checkPnpmWorkspaceYaml = (relPath: string, lines: readonly string[]): GuardrailViolation[] => {
+const checkPnpmWorkspaceYaml = (
+  relPath: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
   if (relPath !== "pnpm-workspace.yaml") {
     return [];
   }
@@ -259,7 +282,11 @@ const checkPnpmWorkspaceYaml = (relPath: string, lines: readonly string[]): Guar
  * Rule 1: `deps/pinned-versions`
  * Enforce exact dependency versions across root, workspace manifests, and `pnpm-workspace.yaml`.
  */
-const checkPinnedVersions = (relPath: string, content: string, lines: readonly string[]): GuardrailViolation[] => {
+const checkPinnedVersions = (
+  relPath: string,
+  content: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
   if (relPath === "pnpm-workspace.yaml") {
     return checkPnpmWorkspaceYaml(relPath, lines);
   }
@@ -289,7 +316,8 @@ const checkPinnedVersions = (relPath: string, content: string, lines: readonly s
           filePath: relPath,
           ...(line === undefined ? {} : { line }),
           message: `Unpinned dependency range "${depName}": "${rawVersion}" in ${sectionName}.`,
-          remediation: 'Pin an exact version (e.g. `pnpm add -E`) or use `"workspace:*"` / `"catalog:"`.',
+          remediation:
+            'Pin an exact version (e.g. `pnpm add -E`) or use `"workspace:*"` / `"catalog:"`.',
         });
       }
     }
@@ -337,7 +365,10 @@ const checkNoRawSqlUnsafe = (relPath: string, lines: readonly string[]): Guardra
  * Rule 3: `security/no-hardcoded-secrets`
  * Forbid committed PEM private key blocks and GitHub API tokens outside tests and UI placeholders.
  */
-const checkNoHardcodedSecrets = (relPath: string, lines: readonly string[]): GuardrailViolation[] => {
+const checkNoHardcodedSecrets = (
+  relPath: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
   if (isTestFilePath(relPath) || isGuardrailSelfPath(relPath)) {
     return [];
   }
@@ -351,7 +382,8 @@ const checkNoHardcodedSecrets = (relPath: string, lines: readonly string[]): Gua
         filePath: relPath,
         line: i + 1,
         message: "Hardcoded PEM private key material detected.",
-        remediation: "Load private keys from encrypted database settings, environment variables, or secret mounts.",
+        remediation:
+          "Load private keys from encrypted database settings, environment variables, or secret mounts.",
       });
     }
     if (GITHUB_TOKEN_RE.test(line)) {
@@ -372,7 +404,9 @@ const checkNoHardcodedSecrets = (relPath: string, lines: readonly string[]): Gua
  * Rule 3b: `security/no-env-files`
  * Forbid staging `.env*` files (except `.env.example`).
  */
-export const evaluateStagedEnvPaths = (entries: readonly StagedStatusEntry[]): GuardrailViolation[] => {
+export const evaluateStagedEnvPaths = (
+  entries: readonly StagedStatusEntry[],
+): GuardrailViolation[] => {
   const violations: GuardrailViolation[] = [];
   for (const entry of entries) {
     if (entry.status === "D") {
@@ -390,7 +424,8 @@ export const evaluateStagedEnvPaths = (entries: readonly StagedStatusEntry[]): G
       severity: "error",
       filePath: norm,
       message: `Staged environment file "${norm}" must never be committed.`,
-      remediation: "Unstage the `.env*` file (`git reset HEAD <file>`); only `.env.example` belongs in Git.",
+      remediation:
+        "Unstage the `.env*` file (`git reset HEAD <file>`); only `.env.example` belongs in Git.",
     });
   }
   return violations;
@@ -400,7 +435,10 @@ export const evaluateStagedEnvPaths = (entries: readonly StagedStatusEntry[]): G
  * Rule 4 (file-level): `migrations/folder-naming`
  * Validate the migration directory segment for files under `packages/db/prisma/migrations/`.
  */
-const checkMigrationFolderNaming = (relPath: string, lines: readonly string[]): GuardrailViolation[] => {
+const checkMigrationFolderNaming = (
+  relPath: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
   const match = MIGRATION_ANY_PATH_RE.exec(relPath);
   if (!match) {
     return [];
@@ -516,7 +554,9 @@ const isPreBaselineMigrationPath = (filePath: string): boolean => {
  * Forbid modifying (`M`), deleting (`D`), or renaming (`R`) existing `migration.sql` files.
  * Newly added (`A`) migrations and retiring pre-baseline (`< 20261128000000`) migrations are permitted.
  */
-export const evaluateStagedMigrationEntries = (entries: readonly StagedStatusEntry[]): GuardrailViolation[] => {
+export const evaluateStagedMigrationEntries = (
+  entries: readonly StagedStatusEntry[],
+): GuardrailViolation[] => {
   const violations: GuardrailViolation[] = [];
 
   for (const entry of entries) {
@@ -601,7 +641,8 @@ const WORKSPACE_ISOLATION_RULES: Readonly<Record<string, IsolationRule>> = {
   "apps/deps-sandbox/package.json": {
     forbiddenExact: ["@repopulse/db", "@repopulse/github", "@repopulse/notifications"],
     forbiddenPrefixes: [],
-    reason: "apps/deps-sandbox runs isolated and must never depend on db, github, or notifications.",
+    reason:
+      "apps/deps-sandbox runs isolated and must never depend on db, github, or notifications.",
   },
 };
 
@@ -656,7 +697,8 @@ const checkWorkspaceDepIsolation = (
     for (const depName of Object.keys(rawSection)) {
       for (const rule of rules) {
         const isForbidden =
-          rule.forbiddenExact.includes(depName) || rule.forbiddenPrefixes.some((prefix) => depName.startsWith(prefix));
+          rule.forbiddenExact.includes(depName) ||
+          rule.forbiddenPrefixes.some((prefix) => depName.startsWith(prefix));
         if (!isForbidden) {
           continue;
         }
@@ -781,7 +823,9 @@ const checkDeployedManifestMinimalFiles = (
     return violations;
   }
 
-  const normalized = rawFiles.map((entry) => entry.trim().replace(/^\.\//u, "").replace(/\/+$/u, ""));
+  const normalized = rawFiles.map((entry) =>
+    entry.trim().replace(/^\.\//u, "").replace(/\/+$/u, ""),
+  );
   if (!normalized.includes("dist")) {
     addViolation(violations, lines, {
       ruleId: "docker/minimal-runtime",
@@ -820,7 +864,8 @@ const collectGlobalNpmViolations = (
       const clean = token.replaceAll(/^["']|["']$/gu, "");
       const lastAt = clean.lastIndexOf("@");
       const version = lastAt > 0 ? clean.slice(lastAt + 1) : "";
-      const isPinned = version.length > 0 && (version.includes("$") || !isUnpinnedRangeSpecifier(version));
+      const isPinned =
+        version.length > 0 && (version.includes("$") || !isUnpinnedRangeSpecifier(version));
       if (!isPinned) {
         addViolation(violations, lines, {
           ruleId: "docker/minimal-runtime",

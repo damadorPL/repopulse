@@ -8,9 +8,12 @@ const prisma = {
 };
 
 vi.mock("@repopulse/db", () => ({ prisma }));
-vi.mock("@/server/backfill-settings", () => ({ getBackfillConfig: vi.fn(async () => ({ hardCap: 1000 })) }));
+vi.mock("@/server/backfill-settings", () => ({
+  getBackfillConfig: vi.fn(async () => ({ hardCap: 1000 })),
+}));
 
-const { getRepositoryActivity, getRepositorySettings, parseRepoSegment } = await import("./repository-settings");
+const { getRepositoryActivity, getRepositorySettings, parseRepoSegment } =
+  await import("./repository-settings");
 const { visibleReleasesWhere, visibleReleasesWhereForSubscriptions } = await import("./feed");
 
 const USER = "user_1";
@@ -96,7 +99,9 @@ describe("repository-settings", () => {
       expect(prisma.userSubscription.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { repositoryId: "repo_1", userId: USER } }),
       );
-      expect(prisma.tag.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: USER } }));
+      expect(prisma.tag.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: USER } }),
+      );
       expect(settings).toMatchObject({
         subscriptionId: "sub_1",
         isPinned: true,
@@ -151,7 +156,10 @@ describe("repository-settings", () => {
             return [
               {
                 ...subscriptionRow(),
-                repository: { ...subscriptionRow().repository, releases: candidates.slice(0, selection.take) },
+                repository: {
+                  ...subscriptionRow().repository,
+                  releases: candidates.slice(0, selection.take),
+                },
               },
             ];
           },
@@ -160,7 +168,13 @@ describe("repository-settings", () => {
         expect(settings?.latestRelease?.id).toBe(stable.id);
         expect(settings?.latestActivityAt).toStrictEqual(stable.publishedAt);
         const firstCall = prisma.userSubscription.findMany.mock.calls[0] as
-          | [{ select: { repository: { select: { releases: { where: { AND: unknown[] }; take: number } } } } }]
+          | [
+              {
+                select: {
+                  repository: { select: { releases: { where: { AND: unknown[] }; take: number } } };
+                };
+              },
+            ]
           | undefined;
         const selection = firstCall?.[0].select.repository.select.releases;
         expect(selection?.where.AND).toStrictEqual([
@@ -178,7 +192,9 @@ describe("repository-settings", () => {
     });
 
     it("ignores ILIKE underscore wildcard mismatches", async () => {
-      prisma.repository.findMany.mockResolvedValue([{ id: "repo_other", fullName: "my-org/next.js" }]);
+      prisma.repository.findMany.mockResolvedValue([
+        { id: "repo_other", fullName: "my-org/next.js" },
+      ]);
       await expect(getRepositorySettings(USER, "my_org", "next.js")).resolves.toBeNull();
       expect(prisma.userSubscription.findMany).not.toHaveBeenCalled();
     });
@@ -189,7 +205,9 @@ describe("repository-settings", () => {
     });
 
     it("computes the version status from visible releases only", async () => {
-      prisma.userSubscription.findMany.mockResolvedValue([subscriptionRow({ currentVersion: "v15.0.0" })]);
+      prisma.userSubscription.findMany.mockResolvedValue([
+        subscriptionRow({ currentVersion: "v15.0.0" }),
+      ]);
       prisma.release.findMany.mockResolvedValue([
         {
           repositoryId: "repo_1",
@@ -217,7 +235,13 @@ describe("repository-settings", () => {
       )?.[0];
       expect(versionQuery.where.AND[0]).toStrictEqual(
         visibleReleasesWhereForSubscriptions(USER, [
-          { repositoryId: "repo_1", includePrereleases: false, trackMode: "RELEASES", trackPaths: false, tagSlugs: [] },
+          {
+            repositoryId: "repo_1",
+            includePrereleases: false,
+            trackMode: "RELEASES",
+            trackPaths: false,
+            tagSlugs: [],
+          },
         ]),
       );
     });
@@ -227,7 +251,12 @@ describe("repository-settings", () => {
     it("reads through visibleReleasesWhere for the window, the total and the oldest row", async () => {
       const now = new Date("2026-11-02T12:00:00Z");
       prisma.release.findMany.mockResolvedValue([
-        { id: "r1", publishedAt: new Date("2026-10-20T00:00:00Z"), source: "RELEASE", semverType: "MAJOR" },
+        {
+          id: "r1",
+          publishedAt: new Date("2026-10-20T00:00:00Z"),
+          source: "RELEASE",
+          semverType: "MAJOR",
+        },
       ]);
       prisma.release.aggregate.mockResolvedValue({
         _count: { _all: 42 },
@@ -236,10 +265,17 @@ describe("repository-settings", () => {
 
       const activity = await getRepositoryActivity(USER, "repo_1", now);
 
-      const visible = { AND: [visibleReleasesWhere(USER, { repositoryId: "repo_1" }), { repositoryId: "repo_1" }] };
+      const visible = {
+        AND: [visibleReleasesWhere(USER, { repositoryId: "repo_1" }), { repositoryId: "repo_1" }],
+      };
       expect(prisma.release.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { AND: [visible, { publishedAt: { gte: new Date(now.getTime() - 371 * 24 * 60 * 60 * 1000) } }] },
+          where: {
+            AND: [
+              visible,
+              { publishedAt: { gte: new Date(now.getTime() - 371 * 24 * 60 * 60 * 1000) } },
+            ],
+          },
           take: 5001,
         }),
       );
@@ -250,7 +286,9 @@ describe("repository-settings", () => {
       });
       expect(prisma.release.count).not.toHaveBeenCalled();
       expect(activity).toStrictEqual({
-        items: [{ id: "r1", at: "2026-10-20T00:00:00.000Z", source: "RELEASE", semverType: "MAJOR" }],
+        items: [
+          { id: "r1", at: "2026-10-20T00:00:00.000Z", source: "RELEASE", semverType: "MAJOR" },
+        ],
         truncated: false,
         total: 42,
         firstStoredAt: new Date("2024-01-01T00:00:00Z"),
@@ -265,7 +303,10 @@ describe("repository-settings", () => {
         semverType: "OTHER",
       }));
       prisma.release.findMany.mockResolvedValue(rows);
-      prisma.release.aggregate.mockResolvedValue({ _count: { _all: 9000 }, _min: { publishedAt: null } });
+      prisma.release.aggregate.mockResolvedValue({
+        _count: { _all: 9000 },
+        _min: { publishedAt: null },
+      });
       const sub = {
         repositoryId: "repo_1",
         includePrereleases: false,
@@ -273,10 +314,17 @@ describe("repository-settings", () => {
         trackPaths: true,
         tagSlugs: [],
       };
-      const activity = await getRepositoryActivity(USER, "repo_1", new Date("2026-11-02T12:00:00Z"), sub);
+      const activity = await getRepositoryActivity(
+        USER,
+        "repo_1",
+        new Date("2026-11-02T12:00:00Z"),
+        sub,
+      );
       expect(prisma.release.aggregate).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { AND: [visibleReleasesWhereForSubscriptions(USER, [sub]), { repositoryId: "repo_1" }] },
+          where: {
+            AND: [visibleReleasesWhereForSubscriptions(USER, [sub]), { repositoryId: "repo_1" }],
+          },
         }),
       );
       expect(activity.items).toHaveLength(5000);

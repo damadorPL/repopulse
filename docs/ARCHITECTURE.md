@@ -6,18 +6,18 @@
 
 ## Workspaces
 
-| Path | Package | Role | Runtime |
-| --- | --- | --- | --- |
-| `apps/web` | `@repopulse/web` | Next.js 16 App Router UI, Server Actions, Better Auth, SSE endpoint, `GET /api/health` | Node, port 3000 |
-| `apps/worker` | `@repopulse/worker` | BullMQ workers (`repo-scheduler` [polls + daily `db-maintenance`], `repo-poll`, `release-backfill`, `notification-dispatch`), `GET :3001/health` | Node, port 3001 |
-| `apps/deps-worker` | `@repopulse/deps-worker` | Dependencies module: BullMQ workers (`deps-scheduler`, `deps-scan`, `deps-update`, `deps-notify`), Redis heartbeat, `GET :3002/health` | Node, port 3002 |
-| `apps/deps-sandbox` | `@repopulse/deps-sandbox` | Runs package managers to regenerate lockfiles (`POST /v1/lock`, `GET /health`); no secrets, internal network only | Node + npm / pnpm / Bun / uv / Poetry, port 3003 |
-| `packages/db` | `@repopulse/db` | Prisma 7 schema and migrations, singleton client (`@prisma/adapter-pg`), AES-256-GCM crypto, instance settings loaders | library (ESM `dist/`) |
-| `packages/github` | `@repopulse/github` | Octokit wrapper, repo-input parser, SemVer classifier, ETag polling, release paging, GraphQL tags, commit compare; GitHub App, Git Data API writes, webhook signatures | library (ESM `dist/`) |
-| `packages/queue` | `@repopulse/queue` | Queue and job names, payload types, job options, deduplication helpers, Redis factory, `RealtimeEvent` contract, health server, Pino logger | library (ESM `dist/`) |
-| `packages/notifications` | `@repopulse/notifications` | Channel formatters, `dispatchNotification()`, `dispatchDependencyNotification()`, two-layer SSRF guard, SMTP transport | library (ESM `dist/`) |
-| `packages/deps` | `@repopulse/deps` | Dependencies module logic: manifest detection and parsing, lockfile readers, npm / PEP 440 versions, registry clients, planning, manifest rewrites, PR text, sandbox contract | library (ESM `dist/`) |
-| `packages/tsconfig` | `@repopulse/tsconfig` | Shared `base.json` and `nextjs.json` | config |
+| Path                     | Package                    | Role                                                                                                                                                                          | Runtime                                          |
+| ------------------------ | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `apps/web`               | `@repopulse/web`           | Next.js 16 App Router UI, Server Actions, Better Auth, SSE endpoint, `GET /api/health`                                                                                        | Node, port 3000                                  |
+| `apps/worker`            | `@repopulse/worker`        | BullMQ workers (`repo-scheduler` [polls + daily `db-maintenance`], `repo-poll`, `release-backfill`, `notification-dispatch`), `GET :3001/health`                              | Node, port 3001                                  |
+| `apps/deps-worker`       | `@repopulse/deps-worker`   | Dependencies module: BullMQ workers (`deps-scheduler`, `deps-scan`, `deps-update`, `deps-notify`), Redis heartbeat, `GET :3002/health`                                        | Node, port 3002                                  |
+| `apps/deps-sandbox`      | `@repopulse/deps-sandbox`  | Runs package managers to regenerate lockfiles (`POST /v1/lock`, `GET /health`); no secrets, internal network only                                                             | Node + npm / pnpm / Bun / uv / Poetry, port 3003 |
+| `packages/db`            | `@repopulse/db`            | Prisma 7 schema and migrations, singleton client (`@prisma/adapter-pg`), AES-256-GCM crypto, instance settings loaders                                                        | library (ESM `dist/`)                            |
+| `packages/github`        | `@repopulse/github`        | Octokit wrapper, repo-input parser, SemVer classifier, ETag polling, release paging, GraphQL tags, commit compare; GitHub App, Git Data API writes, webhook signatures        | library (ESM `dist/`)                            |
+| `packages/queue`         | `@repopulse/queue`         | Queue and job names, payload types, job options, deduplication helpers, Redis factory, `RealtimeEvent` contract, health server, Pino logger                                   | library (ESM `dist/`)                            |
+| `packages/notifications` | `@repopulse/notifications` | Channel formatters, `dispatchNotification()`, `dispatchDependencyNotification()`, two-layer SSRF guard, SMTP transport                                                        | library (ESM `dist/`)                            |
+| `packages/deps`          | `@repopulse/deps`          | Dependencies module logic: manifest detection and parsing, lockfile readers, npm / PEP 440 versions, registry clients, planning, manifest rewrites, PR text, sandbox contract | library (ESM `dist/`)                            |
+| `packages/tsconfig`      | `@repopulse/tsconfig`      | Shared `base.json` and `nextjs.json`                                                                                                                                          | config                                           |
 
 Dependency direction: `apps/*` → `packages/*`. Packages never import apps. `notifications` and `deps` do **not** depend on `db`: their input types are structural, so the apps pass Prisma rows straight in. `deps-worker` and `worker` never import each other.
 
@@ -114,14 +114,14 @@ Details: [guides/dependencies.md](./guides/dependencies.md) and [apps/deps-worke
 
 ## Cross-cutting design decisions
 
-| Decision | Why |
-| --- | --- |
-| Repository and release data are **shared** between users; subscriptions, tags, read state, and rules are per user | Each repository is polled once per interval, however many users track it |
-| BullMQ deduplication (`keepLastIfActive: true`) and deterministic jobIds (`poll-`, `backfill-`, `notify-{rule}-{release}`, `deps-*`) | Overlapping triggers cannot stack concurrent jobs or double-send. `:` is not allowed in ids, so `-` is used |
-| Bounded completion/failure retention (`removeOnComplete` / `removeOnFail`) with deduplication | Keeps Redis bounded while retaining deterministic notification jobIds for 7 days to deduplicate retries |
-| GitHub tokens of subscribers are tried in turn (`tokenCandidates`, max 3), falling back to anonymous | Uses the 5,000 req/h authenticated quota; moves on only after a 401 |
-| Rate limit → `queue.rateLimit(until X-RateLimit-Reset)` + `Worker.RateLimitError()` | Pauses the whole queue without spending an attempt |
-| Instance settings live in the single `InstanceSettings` row (`id = 1`); a missing row means defaults | Settings editable in the UI, read by both web and worker processes |
-| Release notes are rendered server-side through `rehype-sanitize` (GitHub allow-list) | Release bodies are untrusted input |
-| Repository content is only parsed in `deps-worker`; package managers run in `deps-sandbox` (no secrets, egress allowlist) | Lockfile regeneration runs third-party tooling on untrusted input; nothing that holds a token may run it |
-| Writes to users' repositories go through a GitHub App installed per repository, never the sign-in token | Sign-in keeps `read:user user:email`; App tokens are short-lived, narrowed to one repository, and commits are bot-authored |
+| Decision                                                                                                                             | Why                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Repository and release data are **shared** between users; subscriptions, tags, read state, and rules are per user                    | Each repository is polled once per interval, however many users track it                                                   |
+| BullMQ deduplication (`keepLastIfActive: true`) and deterministic jobIds (`poll-`, `backfill-`, `notify-{rule}-{release}`, `deps-*`) | Overlapping triggers cannot stack concurrent jobs or double-send. `:` is not allowed in ids, so `-` is used                |
+| Bounded completion/failure retention (`removeOnComplete` / `removeOnFail`) with deduplication                                        | Keeps Redis bounded while retaining deterministic notification jobIds for 7 days to deduplicate retries                    |
+| GitHub tokens of subscribers are tried in turn (`tokenCandidates`, max 3), falling back to anonymous                                 | Uses the 5,000 req/h authenticated quota; moves on only after a 401                                                        |
+| Rate limit → `queue.rateLimit(until X-RateLimit-Reset)` + `Worker.RateLimitError()`                                                  | Pauses the whole queue without spending an attempt                                                                         |
+| Instance settings live in the single `InstanceSettings` row (`id = 1`); a missing row means defaults                                 | Settings editable in the UI, read by both web and worker processes                                                         |
+| Release notes are rendered server-side through `rehype-sanitize` (GitHub allow-list)                                                 | Release bodies are untrusted input                                                                                         |
+| Repository content is only parsed in `deps-worker`; package managers run in `deps-sandbox` (no secrets, egress allowlist)            | Lockfile regeneration runs third-party tooling on untrusted input; nothing that holds a token may run it                   |
+| Writes to users' repositories go through a GitHub App installed per repository, never the sign-in token                              | Sign-in keeps `read:user user:email`; App tokens are short-lived, narrowed to one repository, and commits are bot-authored |

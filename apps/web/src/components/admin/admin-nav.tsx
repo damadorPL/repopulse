@@ -1,6 +1,13 @@
 "use client";
 
-import { BotIcon, LayoutDashboardIcon, MailIcon, PackageIcon, RotateCcwClockIcon, UsersIcon } from "lucide-react";
+import {
+  BotIcon,
+  LayoutDashboardIcon,
+  MailIcon,
+  PackageIcon,
+  RotateCcwClockIcon,
+  UsersIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 

@@ -43,8 +43,14 @@ const queueErrorHandler = (name: string): ((err: Error) => void) => {
 export const createQueues = (connection: ConnectionOptions): Queues => ({
   schedulerQueue: createSchedulerQueue(connection, queueErrorHandler(QUEUE_NAMES.scheduler)),
   repoPollQueue: createRepoPollQueue(connection, queueErrorHandler(QUEUE_NAMES.repoPoll)),
-  notificationQueue: createNotificationQueue(connection, queueErrorHandler(QUEUE_NAMES.notification)),
-  releaseBackfillQueue: createReleaseBackfillQueue(connection, queueErrorHandler(QUEUE_NAMES.releaseBackfill)),
+  notificationQueue: createNotificationQueue(
+    connection,
+    queueErrorHandler(QUEUE_NAMES.notification),
+  ),
+  releaseBackfillQueue: createReleaseBackfillQueue(
+    connection,
+    queueErrorHandler(QUEUE_NAMES.releaseBackfill),
+  ),
 });
 
 export const closeQueues = async (queues: Queues): Promise<void> => {
@@ -65,7 +71,10 @@ export const MAINTENANCE_CRON = "17 3 * * *";
  * Updates the repeatable scan on `repo-scheduler` to match `schedule`. Upserting by a fixed id
  * replaces the previous repeat configuration across restarts and live admin edits.
  */
-export const syncPollSchedule = async (schedulerQueue: SchedulerQueue, schedule: PollSchedule): Promise<void> => {
+export const syncPollSchedule = async (
+  schedulerQueue: SchedulerQueue,
+  schedule: PollSchedule,
+): Promise<void> => {
   await schedulerQueue.upsertJobScheduler(SCHEDULER_ID, pollScheduleRepeatOpts(schedule), {
     name: JOB_NAMES.scan,
     data: {},
@@ -81,7 +90,11 @@ export const registerSchedule = async (
   scheduleOrCron: string | PollSchedule,
 ): Promise<void> => {
   await (typeof scheduleOrCron === "string"
-    ? schedulerQueue.upsertJobScheduler(SCHEDULER_ID, { pattern: scheduleOrCron }, { name: JOB_NAMES.scan, data: {} })
+    ? schedulerQueue.upsertJobScheduler(
+        SCHEDULER_ID,
+        { pattern: scheduleOrCron },
+        { name: JOB_NAMES.scan, data: {} },
+      )
     : syncPollSchedule(schedulerQueue, scheduleOrCron));
   await schedulerQueue.add(JOB_NAMES.scan, {}, deduplicatedJobOptions(`${SCHEDULER_ID}-startup`));
 };
@@ -89,7 +102,9 @@ export const registerSchedule = async (
 /**
  * Registers (or updates) the daily data-lifecycle maintenance job on `repo-scheduler`.
  */
-export const registerMaintenanceSchedule = async (schedulerQueue: SchedulerQueue): Promise<void> => {
+export const registerMaintenanceSchedule = async (
+  schedulerQueue: SchedulerQueue,
+): Promise<void> => {
   await schedulerQueue.upsertJobScheduler(
     MAINTENANCE_SCHEDULER_ID,
     { pattern: MAINTENANCE_CRON },

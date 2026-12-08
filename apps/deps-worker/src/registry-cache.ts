@@ -28,7 +28,11 @@ export const createRedisRegistryCache = (redis: CacheRedis): RegistryCache => ({
         return null;
       }
       const entry: unknown = JSON.parse(raw);
-      if (!isRecord(entry) || typeof entry.body !== "string" || typeof entry.storedAt !== "number") {
+      if (
+        !isRecord(entry) ||
+        typeof entry.body !== "string" ||
+        typeof entry.storedAt !== "number"
+      ) {
         return null;
       }
       return {
@@ -37,7 +41,9 @@ export const createRedisRegistryCache = (redis: CacheRedis): RegistryCache => ({
         ...(typeof entry.etag === "string" ? { etag: entry.etag } : {}),
       };
     } catch (error) {
-      log.warn(`registry cache read failed for ${key}: ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(
+        `registry cache read failed for ${key}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return null;
     }
   },
@@ -45,7 +51,9 @@ export const createRedisRegistryCache = (redis: CacheRedis): RegistryCache => ({
     try {
       await redis.set(key, JSON.stringify(entry), "PX", Math.max(1, Math.round(retentionMs)));
     } catch (error) {
-      log.warn(`registry cache write failed for ${key}: ${error instanceof Error ? error.message : String(error)}`);
+      log.warn(
+        `registry cache write failed for ${key}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   },
 });
@@ -97,7 +105,11 @@ export const lockfileCacheKey = (
 ): string => {
   const digest = createHash("sha1")
     .update(
-      JSON.stringify([LOCKFILE_CACHE_VERSION, importer, dependencies.map((d) => [d.name, d.declared, d.group ?? ""])]),
+      JSON.stringify([
+        LOCKFILE_CACHE_VERSION,
+        importer,
+        dependencies.map((d) => [d.name, d.declared, d.group ?? ""]),
+      ]),
     )
     .digest("hex");
   return `${lockfileSha}-${digest}`;
@@ -195,7 +207,11 @@ export const createRedisTreeCache = (redis: CacheRedis): TreeCache => ({
         return null;
       }
       const parsed: unknown = JSON.parse(raw);
-      if (!isRecord(parsed) || !Array.isArray(parsed.entries) || typeof parsed.truncated !== "boolean") {
+      if (
+        !isRecord(parsed) ||
+        !Array.isArray(parsed.entries) ||
+        typeof parsed.truncated !== "boolean"
+      ) {
         return null;
       }
       if (!parsed.entries.every(isGitTreeEntry)) {
@@ -212,7 +228,12 @@ export const createRedisTreeCache = (redis: CacheRedis): TreeCache => ({
       if (Buffer.byteLength(serialized, "utf-8") > MAX_TREE_CACHE_BYTES) {
         return;
       }
-      await redis.set(`deps:tree:${String(githubRepoId)}:${commitSha}`, serialized, "EX", TREE_CACHE_TTL_SECONDS);
+      await redis.set(
+        `deps:tree:${String(githubRepoId)}:${commitSha}`,
+        serialized,
+        "EX",
+        TREE_CACHE_TTL_SECONDS,
+      );
     } catch {
       // best effort
     }
@@ -237,7 +258,10 @@ export const createRedisLockfileCache = (redis: CacheRedis): LockfileCache => ({
       }
       const pairs = data.versions.filter(
         (entry): entry is [string, string] =>
-          Array.isArray(entry) && entry.length === 2 && typeof entry[0] === "string" && typeof entry[1] === "string",
+          Array.isArray(entry) &&
+          entry.length === 2 &&
+          typeof entry[0] === "string" &&
+          typeof entry[1] === "string",
       );
       const warnings = data.warnings.filter((w): w is string => typeof w === "string");
       return { versions: new Map(pairs), formatVersion: data.formatVersion, warnings };
@@ -247,7 +271,11 @@ export const createRedisLockfileCache = (redis: CacheRedis): LockfileCache => ({
   },
   async set(key, value) {
     try {
-      const data = { versions: [...value.versions], formatVersion: value.formatVersion, warnings: value.warnings };
+      const data = {
+        versions: [...value.versions],
+        formatVersion: value.formatVersion,
+        warnings: value.warnings,
+      };
       await redis.set(`deps:lockread:${key}`, JSON.stringify(data), "EX", BLOB_CACHE_TTL_SECONDS);
     } catch {
       // best effort

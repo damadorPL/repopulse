@@ -3,7 +3,11 @@ import type { z } from "zod";
 
 import { decryptToken, prisma } from "@repopulse/db";
 import type { User as DbUser } from "@repopulse/db";
-import { GitHubRateLimitError, GitHubRepositoryNotFoundError, InvalidRepositoryInputError } from "@repopulse/github";
+import {
+  GitHubRateLimitError,
+  GitHubRepositoryNotFoundError,
+  InvalidRepositoryInputError,
+} from "@repopulse/github";
 
 import { ForbiddenError, UnauthorizedError } from "@/lib/auth";
 
@@ -25,7 +29,9 @@ export type ActionErrorCode =
   | "DELIVERY_FAILED"
   | "INTERNAL";
 
-export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: { code: ActionErrorCode; message: string } };
+export type ActionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { code: ActionErrorCode; message: string } };
 
 export const ok = <T>(data: T): ActionResult<T> => ({ ok: true, data });
 

@@ -42,7 +42,13 @@ export type RealtimeEvent =
    */
   | { type: "HISTORY_BACKFILLED"; repositoryId: string; repositoryName: string; added: number }
   /** A dependency scan finished (sent to the project owner). */
-  | { type: "DEPS_SCAN_COMPLETED"; projectId: string; fullName: string; outdated: number; majors: number }
+  | {
+      type: "DEPS_SCAN_COMPLETED";
+      projectId: string;
+      fullName: string;
+      outdated: number;
+      majors: number;
+    }
   /** A user-initiated dependency scan (`manual` or `add`) failed. `message` is user-safe. */
   | { type: "DEPS_SCAN_FAILED"; projectId: string; fullName: string; message: string }
   /** An update pull request was opened, updated, merged, closed or edited by someone else. */
@@ -63,10 +69,17 @@ export const serializeRealtimeEvent = (event: RealtimeEvent): string => JSON.str
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
 
 type PrEventState = Extract<RealtimeEvent, { type: "DEPS_PULL_REQUEST_UPDATED" }>["state"];
-const PR_EVENT_STATES: ReadonlySet<string> = new Set<PrEventState>(["OPEN", "MERGED", "CLOSED", "EDITED", "FAILED"]);
+const PR_EVENT_STATES: ReadonlySet<string> = new Set<PrEventState>([
+  "OPEN",
+  "MERGED",
+  "CLOSED",
+  "EDITED",
+  "FAILED",
+]);
 
 const isPrEventState = (value: unknown): value is PrEventState =>
   typeof value === "string" && PR_EVENT_STATES.has(value);
@@ -104,7 +117,13 @@ const parseRepoEvent = (value: Record<string, unknown>): RealtimeEvent | null =>
       if (typeof value.tagName !== "string" || typeof value.releaseId !== "string") {
         return null;
       }
-      return { type: "NEW_RELEASE", repositoryId, repositoryName, tagName: value.tagName, releaseId: value.releaseId };
+      return {
+        type: "NEW_RELEASE",
+        repositoryId,
+        repositoryName,
+        tagName: value.tagName,
+        releaseId: value.releaseId,
+      };
     }
     case "SYNC_STARTED": {
       return { type: "SYNC_STARTED", repositoryId, repositoryName };
@@ -127,12 +146,20 @@ const parseRepoEvent = (value: Record<string, unknown>): RealtimeEvent | null =>
     }
     case "SYNC_FAILED": {
       if (
-        (value.reason !== "NOT_FOUND" && value.reason !== "RATE_LIMITED" && value.reason !== "ERROR") ||
+        (value.reason !== "NOT_FOUND" &&
+          value.reason !== "RATE_LIMITED" &&
+          value.reason !== "ERROR") ||
         typeof value.message !== "string"
       ) {
         return null;
       }
-      return { type: "SYNC_FAILED", repositoryId, repositoryName, reason: value.reason, message: value.message };
+      return {
+        type: "SYNC_FAILED",
+        repositoryId,
+        repositoryName,
+        reason: value.reason,
+        message: value.message,
+      };
     }
     case "HISTORY_BACKFILLED": {
       if (typeof value.added !== "number" || !Number.isFinite(value.added)) {
@@ -157,7 +184,13 @@ const parseDepsEvent = (value: Record<string, unknown>): RealtimeEvent | null =>
       if (!isCount(value.outdated) || !isCount(value.majors)) {
         return null;
       }
-      return { type: "DEPS_SCAN_COMPLETED", projectId, fullName, outdated: value.outdated, majors: value.majors };
+      return {
+        type: "DEPS_SCAN_COMPLETED",
+        projectId,
+        fullName,
+        outdated: value.outdated,
+        majors: value.majors,
+      };
     }
     case "DEPS_SCAN_FAILED": {
       if (typeof value.message !== "string") {

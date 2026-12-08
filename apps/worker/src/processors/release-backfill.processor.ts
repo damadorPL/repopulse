@@ -9,7 +9,12 @@ import {
   isGitHubHttpError,
 } from "@repopulse/github";
 import type { FetchReleasesPageResult } from "@repopulse/github";
-import { publishUserEvent, QUEUE_NAMES, rateLimitDelayMs, readBackfillConfig } from "@repopulse/queue";
+import {
+  publishUserEvent,
+  QUEUE_NAMES,
+  rateLimitDelayMs,
+  readBackfillConfig,
+} from "@repopulse/queue";
 import type { BackfillConfig, Redis, ReleaseBackfillJobData } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
@@ -73,7 +78,11 @@ const fetchWithFallback = async (
         signal,
       });
     } catch (error) {
-      if (isGitHubHttpError(error) && error.status === 401 && cursor.index < candidates.length - 1) {
+      if (
+        isGitHubHttpError(error) &&
+        error.status === 401 &&
+        cursor.index < candidates.length - 1
+      ) {
         log.warn(
           {
             queue: QUEUE_NAMES.releaseBackfill,
@@ -92,7 +101,11 @@ const fetchWithFallback = async (
 };
 
 /** Best effort, like repo-poll: the import is committed; a missed refresh is fixed by the next page load. */
-const publishBackfilled = async (deps: ReleaseBackfillDeps, repo: BackfillTarget, added: number): Promise<void> => {
+const publishBackfilled = async (
+  deps: ReleaseBackfillDeps,
+  repo: BackfillTarget,
+  added: number,
+): Promise<void> => {
   const subscribers = await deps.prisma.userSubscription.findMany({
     where: { repositoryId: repo.id },
     select: { userId: true },
@@ -168,7 +181,9 @@ const handleBackfillError = async (params: {
   ctx: { queue: string; jobId: string | undefined; repositoryId: string };
   job: Job<ReleaseBackfillJobData>;
   trigger: ReleaseBackfillJobData["trigger"];
-  setStatus: (data: Parameters<PrismaClient["repository"]["update"]>[0]["data"]) => Promise<unknown>;
+  setStatus: (
+    data: Parameters<PrismaClient["repository"]["update"]>[0]["data"],
+  ) => Promise<unknown>;
   pauseUntil: (resetAt: Date | null, why: string) => Promise<never>;
 }): Promise<ReleaseBackfillOutcome> => {
   const { error, repo, ctx, job, trigger, setStatus, pauseUntil } = params;
@@ -192,12 +207,14 @@ const handleBackfillError = async (params: {
 
   // Network errors, timeouts, 5xx: BullMQ retries with exponential backoff, resuming at backfillNextPage.
   const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
-  await setStatus({ backfillStatus: finalAttempt ? "ERROR" : "QUEUED" }).catch((error_: unknown) => {
-    log.error(
-      { ...ctx, repository: repo.fullName, err: error_ },
-      `${repo.fullName}: could not record the backfill failure`,
-    );
-  });
+  await setStatus({ backfillStatus: finalAttempt ? "ERROR" : "QUEUED" }).catch(
+    (error_: unknown) => {
+      log.error(
+        { ...ctx, repository: repo.fullName, err: error_ },
+        `${repo.fullName}: could not record the backfill failure`,
+      );
+    },
+  );
   throw error;
 };
 
@@ -255,14 +272,24 @@ export const processReleaseBackfill = async (
   // The first run applies RELEASE_BACKFILL_DEFAULT_TARGET; later runs keep the stored target, which
   // "Load older releases" may have raised.
   const firstRun = row.backfilledAt === null && row.backfillNextPage === null;
-  await setStatus({ backfillStatus: "RUNNING", ...(firstRun ? { backfillTarget: config.defaultTarget } : {}) });
+  await setStatus({
+    backfillStatus: "RUNNING",
+    ...(firstRun ? { backfillTarget: config.defaultTarget } : {}),
+  });
 
   let page = row.backfillNextPage ?? 1;
   let added = 0;
   let pages = 0;
 
-  const finish = async (stop: BackfillStop, nextPage: number | null): Promise<ReleaseBackfillOutcome> => {
-    await setStatus({ backfillStatus: stop.status, backfillNextPage: nextPage, backfilledAt: now() });
+  const finish = async (
+    stop: BackfillStop,
+    nextPage: number | null,
+  ): Promise<ReleaseBackfillOutcome> => {
+    await setStatus({
+      backfillStatus: stop.status,
+      backfillNextPage: nextPage,
+      backfilledAt: now(),
+    });
     log.info(
       {
         ...ctx,
@@ -341,7 +368,9 @@ export const processReleaseBackfill = async (
         page,
         releases: result.releases,
         hasNextPage: result.hasNextPage,
-        storedIds: new Set(stored.flatMap((r) => (r.githubReleaseId === null ? [] : [r.githubReleaseId]))),
+        storedIds: new Set(
+          stored.flatMap((r) => (r.githubReleaseId === null ? [] : [r.githubReleaseId])),
+        ),
         storedCount,
         target,
         hardCap: config.hardCap,

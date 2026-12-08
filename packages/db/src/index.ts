@@ -47,7 +47,8 @@ const resolveApplicationName = (): string => {
 };
 
 const formatPgError = (err: Error): string => {
-  const pgCode = "code" in err && typeof err.code === "string" && err.code.length > 0 ? err.code : null;
+  const pgCode =
+    "code" in err && typeof err.code === "string" && err.code.length > 0 ? err.code : null;
   const message = err.message.length > 0 ? err.message : err.name;
   return pgCode === null ? message : `${message} (code ${pgCode})`;
 };

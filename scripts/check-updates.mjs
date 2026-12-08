@@ -164,7 +164,9 @@ for (const filePath of packageJsonFiles) {
   try {
     const content = JSON.parse(readFileSync(filePath, "utf-8"));
     const consumerName =
-      typeof content.name === "string" && content.name.length > 0 ? content.name : path.relative(root, filePath);
+      typeof content.name === "string" && content.name.length > 0
+        ? content.name
+        : path.relative(root, filePath);
 
     if (typeof content.packageManager === "string" && content.packageManager.includes("@")) {
       const atIdx = content.packageManager.lastIndexOf("@");
@@ -175,7 +177,12 @@ for (const filePath of packageJsonFiles) {
       }
     }
 
-    for (const depType of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+    for (const depType of [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies",
+    ]) {
       const deps = content[depType];
       if (!deps || typeof deps !== "object") {
         continue;
@@ -344,7 +351,11 @@ for (const res of registryResults) {
   });
 }
 
-const { outdated = [], "up-to-date": upToDate = [], error: errors = [] } = Object.groupBy(report, (r) => r.status);
+const {
+  outdated = [],
+  "up-to-date": upToDate = [],
+  error: errors = [],
+} = Object.groupBy(report, (r) => r.status);
 
 if (outputJson) {
   console.log(JSON.stringify(report, null, 2));
@@ -374,7 +385,9 @@ if (outputJson) {
     console.log("");
   }
 
-  console.log(`Summary: ${upToDate.length} up-to-date, ${outdated.length} outdated, ${errors.length} errors.`);
+  console.log(
+    `Summary: ${upToDate.length} up-to-date, ${outdated.length} outdated, ${errors.length} errors.`,
+  );
 }
 
 if (outdated.length > 0 && !noFail) {

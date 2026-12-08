@@ -117,7 +117,11 @@ export const preparePnpmLock = (text: string, path = "pnpm-lock.yaml"): Prepared
     return {
       readFor(importer) {
         if (importer === PNPM_CATALOG_IMPORTER) {
-          return { versions: readCatalogVersions(catalogs, importers), formatVersion, warnings: [] };
+          return {
+            versions: readCatalogVersions(catalogs, importers),
+            formatVersion,
+            warnings: [],
+          };
         }
 
         const importerKey = importer === "" ? "." : importer;
@@ -149,5 +153,8 @@ export const preparePnpmLock = (text: string, path = "pnpm-lock.yaml"): Prepared
  *
  * @internal
  */
-export const readPnpmLock = (text: string, importer = ".", path = "pnpm-lock.yaml"): LockfileVersions =>
-  preparePnpmLock(text, path).readFor(importer, []);
+export const readPnpmLock = (
+  text: string,
+  importer = ".",
+  path = "pnpm-lock.yaml",
+): LockfileVersions => preparePnpmLock(text, path).readFor(importer, []);

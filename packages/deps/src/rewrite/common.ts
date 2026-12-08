@@ -55,7 +55,11 @@ export interface SpanReplacement {
 }
 
 /** Applies non-overlapping replacements (any order). Throws on overlap. */
-export const applyReplacements = (text: string, replacements: readonly SpanReplacement[], path: string): string => {
+export const applyReplacements = (
+  text: string,
+  replacements: readonly SpanReplacement[],
+  path: string,
+): string => {
   const sorted = replacements.toSorted((a, b) => b.span.start - a.span.start);
   let out = text;
   let previousStart = Number.POSITIVE_INFINITY;
@@ -73,6 +77,10 @@ export const applyReplacements = (text: string, replacements: readonly SpanRepla
 export const assertSafeSpec = (value: string, path: string, forbidden: RegExp): void => {
   // oxlint-disable-next-line no-control-regex -- reject control characters in version specs.
   if (value.trim() === "" || forbidden.test(value) || /[\u0000-\u001F\u007F]/u.test(value)) {
-    throw new ManifestRewriteError("INVALID_VALUE", path, `unsafe version spec ${JSON.stringify(value)}`);
+    throw new ManifestRewriteError(
+      "INVALID_VALUE",
+      path,
+      `unsafe version spec ${JSON.stringify(value)}`,
+    );
   }
 };

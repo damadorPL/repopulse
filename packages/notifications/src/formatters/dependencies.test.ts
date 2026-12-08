@@ -12,7 +12,11 @@ import {
   formatDependencyWebhookPayload,
   renderDependencyEmail,
 } from "./dependencies.js";
-import type { DependencyDiscordPayload, DependencyNotificationInput, DependencyUpdateInput } from "./dependencies.js";
+import type {
+  DependencyDiscordPayload,
+  DependencyNotificationInput,
+  DependencyUpdateInput,
+} from "./dependencies.js";
 import { DISCORD_COLORS } from "./discord.js";
 
 const firstEmbed = (payload: DependencyDiscordPayload) => {
@@ -35,23 +39,41 @@ const UPDATES: DependencyUpdateInput[] = [
     manifest: "requirements.txt",
     ecosystem: "PYPI",
   },
-  { name: "react", from: "18.3.1", to: "19.3.0", level: "MAJOR", manifest: "package.json", ecosystem: "NPM" },
+  {
+    name: "react",
+    from: "18.3.1",
+    to: "19.3.0",
+    level: "MAJOR",
+    manifest: "package.json",
+    ecosystem: "NPM",
+  },
   { name: "lodash", from: null, to: "4.17.22", level: "PATCH", manifest: "apps/web/package.json" },
 ];
 
 const digest = (updates = UPDATES, extra: Partial<DependencyNotificationInput> = {}) =>
   buildDependencyContext(
     {
-      project: { fullName: "acme/widget", url: PROJECT_URL, htmlUrl: "https://github.com/acme/widget" },
+      project: {
+        fullName: "acme/widget",
+        url: PROJECT_URL,
+        htmlUrl: "https://github.com/acme/widget",
+      },
       kind: "digest",
       updates,
-      rule: { id: "rule1", channel: "DISCORD_WEBHOOK", destinationUrl: "https://discord.com/api/webhooks/1/x" },
+      rule: {
+        id: "rule1",
+        channel: "DISCORD_WEBHOOK",
+        destinationUrl: "https://discord.com/api/webhooks/1/x",
+      },
       ...extra,
     },
     BASE,
   );
 
-const pullRequest = (event: "opened" | "updated" | "edited" | "access_lost", updates = UPDATES.slice(0, 1)) =>
+const pullRequest = (
+  event: "opened" | "updated" | "edited" | "access_lost",
+  updates = UPDATES.slice(0, 1),
+) =>
   digest(updates, {
     kind: "pull_request",
     pullRequest:
@@ -127,26 +149,39 @@ describe("Discord", () => {
   it("disables mentions and uses patch color when patch is highest", () => {
     const payload = formatDependencyDiscordPayload(digest());
     expect(payload.allowed_mentions).toStrictEqual({ parse: [] });
-    expect(firstEmbed(formatDependencyDiscordPayload(digest(UPDATES.slice(2)))).color).toBe(DISCORD_COLORS.PATCH);
+    expect(firstEmbed(formatDependencyDiscordPayload(digest(UPDATES.slice(2)))).color).toBe(
+      DISCORD_COLORS.PATCH,
+    );
   });
 
   it("adds 'and N more', the PR link, and amber for PR warnings", () => {
-    expect(firstEmbed(formatDependencyDiscordPayload(digest(many(27)))).description).toContain("… and 2 more");
+    expect(firstEmbed(formatDependencyDiscordPayload(digest(many(27)))).description).toContain(
+      "… and 2 more",
+    );
     const opened = firstEmbed(formatDependencyDiscordPayload(pullRequest("opened")));
-    expect(opened.description).toContain("[View pull request #12](https://github.com/acme/widget/pull/12)");
-    expect(firstEmbed(formatDependencyDiscordPayload(pullRequest("edited"))).color).toBe(DISCORD_COLORS.PRERELEASE);
+    expect(opened.description).toContain(
+      "[View pull request #12](https://github.com/acme/widget/pull/12)",
+    );
+    expect(firstEmbed(formatDependencyDiscordPayload(pullRequest("edited"))).color).toBe(
+      DISCORD_COLORS.PRERELEASE,
+    );
   });
 
   it("stays within Discord's description limit", () => {
     const long = many(25, `-${"x".repeat(200)}`);
-    expect(firstEmbed(formatDependencyDiscordPayload(digest(long))).description.length).toBeLessThanOrEqual(4096);
+    expect(
+      firstEmbed(formatDependencyDiscordPayload(digest(long))).description.length,
+    ).toBeLessThanOrEqual(4096);
   });
 });
 
 describe("Slack", () => {
   it("builds blocks with escaped names and buttons", () => {
     const payload = formatDependencySlackPayload(
-      digest([{ name: "<script>&co", from: "1", to: "2", level: "MAJOR", manifest: "package.json" }, ...many(26)]),
+      digest([
+        { name: "<script>&co", from: "1", to: "2", level: "MAJOR", manifest: "package.json" },
+        ...many(26),
+      ]),
     );
     expect(payload.text).toBe("acme/widget: 27 outdated dependencies");
     const json = JSON.stringify(payload.blocks);
@@ -176,12 +211,13 @@ describe("ntfy / Gotify", () => {
       Title: "acme/widget: 3 outdated dependencies",
     });
     expect(request.body).toContain("`react` 18.3.1 → 19.3.0");
-    expect(buildDependencyNtfyRequest(digest(UPDATES.slice(0, 1)), "https://ntfy.sh/deps").headers.Priority).toBe(
-      "default",
-    );
-    expect(buildDependencyNtfyRequest(pullRequest("opened"), "https://ntfy.sh/deps").headers.Actions).toContain(
-      "view, View pull request, https://github.com/acme/widget/pull/12",
-    );
+    expect(
+      buildDependencyNtfyRequest(digest(UPDATES.slice(0, 1)), "https://ntfy.sh/deps").headers
+        .Priority,
+    ).toBe("default");
+    expect(
+      buildDependencyNtfyRequest(pullRequest("opened"), "https://ntfy.sh/deps").headers.Actions,
+    ).toContain("view, View pull request, https://github.com/acme/widget/pull/12");
   });
 
   it("ntfy: sanitizes Click and Actions header URLs", () => {
@@ -190,7 +226,11 @@ describe("ntfy / Gotify", () => {
         project: { fullName: "acme/widget", url: "https://pulse.example.com/a,b;c\r\nBad: 1" },
         kind: "pull_request",
         updates: [],
-        pullRequest: { event: "opened", number: 12, url: "https://github.com/acme/pull/1,2;3\nBad: 2" },
+        pullRequest: {
+          event: "opened",
+          number: 12,
+          url: "https://github.com/acme/pull/1,2;3\nBad: 2",
+        },
         rule: { channel: "NTFY_WEBHOOK", destinationUrl: "https://ntfy.sh/deps" },
       },
       BASE,
@@ -256,7 +296,9 @@ describe("custom webhook", () => {
       url: "https://github.com/acme/widget/pull/12",
       title: "chore(deps): update typing_extensions to 4.13.1",
     });
-    expect(formatDependencyWebhookPayload(pullRequest("access_lost", [])).pullRequest).toStrictEqual({
+    expect(
+      formatDependencyWebhookPayload(pullRequest("access_lost", [])).pullRequest,
+    ).toStrictEqual({
       event: "access_lost",
       number: null,
       url: null,
@@ -269,7 +311,13 @@ describe("email", () => {
   it("renders an escaped HTML table", () => {
     const email = renderDependencyEmail(
       digest([
-        { name: "<b>evil</b>", from: "1.0.0", to: "2.0.0", level: "MAJOR", manifest: "package.json" },
+        {
+          name: "<b>evil</b>",
+          from: "1.0.0",
+          to: "2.0.0",
+          level: "MAJOR",
+          manifest: "package.json",
+        },
         ...many(26),
       ]),
     );
@@ -283,7 +331,13 @@ describe("email", () => {
   it("renders the plain-text part and project links", () => {
     const email = renderDependencyEmail(
       digest([
-        { name: "<b>evil</b>", from: "1.0.0", to: "2.0.0", level: "MAJOR", manifest: "package.json" },
+        {
+          name: "<b>evil</b>",
+          from: "1.0.0",
+          to: "2.0.0",
+          level: "MAJOR",
+          manifest: "package.json",
+        },
         ...many(26),
       ]),
     );

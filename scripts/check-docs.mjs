@@ -28,7 +28,12 @@ const walkMarkdown = (dir, predicate) => {
   /** @type {string[]} */
   const results = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === ".next" || entry.name === "dist" || entry.name === ".turbo") {
+    if (
+      entry.name === "node_modules" ||
+      entry.name === ".next" ||
+      entry.name === "dist" ||
+      entry.name === ".turbo"
+    ) {
       continue;
     }
     const full = path.join(dir, entry.name);
@@ -52,7 +57,9 @@ const discoverActiveMarkdownFiles = () => {
     "AGENTS.md",
     "CHANGELOG.md",
     ...walkMarkdown(path.join(ROOT, "apps"), (rel) => /^apps\/[^/]+\/AGENTS\.md$/u.test(rel)),
-    ...walkMarkdown(path.join(ROOT, "packages"), (rel) => /^packages\/[^/]+\/AGENTS\.md$/u.test(rel)),
+    ...walkMarkdown(path.join(ROOT, "packages"), (rel) =>
+      /^packages\/[^/]+\/AGENTS\.md$/u.test(rel),
+    ),
     ...walkMarkdown(path.join(ROOT, "docs"), (rel) => rel.endsWith(".md")),
   ];
   return [...new Set(candidates)].filter((rel) => existsSync(path.join(ROOT, rel))).toSorted();
@@ -85,7 +92,9 @@ const stripInlineHtmlTags = (input) => {
  * @returns {string} GitHub anchor slug.
  */
 const slugifyHeading = (rawHeading) => {
-  const withoutLinks = rawHeading.replace(/\s+#+\s*$/u, "").replaceAll(/\[(?<label>[^\]]*)\]\([^)]*\)/gu, "$<label>");
+  const withoutLinks = rawHeading
+    .replace(/\s+#+\s*$/u, "")
+    .replaceAll(/\[(?<label>[^\]]*)\]\([^)]*\)/gu, "$<label>");
   const plain = stripInlineHtmlTags(withoutLinks).replaceAll(/[`*~]/gu, "").trim().toLowerCase();
 
   return plain.replaceAll(/[^\p{L}\p{N}_ -]/gu, "").replaceAll(" ", "-");
@@ -207,11 +216,17 @@ const validateMarkdownLinkTarget = ({ rawTarget, relFile, absFile, dir, headingC
 
   if (anchor) {
     if (!st.isFile() || !targetAbs.endsWith(".md")) {
-      return { counted: true, error: `${relFile}: anchor link targets non-markdown path -> ${rawTarget}` };
+      return {
+        counted: true,
+        error: `${relFile}: anchor link targets non-markdown path -> ${rawTarget}`,
+      };
     }
     const slugs = getHeadingSlugs(targetAbs, headingCache);
     if (!slugs.has(anchor)) {
-      return { counted: true, error: `${relFile}: broken heading anchor #${anchor} in -> ${rawTarget}` };
+      return {
+        counted: true,
+        error: `${relFile}: broken heading anchor #${anchor} in -> ${rawTarget}`,
+      };
     }
   }
 
@@ -267,13 +282,17 @@ const checkAgentsLine = (relPath, lineNumber, line, inFence) => {
   const headingMatch = /^#{1,6}\s+(?<heading>.+)$/u.exec(line);
   const headingText = headingMatch?.groups?.heading;
   if (headingText && DISALLOWED_AGENTS_HEADING_RE.test(headingText)) {
-    errors.push(`${relPath}:${lineNumber}: disallowed history/changelog heading ("${headingText.trim()}")`);
+    errors.push(
+      `${relPath}:${lineNumber}: disallowed history/changelog heading ("${headingText.trim()}")`,
+    );
   }
 
   for (const match of line.matchAll(BACKTICK_COMMIT_HASH_RE)) {
     const token = match.groups?.hash ?? "";
     if (/\d/u.test(token) && /[a-f]/u.test(token)) {
-      errors.push(`${relPath}:${lineNumber}: git commit hash \`${token}\` is not allowed in AGENTS.md`);
+      errors.push(
+        `${relPath}:${lineNumber}: git commit hash \`${token}\` is not allowed in AGENTS.md`,
+      );
     }
   }
 
@@ -282,10 +301,14 @@ const checkAgentsLine = (relPath, lineNumber, line, inFence) => {
       errors.push(`${relPath}:${lineNumber}: slice label is not allowed in AGENTS.md`);
     }
     if (VERSION_DOCUMENTED_RE.test(line)) {
-      errors.push(`${relPath}:${lineNumber}: "Version documented" banner is not allowed in AGENTS.md`);
+      errors.push(
+        `${relPath}:${lineNumber}: "Version documented" banner is not allowed in AGENTS.md`,
+      );
     }
     if (SEMVER_LITERAL_RE.test(line)) {
-      errors.push(`${relPath}:${lineNumber}: 3+ segment semver literal is not allowed in AGENTS.md`);
+      errors.push(
+        `${relPath}:${lineNumber}: 3+ segment semver literal is not allowed in AGENTS.md`,
+      );
     }
   }
 
@@ -314,9 +337,12 @@ const checkAgentsFile = (relPath) => {
 
   if (
     relPath === "apps/web/AGENTS.md" &&
-    (!raw.includes("<!-- BEGIN:nextjs-agent-rules -->") || !raw.includes("<!-- END:nextjs-agent-rules -->"))
+    (!raw.includes("<!-- BEGIN:nextjs-agent-rules -->") ||
+      !raw.includes("<!-- END:nextjs-agent-rules -->"))
   ) {
-    errors.push("apps/web/AGENTS.md: missing Next.js <!-- BEGIN/END:nextjs-agent-rules --> marker block");
+    errors.push(
+      "apps/web/AGENTS.md: missing Next.js <!-- BEGIN/END:nextjs-agent-rules --> marker block",
+    );
   }
 
   let fence = null;
@@ -340,9 +366,13 @@ const checkAgentsMdHygiene = () => {
   const candidates = [
     "AGENTS.md",
     ...walkMarkdown(path.join(ROOT, "apps"), (rel) => /^apps\/[^/]+\/AGENTS\.md$/u.test(rel)),
-    ...walkMarkdown(path.join(ROOT, "packages"), (rel) => /^packages\/[^/]+\/AGENTS\.md$/u.test(rel)),
+    ...walkMarkdown(path.join(ROOT, "packages"), (rel) =>
+      /^packages\/[^/]+\/AGENTS\.md$/u.test(rel),
+    ),
   ];
-  const files = [...new Set(candidates)].filter((rel) => existsSync(path.join(ROOT, rel))).toSorted();
+  const files = [...new Set(candidates)]
+    .filter((rel) => existsSync(path.join(ROOT, rel)))
+    .toSorted();
   const errors = files.flatMap((relPath) => checkAgentsFile(relPath));
 
   return { errors, fileCount: files.length };
@@ -405,7 +435,9 @@ const checkWorkspaceCoverage = () => {
 const checkNoLegacyPrdDir = () => {
   for (const entry of readdirSync(ROOT, { withFileTypes: true })) {
     if (entry.isDirectory() && entry.name.toLowerCase() === "prd") {
-      return ["Legacy PRD/ directory must not exist; keep current repository documentation in docs/."];
+      return [
+        "Legacy PRD/ directory must not exist; keep current repository documentation in docs/.",
+      ];
     }
   }
   return [];
@@ -418,7 +450,12 @@ const main = () => {
   const coverageCheck = checkWorkspaceCoverage();
   const prdErrors = checkNoLegacyPrdDir();
 
-  const errors = [...linkCheck.errors, ...agentsCheck.errors, ...coverageCheck.errors, ...prdErrors];
+  const errors = [
+    ...linkCheck.errors,
+    ...agentsCheck.errors,
+    ...coverageCheck.errors,
+    ...prdErrors,
+  ];
   if (errors.length > 0) {
     console.error(`docs:check failed with ${errors.length} error(s):`);
     for (const err of errors) {

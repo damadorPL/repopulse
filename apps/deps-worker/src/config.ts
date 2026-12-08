@@ -12,7 +12,11 @@ export interface DepsWorkerConfig {
 
 export const DEFAULT_SANDBOX_URL = "http://deps-sandbox:3003";
 
-const positiveInt = (env: Record<string, string | undefined>, name: string, fallback: number): number => {
+const positiveInt = (
+  env: Record<string, string | undefined>,
+  name: string,
+  fallback: number,
+): number => {
   const raw = env[name]?.trim();
   if (raw === undefined || raw.length === 0) {
     return fallback;
@@ -29,7 +33,9 @@ const nonEmpty = (value: string | undefined): string | null => {
   return trimmed !== undefined && trimmed.length > 0 ? trimmed : null;
 };
 
-export const readConfig = (env: Record<string, string | undefined> = process.env): DepsWorkerConfig => {
+export const readConfig = (
+  env: Record<string, string | undefined> = process.env,
+): DepsWorkerConfig => {
   const sandboxUrl = (nonEmpty(env.DEPS_SANDBOX_URL) ?? DEFAULT_SANDBOX_URL).replace(/\/+$/u, "");
   let parsed: URL;
   try {

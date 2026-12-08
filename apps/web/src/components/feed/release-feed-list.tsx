@@ -30,12 +30,17 @@ export const ReleaseFeedList = ({
 }): ReactNode => {
   const { selectedId, openRelease, isRead, readEpoch } = useReaderList();
   // Appended pages; discarded after a bulk read change (their read flags would be stale).
-  const [extra, setExtra] = useState<{ epoch: number; items: FeedItem[]; cursor: string | null | undefined }>({
+  const [extra, setExtra] = useState<{
+    epoch: number;
+    items: FeedItem[];
+    cursor: string | null | undefined;
+  }>({
     epoch: readEpoch,
     items: [],
     cursor: undefined,
   });
-  const current = extra.epoch === readEpoch ? extra : { epoch: readEpoch, items: [], cursor: undefined };
+  const current =
+    extra.epoch === readEpoch ? extra : { epoch: readEpoch, items: [], cursor: undefined };
   const extraItems = current.items;
   const extraCursor = current.cursor;
   const [loading, startLoading] = useTransition();
@@ -96,8 +101,16 @@ export const ReleaseFeedList = ({
     <div className="space-y-2">
       <ul className="space-y-2" aria-label="Releases">
         {items.map((item) => (
-          <li key={item.id} className="[contain-intrinsic-size:auto_112px] [content-visibility:auto]">
-            <ReleaseCard item={item} isRead={isRead(item)} isActive={item.id === selectedId} onOpen={openRelease} />
+          <li
+            key={item.id}
+            className="[contain-intrinsic-size:auto_112px] [content-visibility:auto]"
+          >
+            <ReleaseCard
+              item={item}
+              isRead={isRead(item)}
+              isActive={item.id === selectedId}
+              onOpen={openRelease}
+            />
           </li>
         ))}
       </ul>

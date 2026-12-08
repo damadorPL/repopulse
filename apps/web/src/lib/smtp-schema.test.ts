@@ -22,18 +22,21 @@ describe("SMTP settings validation", () => {
   });
 
   it("parses the form input and trims it", () => {
-    expect(smtpSettingsInput.parse({ ...valid, host: "  smtp.example.com ", user: " bot@example.com " })).toMatchObject(
-      {
-        host: "smtp.example.com",
-        user: "bot@example.com",
-      },
-    );
+    expect(
+      smtpSettingsInput.parse({ ...valid, host: "  smtp.example.com ", user: " bot@example.com " }),
+    ).toMatchObject({
+      host: "smtp.example.com",
+      user: "bot@example.com",
+    });
   });
 
   it("rejects a missing host, a bad port and an unknown encryption mode", () => {
     expect(smtpSettingsInput.safeParse({ ...valid, host: " " }).success).toBeFalsy();
     for (const port of [0, 65_536, 25.5, Number.NaN]) {
-      expect({ port, success: smtpSettingsInput.safeParse({ ...valid, port }).success }).toStrictEqual({
+      expect({
+        port,
+        success: smtpSettingsInput.safeParse({ ...valid, port }).success,
+      }).toStrictEqual({
         port,
         success: false,
       });

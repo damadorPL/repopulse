@@ -1,12 +1,8 @@
 {
   "name": "repopulse",
   "private": true,
-  "type": "module",
   "license": "MIT",
-  "packageManager": "pnpm@12.26.0",
-  "engines": {
-    "node": ">=26.0.0"
-  },
+  "type": "module",
   "scripts": {
     "prepare": "node --input-type=module -e \"import { execFileSync } from 'node:child_process'; import { existsSync } from 'node:fs'; if (existsSync('scripts/install-hooks.ts')) execFileSync(process.execPath, ['scripts/install-hooks.ts'], { stdio: 'inherit' })\"",
     "verify": "node scripts/verify.ts",
@@ -43,5 +39,9 @@
     "turbo": "2.11.14",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  }
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "packageManager": "pnpm@12.26.0"
 }

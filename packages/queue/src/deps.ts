@@ -79,7 +79,8 @@ export type DepsNotifyQueue = Queue<DepsNotifyJobData, unknown, typeof DEPS_JOB_
 export const depsScanJobId = (projectId: string): string => `deps-scan-${projectId}`;
 
 /** Deduplication id for `deps-update` (`keepLastIfActive: true`), one update per (project, group) at a time. */
-export const depsUpdateJobId = (projectId: string, groupKey: string): string => `deps-update-${projectId}-${groupKey}`;
+export const depsUpdateJobId = (projectId: string, groupKey: string): string =>
+  `deps-update-${projectId}-${groupKey}`;
 
 /** One notification per (rule, scan) or (rule, PR, state); a re-run cannot double-send. */
 export const depsNotifyJobId = (data: DepsNotifyJobData): string => {
@@ -88,10 +89,12 @@ export const depsNotifyJobId = (data: DepsNotifyJobData): string => {
 };
 
 /** Lower number = higher priority (see `REPO_POLL_PRIORITY`). */
-export const DEPS_SCAN_PRIORITY = { manual: 1, add: 1, schedule: 10, webhook: 10 } as const satisfies Record<
-  DepsScanTrigger,
-  number
->;
+export const DEPS_SCAN_PRIORITY = {
+  manual: 1,
+  add: 1,
+  schedule: 10,
+  webhook: 10,
+} as const satisfies Record<DepsScanTrigger, number>;
 
 export const DEPS_UPDATE_PRIORITY = { manual: 1, auto: 10 } as const;
 
@@ -137,21 +140,30 @@ export const createDepsSchedulerQueue = (
     },
   );
 
-export const createDepsScanQueue = (connection: ConnectionOptions, onError?: (err: Error) => void): DepsScanQueue =>
+export const createDepsScanQueue = (
+  connection: ConnectionOptions,
+  onError?: (err: Error) => void,
+): DepsScanQueue =>
   createQueue<DepsScanJobData, typeof DEPS_JOB_NAMES.scan>(DEPS_QUEUE_NAMES.scan, {
     connection,
     defaultJobOptions: DEPS_SCAN_JOB_OPTIONS,
     ...(onError ? { onError } : {}),
   });
 
-export const createDepsUpdateQueue = (connection: ConnectionOptions, onError?: (err: Error) => void): DepsUpdateQueue =>
+export const createDepsUpdateQueue = (
+  connection: ConnectionOptions,
+  onError?: (err: Error) => void,
+): DepsUpdateQueue =>
   createQueue<DepsUpdateJobData, typeof DEPS_JOB_NAMES.update>(DEPS_QUEUE_NAMES.update, {
     connection,
     defaultJobOptions: DEPS_UPDATE_JOB_OPTIONS,
     ...(onError ? { onError } : {}),
   });
 
-export const createDepsNotifyQueue = (connection: ConnectionOptions, onError?: (err: Error) => void): DepsNotifyQueue =>
+export const createDepsNotifyQueue = (
+  connection: ConnectionOptions,
+  onError?: (err: Error) => void,
+): DepsNotifyQueue =>
   createQueue<DepsNotifyJobData, typeof DEPS_JOB_NAMES.notify>(DEPS_QUEUE_NAMES.notify, {
     connection,
     defaultJobOptions: DEPS_NOTIFY_JOB_OPTIONS,

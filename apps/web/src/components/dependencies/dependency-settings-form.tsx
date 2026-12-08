@@ -10,7 +10,13 @@ import { WatchedPathsPicker } from "@/components/repositories/watched-paths-pick
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   COMMIT_PREFIX_MAX_LENGTH,
@@ -122,7 +128,11 @@ const OptionSelect = <T extends string | number>({
     </SelectTrigger>
     <SelectContent>
       {options.map((option) => (
-        <SelectItem key={String(option.value)} value={String(option.value)} disabled={isDisabled?.(option.value)}>
+        <SelectItem
+          key={String(option.value)}
+          value={String(option.value)}
+          disabled={isDisabled?.(option.value)}
+        >
           {option.label}
         </SelectItem>
       ))}
@@ -150,21 +160,32 @@ const validateAndDiffDependencySettings = (
 ): { ok: false; error: string } | { ok: true; changed: Partial<DependencySettingsValues> } => {
   const minReleaseAgeDays = Number(ageText);
   const maxOpenPrs = Number(prsText);
-  if (!Number.isInteger(minReleaseAgeDays) || minReleaseAgeDays < 0 || minReleaseAgeDays > MIN_RELEASE_AGE_DAYS_MAX) {
+  if (
+    !Number.isInteger(minReleaseAgeDays) ||
+    minReleaseAgeDays < 0 ||
+    minReleaseAgeDays > MIN_RELEASE_AGE_DAYS_MAX
+  ) {
     return {
       ok: false,
       error: `The minimum release age is a whole number of days from 0 to ${MIN_RELEASE_AGE_DAYS_MAX}.`,
     };
   }
   if (!Number.isInteger(maxOpenPrs) || maxOpenPrs < 1 || maxOpenPrs > MAX_OPEN_PRS_MAX) {
-    return { ok: false, error: `Open pull requests: a whole number from 1 to ${MAX_OPEN_PRS_MAX}.` };
+    return {
+      ok: false,
+      error: `Open pull requests: a whole number from 1 to ${MAX_OPEN_PRS_MAX}.`,
+    };
   }
-  const manifestPaths = pathsDraft.trim() ? [...form.manifestPaths, pathsDraft.trim()] : form.manifestPaths;
+  const manifestPaths = pathsDraft.trim()
+    ? [...form.manifestPaths, pathsDraft.trim()]
+    : form.manifestPaths;
   const next = { ...form, minReleaseAgeDays, maxOpenPrs, manifestPaths };
   const changed: Partial<DependencySettingsValues> = {};
   for (const key of SETTINGS_KEYS) {
     const same =
-      key === "manifestPaths" ? samePaths(next.manifestPaths, values.manifestPaths) : next[key] === values[key];
+      key === "manifestPaths"
+        ? samePaths(next.manifestPaths, values.manifestPaths)
+        : next[key] === values[key];
     if (!same) {
       assignChanged(changed, key, next[key]);
     }
@@ -188,7 +209,10 @@ const UpdatePolicySection = ({
   prModeReason: string | null;
   ageText: string;
   pending: boolean;
-  onSet: <K extends keyof DependencySettingsValues>(key: K, value: DependencySettingsValues[K]) => void;
+  onSet: <K extends keyof DependencySettingsValues>(
+    key: K,
+    value: DependencySettingsValues[K],
+  ) => void;
   onAgeTextChange: (value: string) => void;
 }) => (
   <>
@@ -205,7 +229,9 @@ const UpdatePolicySection = ({
         }}
         options={UPDATE_MODE_OPTIONS}
         disabled={pending}
-        isDisabled={(value) => value !== "NOTIFY" && prModeReason !== null && savedUpdateMode === "NOTIFY"}
+        isDisabled={(value) =>
+          value !== "NOTIFY" && prModeReason !== null && savedUpdateMode === "NOTIFY"
+        }
       />
       {prModeReason !== null && prModeReason !== "" && savedUpdateMode === "NOTIFY" ? (
         <p className="text-xs text-muted-foreground">Pull request modes: {prModeReason}</p>
@@ -242,7 +268,9 @@ const UpdatePolicySection = ({
           }}
           disabled={pending}
         />
-        <span className="text-sm text-muted-foreground">{form.includePrereleases ? "Included" : "Ignored"}</span>
+        <span className="text-sm text-muted-foreground">
+          {form.includePrereleases ? "Included" : "Ignored"}
+        </span>
       </div>
     </Row>
 
@@ -301,7 +329,10 @@ const PullRequestSection = ({
   prsText: string;
   prMode: boolean;
   pending: boolean;
-  onSet: <K extends keyof DependencySettingsValues>(key: K, value: DependencySettingsValues[K]) => void;
+  onSet: <K extends keyof DependencySettingsValues>(
+    key: K,
+    value: DependencySettingsValues[K],
+  ) => void;
   onPrsTextChange: (value: string) => void;
 }) => (
   <>
@@ -321,7 +352,11 @@ const PullRequestSection = ({
       />
     </Row>
 
-    <Row label="Open pull requests" htmlFor={`${id}-prs`} hint="At most this many at a time; majors wait last.">
+    <Row
+      label="Open pull requests"
+      htmlFor={`${id}-prs`}
+      hint="At most this many at a time; majors wait last."
+    >
       <Input
         id={`${id}-prs`}
         type="number"
@@ -337,7 +372,11 @@ const PullRequestSection = ({
       />
     </Row>
 
-    <Row label="Commit prefix" htmlFor={`${id}-prefix`} hint="Starts every commit message and pull request title.">
+    <Row
+      label="Commit prefix"
+      htmlFor={`${id}-prefix`}
+      hint="Starts every commit message and pull request title."
+    >
       <Input
         id={`${id}-prefix`}
         value={form.commitPrefix}
@@ -368,7 +407,10 @@ const ScheduleAndManifestsSection = ({
   pathsDraft: string;
   suggestions: string[];
   pending: boolean;
-  onSet: <K extends keyof DependencySettingsValues>(key: K, value: DependencySettingsValues[K]) => void;
+  onSet: <K extends keyof DependencySettingsValues>(
+    key: K,
+    value: DependencySettingsValues[K],
+  ) => void;
   onPathsDraftChange: (draft: string) => void;
 }) => (
   <>
@@ -475,7 +517,10 @@ export const DependencySettingsForm = ({
     setPathsDraft("");
   }
 
-  const set = <K extends keyof DependencySettingsValues>(key: K, value: DependencySettingsValues[K]) => {
+  const set = <K extends keyof DependencySettingsValues>(
+    key: K,
+    value: DependencySettingsValues[K],
+  ) => {
     setForm((current) => ({ ...current, [key]: value }));
     setError(null);
   };
@@ -512,7 +557,9 @@ export const DependencySettingsForm = ({
       }
       setPathsDraft("");
       toast.success(`Settings of ${fullName} saved`, {
-        description: result.data.rescanQueued ? "Re-checking the project with the new policy…" : undefined,
+        description: result.data.rescanQueued
+          ? "Re-checking the project with the new policy…"
+          : undefined,
       });
     });
   };
@@ -579,7 +626,13 @@ export const DependencySettingsForm = ({
  * Ignore rules: name patterns with `*` at the start and/or end, optionally limited to a
  * version range. Adding applies at once; removing re-checks the project ("Re-checking…").
  */
-export const IgnoreRulesEditor = ({ projectId, rules }: { projectId: string; rules: IgnoreRuleValue[] }) => {
+export const IgnoreRulesEditor = ({
+  projectId,
+  rules,
+}: {
+  projectId: string;
+  rules: IgnoreRuleValue[];
+}) => {
   const router = useRouter();
   const id = useId();
   const [name, setName] = useState("");
@@ -626,7 +679,11 @@ export const IgnoreRulesEditor = ({ projectId, rules }: { projectId: string; rul
   const remove = (rule: IgnoreRuleValue) => {
     setError(null);
     startTransition(async () => {
-      const result = await removeIgnoreRuleAction({ projectId, name: rule.name, versions: rule.versions });
+      const result = await removeIgnoreRuleAction({
+        projectId,
+        name: rule.name,
+        versions: rule.versions,
+      });
       if (!result.ok) {
         handleError(result.error.code, result.error.message);
         return;

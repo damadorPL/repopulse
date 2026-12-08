@@ -25,13 +25,18 @@ describe("subscriptionSettingsInput validation", () => {
 
   it("validates the version loosely as a tag name; blank clears it", () => {
     expect(parse({ currentVersion: " v2.4.1 " }).data?.currentVersion).toBe("v2.4.1");
-    expect(parse({ currentVersion: "@scope/pkg@1.0.0" }).data?.currentVersion).toBe("@scope/pkg@1.0.0");
+    expect(parse({ currentVersion: "@scope/pkg@1.0.0" }).data?.currentVersion).toBe(
+      "@scope/pkg@1.0.0",
+    );
     expect(parse({ currentVersion: "" }).data?.currentVersion).toBeNull();
   });
 
-  it.each(["has space", "v1..2", "v1~2", "v".repeat(101)])("rejects invalid version %j", (currentVersion) => {
-    expect(parse({ currentVersion }).success).toBeFalsy();
-  });
+  it.each(["has space", "v1..2", "v1~2", "v".repeat(101)])(
+    "rejects invalid version %j",
+    (currentVersion) => {
+      expect(parse({ currentVersion }).success).toBeFalsy();
+    },
+  );
 
   it("accepts the four notification levels only", () => {
     expect(parse({ notificationLevel: "MAJOR_ONLY" }).success).toBeTruthy();

@@ -103,7 +103,11 @@ export const AppSidebar = ({
 
   return (
     <nav aria-label="Main" className="flex h-full flex-col gap-6 overflow-y-auto px-3 py-4">
-      <Link href="/" prefetch={false} className="flex items-center gap-2 px-2 font-semibold tracking-tight">
+      <Link
+        href="/"
+        prefetch={false}
+        className="flex items-center gap-2 px-2 font-semibold tracking-tight"
+      >
         <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
           <ActivityIcon className="size-4" />
         </span>
@@ -148,7 +152,9 @@ export const AppSidebar = ({
 
       <div className="grid gap-1">
         <div className="flex items-center justify-between px-2">
-          <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Tags</h2>
+          <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            Tags
+          </h2>
           {activeTags.length > 0 ? (
             <ManageTagsModal tags={activeTags}>
               <Button variant="ghost" size="icon-sm" className="size-6" aria-label="Manage tags">
@@ -184,7 +190,9 @@ export const AppSidebar = ({
       </div>
 
       <div className="mt-auto grid gap-1">
-        <h2 className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Settings</h2>
+        <h2 className="px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Settings
+        </h2>
         <NavLink
           href="/settings/notifications"
           active={pathname.startsWith("/settings/notifications")}
@@ -193,7 +201,11 @@ export const AppSidebar = ({
           Notifications
         </NavLink>
         {isSuperAdmin ? (
-          <NavLink href="/admin" active={pathname === "/admin" || pathname.startsWith("/admin/")} icon={<ShieldIcon />}>
+          <NavLink
+            href="/admin"
+            active={pathname === "/admin" || pathname.startsWith("/admin/")}
+            icon={<ShieldIcon />}
+          >
             Admin
           </NavLink>
         ) : null}

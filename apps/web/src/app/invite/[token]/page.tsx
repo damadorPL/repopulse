@@ -40,15 +40,17 @@ const InviteStatusContent = ({
   if (invite !== null) {
     return (
       <>
-        <p className="text-sm text-muted-foreground">{inviter} invited you to track GitHub releases on RepoPulse.</p>
+        <p className="text-sm text-muted-foreground">
+          {inviter} invited you to track GitHub releases on RepoPulse.
+        </p>
         <form action={onAccept}>
           <SubmitButton size="lg" className="w-full" pendingLabel="Accepting…">
             Accept with GitHub
           </SubmitButton>
         </form>
         <p className="text-xs text-muted-foreground">
-          This link works once and expires on {invite.expiresAt.toISOString().slice(0, 10)}. Requests{" "}
-          <code>read:user</code> and <code>user:email</code>.
+          This link works once and expires on {invite.expiresAt.toISOString().slice(0, 10)}.
+          Requests <code>read:user</code> and <code>user:email</code>.
         </p>
       </>
     );
@@ -113,7 +115,12 @@ const InvitePage = async ({ params }: { params: Promise<{ token: string }> }) =>
     <main className="grid min-h-dvh place-items-center bg-background p-8 text-foreground">
       <section className="grid w-full max-w-sm gap-4 rounded-lg border border-border bg-card p-6 text-center text-card-foreground shadow-xs">
         <h1 className="text-2xl font-semibold tracking-tight">RepoPulse</h1>
-        <InviteStatusContent isSignedIn={isSignedIn} invite={invite} inviter={inviter} onAccept={acceptInvite} />
+        <InviteStatusContent
+          isSignedIn={isSignedIn}
+          invite={invite}
+          inviter={inviter}
+          onAccept={acceptInvite}
+        />
       </section>
     </main>
   );

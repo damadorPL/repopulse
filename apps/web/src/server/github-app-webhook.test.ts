@@ -34,7 +34,11 @@ const delivery = (
   opts: { signature?: string | null; headers?: Record<string, string> } = {},
 ) => {
   const body = JSON.stringify(payload);
-  const headers = new Headers({ "content-type": "application/json", "x-github-event": event, ...opts.headers });
+  const headers = new Headers({
+    "content-type": "application/json",
+    "x-github-event": event,
+    ...opts.headers,
+  });
   const signature = opts.signature === undefined ? sign(body) : opts.signature;
   if (signature !== null) {
     headers.set("x-hub-signature-256", signature);
@@ -125,15 +129,17 @@ describe("github-app-webhook", () => {
 
   describe(changedPathsOfPush, () => {
     it("collects added, modified and removed paths", () => {
-      expect(changedPathsOfPush(push([{ added: ["a"], modified: ["b"] }, { removed: ["c"] }]))).toStrictEqual(
-        new Set(["a", "b", "c"]),
-      );
+      expect(
+        changedPathsOfPush(push([{ added: ["a"], modified: ["b"] }, { removed: ["c"] }])),
+      ).toStrictEqual(new Set(["a", "b", "c"]));
     });
 
     it("is null (unknown: rescan) when the commit list is missing, empty or at GitHub's cap", () => {
       expect(changedPathsOfPush({})).toBeNull();
       expect(changedPathsOfPush({ commits: [] })).toBeNull();
-      expect(changedPathsOfPush({ commits: Array.from({ length: 2048 }, () => ({ added: [] })) })).toBeNull();
+      expect(
+        changedPathsOfPush({ commits: Array.from({ length: 2048 }, () => ({ added: [] })) }),
+      ).toBeNull();
     });
   });
 
@@ -145,26 +151,37 @@ describe("github-app-webhook", () => {
     });
 
     it("stops reading past the limit", async () => {
-      await expect(readBodyWithLimit(stream("abc", "de"), 4)).rejects.toBeInstanceOf(PayloadTooLargeError);
+      await expect(readBodyWithLimit(stream("abc", "de"), 4)).rejects.toBeInstanceOf(
+        PayloadTooLargeError,
+      );
     });
   });
 
   describe("handleGitHubAppWebhook: authentication", () => {
     it("answers 413 for a declared or actual body above 5 MiB, before checking anything else", async () => {
       const declared = await handleGitHubAppWebhook(
-        { headers: new Headers({ "content-length": String(WEBHOOK_MAX_BODY_BYTES + 1) }), body: stream("{}") },
+        {
+          headers: new Headers({ "content-length": String(WEBHOOK_MAX_BODY_BYTES + 1) }),
+          body: stream("{}"),
+        },
         deps,
       );
       expect(declared.status).toBe(413);
       const big = new Uint8Array(WEBHOOK_MAX_BODY_BYTES + 1);
-      const actual = await handleGitHubAppWebhook({ headers: new Headers(), body: stream(big) }, deps);
+      const actual = await handleGitHubAppWebhook(
+        { headers: new Headers(), body: stream(big) },
+        deps,
+      );
       expect(actual.status).toBe(413);
       expect(loadSettings).not.toHaveBeenCalled();
     });
 
     it("answers 404 without an App and 503 without a webhook secret", async () => {
       settings = { depsEnabled: true, app: null };
-      const missingApp = await handleGitHubAppWebhook(delivery("push", push([{ modified: ["package.json"] }])), deps);
+      const missingApp = await handleGitHubAppWebhook(
+        delivery("push", push([{ modified: ["package.json"] }])),
+        deps,
+      );
       expect(missingApp.status).toBe(404);
       settings = { depsEnabled: true, app: { webhookSecret: null } };
       const missingSecret = await handleGitHubAppWebhook(
@@ -179,7 +196,8 @@ describe("github-app-webhook", () => {
       const payload = push([{ modified: ["package.json"] }]);
       const badResults = await Promise.all(
         [null, "", "sha1=abc", sign(JSON.stringify(payload), "another-secret-entirely")].map(
-          async (signature) => await handleGitHubAppWebhook(delivery("push", payload, { signature }), deps),
+          async (signature) =>
+            await handleGitHubAppWebhook(delivery("push", payload, { signature }), deps),
         ),
       );
       for (const result of badResults) {
@@ -196,7 +214,10 @@ describe("github-app-webhook", () => {
 
     it("does nothing (204) while the module is disabled", async () => {
       settings = { depsEnabled: false, app: { webhookSecret: SECRET } };
-      const result = await handleGitHubAppWebhook(delivery("push", push([{ modified: ["package.json"] }])), deps);
+      const result = await handleGitHubAppWebhook(
+        delivery("push", push([{ modified: ["package.json"] }])),
+        deps,
+      );
       expect(result.status).toBe(204);
       expect(findProjectsOnBranch).not.toHaveBeenCalled();
       expect(enqueueScan).not.toHaveBeenCalled();
@@ -206,7 +227,10 @@ describe("github-app-webhook", () => {
       const results = await Promise.all(
         ["ping", "installation", "issues", ""].map(
           async (event) =>
-            await handleGitHubAppWebhook(delivery(event, { zen: "hi", repository: { id: REPO_ID } }), deps),
+            await handleGitHubAppWebhook(
+              delivery(event, { zen: "hi", repository: { id: REPO_ID } }),
+              deps,
+            ),
         ),
       );
       for (const result of results) {
@@ -216,8 +240,14 @@ describe("github-app-webhook", () => {
     });
 
     it("answers 400 to a signed body that isn't a JSON object", async () => {
-      const headers = new Headers({ "x-github-event": "push", "x-hub-signature-256": sign("payload=%7B%7D") });
-      const result = await handleGitHubAppWebhook({ headers, body: stream("payload=%7B%7D") }, deps);
+      const headers = new Headers({
+        "x-github-event": "push",
+        "x-hub-signature-256": sign("payload=%7B%7D"),
+      });
+      const result = await handleGitHubAppWebhook(
+        { headers, body: stream("payload=%7B%7D") },
+        deps,
+      );
       expect(result.status).toBe(400);
     });
   });
@@ -248,13 +278,19 @@ describe("github-app-webhook", () => {
         throw new Error("Expected p-alice fixture");
       }
       alice.manifestPaths = ["deps/tools.txt"];
-      const result = await handleGitHubAppWebhook(delivery("push", push([{ modified: ["deps/tools.txt"] }])), deps);
+      const result = await handleGitHubAppWebhook(
+        delivery("push", push([{ modified: ["deps/tools.txt"] }])),
+        deps,
+      );
       expect(result).toStrictEqual({ status: 202, body: { queued: 1 } });
       expect(enqueueScan).toHaveBeenCalledWith("p-alice");
     });
 
     it("rescans when GitHub's commit list may be truncated or is empty", async () => {
-      const result = await handleGitHubAppWebhook(delivery("push", push([], { forced: true })), deps);
+      const result = await handleGitHubAppWebhook(
+        delivery("push", push([], { forced: true })),
+        deps,
+      );
       expect(result).toStrictEqual({ status: 202, body: { queued: 2 } });
     });
 
@@ -267,7 +303,9 @@ describe("github-app-webhook", () => {
           { deleted: true },
           { repository: { id: 999 } },
           { repository: null },
-        ].map(async (extra) => await handleGitHubAppWebhook(delivery("push", push(files, extra)), deps)),
+        ].map(
+          async (extra) => await handleGitHubAppWebhook(delivery("push", push(files, extra)), deps),
+        ),
       );
       for (const result of results) {
         expect(result.status).toBe(204);
@@ -296,21 +334,35 @@ describe("github-app-webhook", () => {
     const pr = (action: string, ref: string) => ({
       action,
       number: 12,
-      pull_request: { number: 12, merged: action === "closed", head: { ref }, base: { ref: "main" } },
+      pull_request: {
+        number: 12,
+        merged: action === "closed",
+        head: { ref },
+        base: { ref: "main" },
+      },
       repository: { id: REPO_ID },
     });
 
     it("rescans the PR owner's project when a repopulse/deps/* pull request is closed or merged", async () => {
-      const result = await handleGitHubAppWebhook(delivery("pull_request", pr("closed", "repopulse/deps/all")), deps);
+      const result = await handleGitHubAppWebhook(
+        delivery("pull_request", pr("closed", "repopulse/deps/all")),
+        deps,
+      );
       expect(result).toStrictEqual({ status: 202, body: { queued: 1 } });
       expect(findPrOwnerProjectId).toHaveBeenCalledWith(REPO_ID);
       expect(enqueueScan).toHaveBeenCalledWith("p-alice");
     });
 
     it("ignores other actions, other branches and repositories without a PR owner", async () => {
-      const opened = await handleGitHubAppWebhook(delivery("pull_request", pr("opened", "repopulse/deps/all")), deps);
+      const opened = await handleGitHubAppWebhook(
+        delivery("pull_request", pr("opened", "repopulse/deps/all")),
+        deps,
+      );
       expect(opened.status).toBe(204);
-      const otherBranch = await handleGitHubAppWebhook(delivery("pull_request", pr("closed", "feature/x")), deps);
+      const otherBranch = await handleGitHubAppWebhook(
+        delivery("pull_request", pr("closed", "feature/x")),
+        deps,
+      );
       expect(otherBranch.status).toBe(204);
       prOwner = null;
       const noOwner = await handleGitHubAppWebhook(

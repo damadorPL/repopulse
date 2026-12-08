@@ -18,7 +18,11 @@ import {
 
 const id = z.string().min(1).max(64);
 
-const toggleInput = z.object({ releaseId: id, isRead: z.boolean(), skipRevalidate: z.boolean().optional() });
+const toggleInput = z.object({
+  releaseId: id,
+  isRead: z.boolean(),
+  skipRevalidate: z.boolean().optional(),
+});
 
 const markAllInput = z.object({
   tagSlug: id.optional(),
@@ -86,7 +90,11 @@ export const markAllReadAction = async (
     }
 
     const context = await getUserFeedContext(user.id);
-    const searchUnreadIds = await findSearchUnreadReleaseIds(user.id, parsed.data, context.subscriptionVisibility);
+    const searchUnreadIds = await findSearchUnreadReleaseIds(
+      user.id,
+      parsed.data,
+      context.subscriptionVisibility,
+    );
     if (searchUnreadIds !== null) {
       if (searchUnreadIds.length === 0) {
         return ok({ count: 0 });
@@ -110,10 +118,15 @@ export const markAllReadAction = async (
       return ok({ count });
     }
 
-    const releaseWhere = buildFeedWhereForSubscriptions(user.id, parsed.data, context.subscriptionVisibility, {
-      omitOnlyUnread: true,
-      assumeUserStateExists: true,
-    });
+    const releaseWhere = buildFeedWhereForSubscriptions(
+      user.id,
+      parsed.data,
+      context.subscriptionVisibility,
+      {
+        omitOnlyUnread: true,
+        assumeUserStateExists: true,
+      },
+    );
     if (!releaseWhere) {
       return ok({ count: 0 });
     }

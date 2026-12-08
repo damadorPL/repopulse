@@ -29,7 +29,11 @@ export const RegistrationToggle = ({ publicRegistration }: { publicRegistration:
       className="flex items-start justify-between gap-4 rounded-lg border bg-card p-4 sm:p-5"
     >
       <div className="grid gap-1">
-        <Label id="registration-heading" htmlFor="public-registration" className="text-base font-medium">
+        <Label
+          id="registration-heading"
+          htmlFor="public-registration"
+          className="text-base font-medium"
+        >
           Public registration
         </Label>
         <p className="text-sm text-muted-foreground">
@@ -38,7 +42,13 @@ export const RegistrationToggle = ({ publicRegistration }: { publicRegistration:
             : "Invite-only: new accounts need an invite link. Existing members can still sign in."}
         </p>
       </div>
-      <Switch id="public-registration" className="mt-1" checked={enabled} disabled={pending} onCheckedChange={toggle} />
+      <Switch
+        id="public-registration"
+        className="mt-1"
+        checked={enabled}
+        disabled={pending}
+        onCheckedChange={toggle}
+      />
     </section>
   );
 };

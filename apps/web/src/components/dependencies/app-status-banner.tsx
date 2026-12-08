@@ -1,4 +1,10 @@
-import { CircleCheckIcon, CircleDashedIcon, ExternalLinkIcon, InfoIcon, UsersIcon } from "lucide-react";
+import {
+  CircleCheckIcon,
+  CircleDashedIcon,
+  ExternalLinkIcon,
+  InfoIcon,
+  UsersIcon,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { AppRepoStatus, PrOwnerView } from "@/server/queries/dependencies";
@@ -16,7 +22,8 @@ const Banner = ({
     role="status"
     className={cn(
       "flex items-start gap-2 rounded-lg border px-4 py-3 text-sm",
-      tone === "ok" && "border-emerald-300/60 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200",
+      tone === "ok" &&
+        "border-emerald-300/60 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200",
       tone === "warn" && "border-amber-300/60 bg-amber-500/10 text-amber-900 dark:text-amber-200",
       tone === "muted" && "bg-muted/40 text-muted-foreground",
     )}
@@ -43,8 +50,9 @@ export const AppStatusBanner = ({
   if (prOwner.kind === "other") {
     return (
       <Banner tone="warn" icon={<UsersIcon aria-hidden />}>
-        <span className="font-medium">PRs are managed by another RepoPulse user</span> ({prOwner.ownerName}). Only one
-        RepoPulse project per repository opens update pull requests; this one can notify you.
+        <span className="font-medium">PRs are managed by another RepoPulse user</span> (
+        {prOwner.ownerName}). Only one RepoPulse project per repository opens update pull requests;
+        this one can notify you.
       </Banner>
     );
   }
@@ -52,8 +60,8 @@ export const AppStatusBanner = ({
     case "not_configured": {
       return (
         <Banner tone="muted" icon={<InfoIcon aria-hidden />}>
-          Update pull requests need the RepoPulse GitHub App, which the administrator has not set up. Checks and
-          notifications work without it.
+          Update pull requests need the RepoPulse GitHub App, which the administrator has not set
+          up. Checks and notifications work without it.
         </Banner>
       );
     }

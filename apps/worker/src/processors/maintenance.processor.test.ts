@@ -56,7 +56,10 @@ describe(processMaintenanceTick, () => {
       [NOW, MAINTENANCE_BATCH_SIZE],
       [NOW, MAINTENANCE_BATCH_SIZE],
       [new Date(NOW.getTime() - INVITE_RETENTION_DAYS * DAY_MS), MAINTENANCE_BATCH_SIZE],
-      [new Date(NOW.getTime() - BRANCH_WRITE_INTENT_RETENTION_DAYS * DAY_MS), MAINTENANCE_BATCH_SIZE],
+      [
+        new Date(NOW.getTime() - BRANCH_WRITE_INTENT_RETENTION_DAYS * DAY_MS),
+        MAINTENANCE_BATCH_SIZE,
+      ],
       [new Date(NOW.getTime() - READ_STATE_RETENTION_DAYS * DAY_MS), MAINTENANCE_BATCH_SIZE],
     ]);
   });

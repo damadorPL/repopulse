@@ -1,11 +1,19 @@
-import { githubLinkLabel, markdownToSlack, releaseKindLabel, releaseSummary, truncateText } from "../markdown.js";
+import {
+  githubLinkLabel,
+  markdownToSlack,
+  releaseKindLabel,
+  releaseSummary,
+  truncateText,
+} from "../markdown.js";
 import type { MessageContext } from "../types.js";
 
 /** Slack limits: header text 150 characters, section text 3000, button URL 3000. */
 const HEADER_LIMIT = 150;
 const SECTION_LIMIT = 2900;
 
-type TextObject = { type: "plain_text"; text: string; emoji?: boolean } | { type: "mrkdwn"; text: string };
+type TextObject =
+  | { type: "plain_text"; text: string; emoji?: boolean }
+  | { type: "mrkdwn"; text: string };
 
 export interface SlackWebhookPayload {
   text: string;
@@ -15,7 +23,13 @@ export interface SlackWebhookPayload {
     | { type: "section"; text: TextObject }
     | {
         type: "actions";
-        elements: { type: "button"; text: TextObject; url: string; style?: "primary"; action_id: string }[];
+        elements: {
+          type: "button";
+          text: TextObject;
+          url: string;
+          style?: "primary";
+          action_id: string;
+        }[];
       }
   )[];
   unfurl_links: boolean;
@@ -42,11 +56,17 @@ export const formatSlackPayload = (ctx: MessageContext): SlackWebhookPayload => 
     // Fallback for push notifications and clients without Block Kit.
     text: `${release.source === "COMMIT" ? "New commit" : "New release"}: ${headline}`,
     blocks: [
-      { type: "header", text: { type: "plain_text", text: truncateText(headline, HEADER_LIMIT), emoji: true } },
+      {
+        type: "header",
+        text: { type: "plain_text", text: truncateText(headline, HEADER_LIMIT), emoji: true },
+      },
       { type: "context", elements: [{ type: "mrkdwn", text: context }] },
       {
         type: "section",
-        text: { type: "mrkdwn", text: truncateText(markdownToSlack(releaseSummary(release)), SECTION_LIMIT) },
+        text: {
+          type: "mrkdwn",
+          text: truncateText(markdownToSlack(releaseSummary(release)), SECTION_LIMIT),
+        },
       },
       {
         type: "actions",

@@ -1,6 +1,11 @@
 import { cache } from "react";
 
-import { INSTANCE_SETTINGS_ID, loadDepsDefaultScanIntervalHours, loadDepsEnabled, prisma } from "@repopulse/db";
+import {
+  INSTANCE_SETTINGS_ID,
+  loadDepsDefaultScanIntervalHours,
+  loadDepsEnabled,
+  prisma,
+} from "@repopulse/db";
 import {
   DEFAULT_DEPS_SCAN_INTERVAL_HOURS,
   DEPS_WORKER_HEARTBEAT_KEY,
@@ -18,10 +23,13 @@ import { getReadyRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/
 
 /** Admin → Dependencies switch. Cached 15 s in-memory + memoized per request. */
 export const isDepsEnabled = cache(
-  async (): Promise<boolean> => await readDepsEnabledCached(async () => await loadDepsEnabled(prisma)),
+  async (): Promise<boolean> =>
+    await readDepsEnabledCached(async () => await loadDepsEnabled(prisma)),
 );
 
-export const resolveDepsDefaultScanIntervalHours = (stored: number | null | undefined): ScanIntervalHours =>
+export const resolveDepsDefaultScanIntervalHours = (
+  stored: number | null | undefined,
+): ScanIntervalHours =>
   SCAN_INTERVAL_HOURS.find((hours) => hours === stored) ?? DEFAULT_DEPS_SCAN_INTERVAL_HOURS;
 
 /** Default check interval in hours for newly added dependency projects (built-in default: 6 h). */
@@ -30,7 +38,9 @@ export const getDepsDefaultScanIntervalHours = async (): Promise<ScanIntervalHou
 
 /** The user's projects with at least one `OUTDATED` update (the sidebar badge). */
 export const countOutdatedDependencyProjects = async (userId: string): Promise<number> =>
-  await prisma.dependencyProject.count({ where: { userId, updates: { some: { status: "OUTDATED" } } } });
+  await prisma.dependencyProject.count({
+    where: { userId, updates: { some: { status: "OUTDATED" } } },
+  });
 
 export interface DepsSidebarInfo {
   /** `false` hides the "Dependencies" link. */
@@ -52,7 +62,8 @@ export type DepsWorkerStatus =
   /** Redis is not configured or did not answer, so the status is unknown. */
   | { state: "unknown" };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 /** Validates the heartbeat JSON; anything malformed counts as missing. */
 export const parseDepsWorkerHeartbeat = (raw: string | null): DepsWorkerStatus => {
@@ -70,11 +81,15 @@ export const parseDepsWorkerHeartbeat = (raw: string | null): DepsWorkerStatus =
     }
     const { sandbox } = value;
     const sandboxTools =
-      typeof sandbox === "object" && sandbox !== null && "tools" in sandbox ? sandbox.tools : undefined;
+      typeof sandbox === "object" && sandbox !== null && "tools" in sandbox
+        ? sandbox.tools
+        : undefined;
     const tools =
       typeof sandboxTools === "object" && sandboxTools !== null
         ? Object.fromEntries(
-            Object.entries(sandboxTools).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+            Object.entries(sandboxTools).filter(
+              (entry): entry is [string, string] => typeof entry[1] === "string",
+            ),
           )
         : null;
     return { state: "running", at, sandbox: tools ? { status: "ok", tools } : null };
@@ -125,23 +140,25 @@ export interface DepsAdminView {
 
 /** Admin → Dependencies: instance-wide numbers (super admin only, so no user scope). */
 export const getDepsAdminView = async (): Promise<DepsAdminView> => {
-  const [settings, worker, projects, users, outdatedProjects, openPullRequests] = await Promise.all([
-    prisma.instanceSettings.findUnique({
-      where: { id: INSTANCE_SETTINGS_ID },
-      select: {
-        depsEnabled: true,
-        depsDefaultScanIntervalHours: true,
-        githubAppId: true,
-        githubAppSlug: true,
-        githubAppPrivateKeyEncrypted: true,
-      },
-    }),
-    readDepsWorkerStatus(),
-    prisma.dependencyProject.count(),
-    prisma.user.count({ where: { dependencyProjects: { some: {} } } }),
-    prisma.dependencyProject.count({ where: { updates: { some: { status: "OUTDATED" } } } }),
-    prisma.dependencyPullRequest.count({ where: { state: "OPEN" } }),
-  ]);
+  const [settings, worker, projects, users, outdatedProjects, openPullRequests] = await Promise.all(
+    [
+      prisma.instanceSettings.findUnique({
+        where: { id: INSTANCE_SETTINGS_ID },
+        select: {
+          depsEnabled: true,
+          depsDefaultScanIntervalHours: true,
+          githubAppId: true,
+          githubAppSlug: true,
+          githubAppPrivateKeyEncrypted: true,
+        },
+      }),
+      readDepsWorkerStatus(),
+      prisma.dependencyProject.count(),
+      prisma.user.count({ where: { dependencyProjects: { some: {} } } }),
+      prisma.dependencyProject.count({ where: { updates: { some: { status: "OUTDATED" } } } }),
+      prisma.dependencyPullRequest.count({ where: { state: "OPEN" } }),
+    ],
+  );
   const appConfigured =
     settings !== null &&
     settings.githubAppId !== null &&
@@ -149,7 +166,9 @@ export const getDepsAdminView = async (): Promise<DepsAdminView> => {
     Boolean(settings.githubAppPrivateKeyEncrypted);
   return {
     enabled: settings?.depsEnabled ?? false,
-    defaultScanIntervalHours: resolveDepsDefaultScanIntervalHours(settings?.depsDefaultScanIntervalHours),
+    defaultScanIntervalHours: resolveDepsDefaultScanIntervalHours(
+      settings?.depsDefaultScanIntervalHours,
+    ),
     worker,
     appConfigured,
     projects,

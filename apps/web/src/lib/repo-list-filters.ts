@@ -10,7 +10,16 @@ import type { Route } from "next";
 import { MAX_SEARCH_LENGTH } from "./feed-filters";
 import { toRoute } from "./route";
 
-const REPO_LIST_SORTS = ["name", "-name", "added", "-added", "updated", "synced", "unread", "stars"] as const;
+const REPO_LIST_SORTS = [
+  "name",
+  "-name",
+  "added",
+  "-added",
+  "updated",
+  "synced",
+  "unread",
+  "stars",
+] as const;
 export type RepoListSort = (typeof REPO_LIST_SORTS)[number];
 
 export const REPO_LIST_SORT_OPTIONS: readonly { value: RepoListSort; label: string }[] = [
@@ -102,7 +111,11 @@ export const repoListHref = (filters: Partial<RepoListFilters> = {}): Route => {
  * The settings page of a tracked repository. `from` carries the list's query string, so the page's
  * back link returns to the same search, sort and filters.
  */
-export const repositorySettingsHref = (fullName: string, from?: Partial<RepoListFilters>, hash?: string): Route => {
+export const repositorySettingsHref = (
+  fullName: string,
+  from?: Partial<RepoListFilters>,
+  hash?: string,
+): Route => {
   const [owner = "", name = ""] = fullName.split("/");
   const path = `/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
   const query = from ? repoListSearchParams(from).toString() : "";
@@ -207,7 +220,10 @@ export const applyRepoListFilters = <T extends RepoListRow>(
       if (status === "pinned" && !row.isPinned) {
         return false;
       }
-      if (status === "version" && (row.currentVersion === null || row.currentVersion.length === 0)) {
+      if (
+        status === "version" &&
+        (row.currentVersion === null || row.currentVersion.length === 0)
+      ) {
         return false;
       }
     }
@@ -253,5 +269,7 @@ export const applyRepoListFilters = <T extends RepoListRow>(
     }
   };
 
-  return filtered.toSorted((a, b) => Number(b.isPinned) - Number(a.isPinned) || compare(a, b) || byName(a, b));
+  return filtered.toSorted(
+    (a, b) => Number(b.isPinned) - Number(a.isPinned) || compare(a, b) || byName(a, b),
+  );
 };

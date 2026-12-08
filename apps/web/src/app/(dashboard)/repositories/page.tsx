@@ -42,7 +42,10 @@ import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Tracked repositories · RepoPulse" };
 
-const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const compactNumber = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
 
 const currentTimestampMs = (): number => Date.now();
 
@@ -115,7 +118,8 @@ const RepositoryCardSyncRow = ({
   now: number;
 }) => {
   const { repository: repo } = entry;
-  const snoozedUntil = entry.snoozedUntil !== null && entry.snoozedUntil.getTime() > now ? entry.snoozedUntil : null;
+  const snoozedUntil =
+    entry.snoozedUntil !== null && entry.snoozedUntil.getTime() > now ? entry.snoozedUntil : null;
 
   return (
     <dl className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -151,7 +155,8 @@ const RepositoryCardSyncRow = ({
             >
               <PackageCheckIcon className="size-3.5 shrink-0" aria-hidden />
               <span className="truncate">
-                Your version <code className="font-mono text-foreground">{entry.currentVersion}</code>
+                Your version{" "}
+                <code className="font-mono text-foreground">{entry.currentVersion}</code>
                 {entry.versionStatus ? ` · ${formatVersionStatus(entry.versionStatus)}` : ""}
               </span>
             </Link>
@@ -195,7 +200,11 @@ const RepositoryCardMeta = ({
             repositoryId={repo.id}
             history={repo.history}
             releaseCount={repo.releaseCount}
-            canLoadOlder={repo.history.status === "DONE" && repo.history.hasMore && repo.history.target < hardCap}
+            canLoadOlder={
+              repo.history.status === "DONE" &&
+              repo.history.hasMore &&
+              repo.history.target < hardCap
+            }
           />
         </dl>
       )}
@@ -251,7 +260,11 @@ const RepositoryCard = ({
         <RepoAvatar src={repo.avatarUrl} name={repo.name} />
         <div className="min-w-0 flex-1 basis-40">
           <div className="flex items-center gap-2">
-            <Link href={settingsHref} prefetch={false} className="truncate font-medium hover:underline">
+            <Link
+              href={settingsHref}
+              prefetch={false}
+              className="truncate font-medium hover:underline"
+            >
               {repo.fullName}
             </Link>
             <Link
@@ -275,9 +288,16 @@ const RepositoryCard = ({
           </div>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          <PinButton subscriptionId={entry.subscriptionId} fullName={repo.fullName} isPinned={entry.isPinned} />
+          <PinButton
+            subscriptionId={entry.subscriptionId}
+            fullName={repo.fullName}
+            isPinned={entry.isPinned}
+          />
           <SyncRepoButton repositoryId={repo.id} iconOnly label={`Sync ${repo.fullName} now`} />
-          <RemoveSubscriptionButton subscriptionId={entry.subscriptionId} fullName={repo.fullName} />
+          <RemoveSubscriptionButton
+            subscriptionId={entry.subscriptionId}
+            fullName={repo.fullName}
+          />
         </div>
       </div>
 
@@ -362,7 +382,9 @@ const RepositoriesListContent = ({
           {filters.q !== undefined && filters.q.length > 0 ? (
             <>
               No repositories match{" "}
-              <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-sm">{filters.q}</code>
+              <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-sm">
+                {filters.q}
+              </code>
             </>
           ) : (
             "No repositories match these filters"
@@ -400,8 +422,15 @@ const RepositoriesPage = async ({ searchParams }: PageProps<"/repositories">) =>
     getDashboardData(user.id),
     getBackfillConfig(),
   ]);
-  const unreadByRepo = new Map(dashboard.unreadByRepository.map((r) => [r.repositoryId, r.unreadCount]));
-  const allTags = dashboard.tags.map(({ id, name, slug, colorHex }) => ({ id, name, slug, colorHex }));
+  const unreadByRepo = new Map(
+    dashboard.unreadByRepository.map((r) => [r.repositoryId, r.unreadCount]),
+  );
+  const allTags = dashboard.tags.map(({ id, name, slug, colorHex }) => ({
+    id,
+    name,
+    slug,
+    colorHex,
+  }));
   const shown = applyRepoListFilters(repositories, filters, unreadByRepo);
   const now = currentTimestampMs();
 
@@ -411,7 +440,8 @@ const RepositoriesPage = async ({ searchParams }: PageProps<"/repositories">) =>
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Tracked repositories</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {repositories.length} repositor{repositories.length === 1 ? "y" : "ies"} · assign tags to organize your feed
+            {repositories.length} repositor{repositories.length === 1 ? "y" : "ies"} · assign tags
+            to organize your feed
           </p>
         </div>
         <AddRepoModal tags={allTags}>
@@ -423,7 +453,12 @@ const RepositoriesPage = async ({ searchParams }: PageProps<"/repositories">) =>
       </div>
 
       {repositories.length > 0 ? (
-        <RepoListToolbar filters={filters} tags={allTags} shown={shown.length} total={repositories.length} />
+        <RepoListToolbar
+          filters={filters}
+          tags={allTags}
+          shown={shown.length}
+          total={repositories.length}
+        />
       ) : null}
 
       <RepositoriesListContent

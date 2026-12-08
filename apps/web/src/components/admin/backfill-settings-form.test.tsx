@@ -108,7 +108,9 @@ describe("BackfillSettingsForm — Apply to existing repositories", () => {
   ];
 
   it("renders candidate repositories with stored and missing release counts", () => {
-    const html = renderToStaticMarkup(<BackfillSettingsForm settings={mockSettings} candidates={sampleCandidates} />);
+    const html = renderToStaticMarkup(
+      <BackfillSettingsForm settings={mockSettings} candidates={sampleCandidates} />,
+    );
 
     expect(html).toContain("Apply to existing repositories");
     expect(html).toContain("facebook/react");
@@ -118,7 +120,9 @@ describe("BackfillSettingsForm — Apply to existing repositories", () => {
   });
 
   it("renders oldest release, at-target state, and candidate summary", () => {
-    const html = renderToStaticMarkup(<BackfillSettingsForm settings={mockSettings} candidates={sampleCandidates} />);
+    const html = renderToStaticMarkup(
+      <BackfillSettingsForm settings={mockSettings} candidates={sampleCandidates} />,
+    );
 
     expect(html).toContain("v18.0.0");
     expect(html).toContain("vercel/next.js");
@@ -127,7 +131,9 @@ describe("BackfillSettingsForm — Apply to existing repositories", () => {
   });
 
   it("renders empty state when no repositories have older releases left", () => {
-    const html = renderToStaticMarkup(<BackfillSettingsForm settings={mockSettings} candidates={[]} />);
+    const html = renderToStaticMarkup(
+      <BackfillSettingsForm settings={mockSettings} candidates={[]} />,
+    );
 
     expect(html).toContain("No repository has older releases left to import right now.");
     expect(html).toContain("disabled");

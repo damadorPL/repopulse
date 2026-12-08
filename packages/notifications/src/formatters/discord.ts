@@ -42,7 +42,11 @@ export const formatDiscordPayload = (ctx: MessageContext): DiscordWebhookPayload
     { name: "Type", value: releaseKindLabel(release), inline: true },
   ];
   if (rule.tag !== null && rule.tag !== undefined) {
-    fields.push({ name: "Tag", value: truncateText(rule.tag.name, FIELD_VALUE_LIMIT), inline: true });
+    fields.push({
+      name: "Tag",
+      value: truncateText(rule.tag.name, FIELD_VALUE_LIMIT),
+      inline: true,
+    });
   }
 
   return {
@@ -62,7 +66,9 @@ export const formatDiscordPayload = (ctx: MessageContext): DiscordWebhookPayload
         author: {
           name: truncateText(repository.fullName, TITLE_LIMIT),
           url: repository.htmlUrl,
-          ...(repository.avatarUrl !== null && repository.avatarUrl !== undefined && repository.avatarUrl !== ""
+          ...(repository.avatarUrl !== null &&
+          repository.avatarUrl !== undefined &&
+          repository.avatarUrl !== ""
             ? { icon_url: repository.avatarUrl }
             : {}),
         },

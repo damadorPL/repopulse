@@ -2,26 +2,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getSuperAdminOrThrow, requireSuperAdmin, requireUser } from "./session";
 
-const { ForbiddenError, UnauthorizedError, getCurrentUserOrThrow, notFound, redirect } = vi.hoisted(() => {
-  const createNamedErrorClass = (errorName: string, defaultMessage?: string) =>
-    class extends Error {
-      constructor(message = defaultMessage) {
-        super(message);
-        this.name = errorName;
-      }
+const { ForbiddenError, UnauthorizedError, getCurrentUserOrThrow, notFound, redirect } = vi.hoisted(
+  () => {
+    const createNamedErrorClass = (errorName: string, defaultMessage?: string) =>
+      class extends Error {
+        constructor(message = defaultMessage) {
+          super(message);
+          this.name = errorName;
+        }
+      };
+    return {
+      UnauthorizedError: createNamedErrorClass("UnauthorizedError"),
+      ForbiddenError: createNamedErrorClass("ForbiddenError", "Administrator access is required."),
+      getCurrentUserOrThrow: vi.fn(),
+      redirect: vi.fn((url: string) => {
+        throw new Error(`NEXT_REDIRECT:${url}`);
+      }),
+      notFound: vi.fn(() => {
+        throw new Error("NEXT_NOT_FOUND");
+      }),
     };
-  return {
-    UnauthorizedError: createNamedErrorClass("UnauthorizedError"),
-    ForbiddenError: createNamedErrorClass("ForbiddenError", "Administrator access is required."),
-    getCurrentUserOrThrow: vi.fn(),
-    redirect: vi.fn((url: string) => {
-      throw new Error(`NEXT_REDIRECT:${url}`);
-    }),
-    notFound: vi.fn(() => {
-      throw new Error("NEXT_NOT_FOUND");
-    }),
-  };
-});
+  },
+);
 
 vi.mock("@/lib/auth", () => ({
   UnauthorizedError,

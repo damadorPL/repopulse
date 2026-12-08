@@ -10,7 +10,10 @@ import { requireUser } from "@/server/session";
 
 const DashboardLayout = async ({ children }: LayoutProps<"/">) => {
   const user = await requireUser();
-  const [data, dependencies] = await Promise.all([getDashboardData(user.id), getDepsSidebarInfo(user.id)]);
+  const [data, dependencies] = await Promise.all([
+    getDashboardData(user.id),
+    getDepsSidebarInfo(user.id),
+  ]);
 
   const sidebar = (
     <Suspense fallback={<div className="h-full" />}>
@@ -25,7 +28,11 @@ const DashboardLayout = async ({ children }: LayoutProps<"/">) => {
   );
 
   return (
-    <UnreadProvider tags={data.tags} totalUnread={data.totalUnread} unreadByRepository={data.unreadByRepository}>
+    <UnreadProvider
+      tags={data.tags}
+      totalUnread={data.totalUnread}
+      unreadByRepository={data.unreadByRepository}
+    >
       <div className="flex min-h-dvh">
         <SseListener />
         <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-sidebar-border bg-sidebar md:block">
@@ -33,7 +40,12 @@ const DashboardLayout = async ({ children }: LayoutProps<"/">) => {
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
           <TopNavbar
-            user={{ name: user.name, email: user.email, avatarUrl: user.avatarUrl, isSuperAdmin: user.isSuperAdmin }}
+            user={{
+              name: user.name,
+              email: user.email,
+              avatarUrl: user.avatarUrl,
+              isSuperAdmin: user.isSuperAdmin,
+            }}
             tags={data.tags}
             totalUnread={data.totalUnread}
             unreadByRepository={data.unreadByRepository}

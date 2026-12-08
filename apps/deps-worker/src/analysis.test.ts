@@ -93,7 +93,11 @@ describe("registry/source safety in shared dependency analysis", () => {
     expect(
       supported(
         await analyze({
-          "package.json": npmManifest({ "@private/pkg": "1.0.0", "@public/pkg": "1.0.0", react: "1.0.0" }),
+          "package.json": npmManifest({
+            "@private/pkg": "1.0.0",
+            "@public/pkg": "1.0.0",
+            react: "1.0.0",
+          }),
           ".npmrc":
             "registry=https://registry.npmjs.org/\n@private:registry=https://private.example/\n@public:registry=https://registry.npmjs.org/\n",
         }),
@@ -105,8 +109,10 @@ describe("registry/source safety in shared dependency analysis", () => {
     expect(
       supported(
         await analyze({
-          ".npmrc": "registry=https://private.example/\n@private:registry=https://private.example/\n",
-          "apps/client/.npmrc": "registry=https://registry.npmjs.org/\n@private:registry=https://registry.npmjs.org/\n",
+          ".npmrc":
+            "registry=https://private.example/\n@private:registry=https://private.example/\n",
+          "apps/client/.npmrc":
+            "registry=https://registry.npmjs.org/\n@private:registry=https://registry.npmjs.org/\n",
           "apps/client/package.json": npmManifest({ "@private/pkg": "1.0.0", react: "1.0.0" }),
           "apps/server/package.json": npmManifest({ internal: "1.0.0" }),
         }),
@@ -119,7 +125,8 @@ describe("registry/source safety in shared dependency analysis", () => {
       supported(
         await analyze({
           "package.json": npmManifest({ "@public/pkg": "1.0.0", internal: "1.0.0" }),
-          ".npmrc": "registry=https://private.example/\n@public:registry=https://registry.npmjs.org/\n",
+          ".npmrc":
+            "registry=https://private.example/\n@public:registry=https://registry.npmjs.org/\n",
         }),
       ),
     ).toStrictEqual({ "@public/pkg": true, internal: false });
@@ -159,7 +166,10 @@ describe("registry/source safety in shared dependency analysis", () => {
   ])("checks scoped settings in %s", async (path, config) => {
     expect(
       supported(
-        await analyze({ "package.json": npmManifest({ "@private/pkg": "1.0.0", react: "1.0.0" }), [path]: config }),
+        await analyze({
+          "package.json": npmManifest({ "@private/pkg": "1.0.0", react: "1.0.0" }),
+          [path]: config,
+        }),
       ),
     ).toStrictEqual({ "@private/pkg": false, react: true });
   });
@@ -177,7 +187,10 @@ describe("registry/source safety in shared dependency analysis", () => {
     for (const registry of ["https://registry.npmjs.org/private/", "${PRIVATE_REGISTRY}"]) {
       expect(
         supported(
-          await analyze({ "package.json": npmManifest({ internal: "1.0.0" }), ".npmrc": `registry=${registry}\n` }),
+          await analyze({
+            "package.json": npmManifest({ internal: "1.0.0" }),
+            ".npmrc": `registry=${registry}\n`,
+          }),
         ),
       ).toStrictEqual({ internal: false });
     }
@@ -188,7 +201,9 @@ describe("registry/source safety in shared dependency analysis", () => {
     ["uv.toml", '[[index]]\nurl="https://private.example/simple"\n'],
     ["poetry.toml", '[repositories.private]\nurl="https://private.example/simple"\n'],
   ])("blocks Python packages affected by ancestor %s", async (path, config) => {
-    expect(supported(await analyze({ [path]: config, "app/requirements.txt": "internal==1.0.0\n" }))).toStrictEqual({
+    expect(
+      supported(await analyze({ [path]: config, "app/requirements.txt": "internal==1.0.0\n" })),
+    ).toStrictEqual({
       internal: false,
     });
   });
@@ -196,7 +211,10 @@ describe("registry/source safety in shared dependency analysis", () => {
   it("accepts the explicit public PyPI default index", async () => {
     expect(
       supported(
-        await analyze({ "uv.toml": 'index-url="https://pypi.org/simple/"\n', "requirements.txt": "requests==1.0.0\n" }),
+        await analyze({
+          "uv.toml": 'index-url="https://pypi.org/simple/"\n',
+          "requirements.txt": "requests==1.0.0\n",
+        }),
       ),
     ).toStrictEqual({ requests: true });
   });
@@ -238,7 +256,10 @@ describe("registry safety at processor boundaries", () => {
     const prisma = createFakePrisma();
     seed(prisma);
     const github = createFakeGitHub({
-      files: { "package.json": npmManifest({ internal: "1.0.0" }), ".npmrc": "registry=https://private.example/\n" },
+      files: {
+        "package.json": npmManifest({ internal: "1.0.0" }),
+        ".npmrc": "registry=https://private.example/\n",
+      },
     });
     const registry = fakeRegistry({ "NPM:internal": [version("1.0.0"), version("1.1.0")] });
     await processDepsScan(job({ projectId: "p1", trigger: "schedule" }), {
@@ -252,7 +273,11 @@ describe("registry safety at processor boundaries", () => {
     });
     expect(registry).not.toHaveBeenCalled();
     expect(prisma.dependencyUpdate.rows).toStrictEqual([
-      expect.objectContaining({ name: "internal", status: "UNSUPPORTED_SOURCE", targetVersion: null }),
+      expect.objectContaining({
+        name: "internal",
+        status: "UNSUPPORTED_SOURCE",
+        targetVersion: null,
+      }),
     ]);
   });
 
@@ -282,7 +307,10 @@ describe("registry safety at processor boundaries", () => {
       level: "MINOR",
     });
     const github = createFakeGitHub({
-      files: { "package.json": npmManifest({ internal: "1.0.0" }), ".npmrc": "registry=https://private.example/\n" },
+      files: {
+        "package.json": npmManifest({ internal: "1.0.0" }),
+        ".npmrc": "registry=https://private.example/\n",
+      },
     });
     const queues = fakeQueues();
     const registry = fakeRegistry({ "NPM:internal": [version("1.0.0"), version("1.1.0")] });
@@ -312,7 +340,13 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
       { path: "dir", type: "tree" as const, sha: "sha-dir", size: null },
     ];
     const readBlobs = vi.fn(async (refs: { path: string; sha: string }[]) =>
-      refs.map((r) => ({ path: r.path, sha: r.sha, size: 15, content: '{"name":"demo"}', oversize: false })),
+      refs.map((r) => ({
+        path: r.path,
+        sha: r.sha,
+        size: 15,
+        content: '{"name":"demo"}',
+        oversize: false,
+      })),
     );
     const reader = createSnapshotReader(entries, readBlobs);
     expect(reader.sha("package.json")).toBe("sha-pkg");
@@ -325,7 +359,13 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
   it("createSnapshotReader memoizes reads and uses blobCache across readers", async () => {
     const entries = [{ path: "package.json", type: "blob" as const, sha: "sha-pkg", size: 20 }];
     const readBlobs = vi.fn(async (refs: { path: string; sha: string }[]) =>
-      refs.map((r) => ({ path: r.path, sha: r.sha, size: 15, content: '{"name":"demo"}', oversize: false })),
+      refs.map((r) => ({
+        path: r.path,
+        sha: r.sha,
+        size: 15,
+        content: '{"name":"demo"}',
+        oversize: false,
+      })),
     );
     const cacheStore = new Map<string, string>();
     const blobCache = {
@@ -347,7 +387,13 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
   it("hits blobCache without calling readBlobs on a second reader", async () => {
     const entries = [{ path: "package.json", type: "blob" as const, sha: "sha-pkg", size: 20 }];
     const readBlobs = vi.fn(async (refs: { path: string; sha: string }[]) =>
-      refs.map((r) => ({ path: r.path, sha: r.sha, size: 15, content: '{"name":"demo"}', oversize: false })),
+      refs.map((r) => ({
+        path: r.path,
+        sha: r.sha,
+        size: 15,
+        content: '{"name":"demo"}',
+        oversize: false,
+      })),
     );
     const cacheStore = new Map<string, string>();
     const blobCache = {
@@ -395,7 +441,10 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
     const lockCache = {
       get: vi.fn(async (k: string) => lockStore.get(k) ?? null),
       set: vi.fn(
-        async (k: string, v: { versions: Map<string, string>; formatVersion: string | null; warnings: string[] }) => {
+        async (
+          k: string,
+          v: { versions: Map<string, string>; formatVersion: string | null; warnings: string[] },
+        ) => {
           lockStore.set(k, v);
         },
       ),
@@ -407,12 +456,20 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
     const { entries, readBlobs, lockCache } = setupLockCacheTest();
 
     const reader1 = createSnapshotReader(entries, readBlobs);
-    const analysis1 = await analyzeProject({ entries, manifestPaths: [], reader: reader1, lockCache, truncated: true });
+    const analysis1 = await analyzeProject({
+      entries,
+      manifestPaths: [],
+      reader: reader1,
+      lockCache,
+      truncated: true,
+    });
     expect(analysis1.warnings).toContain(
       "The repository tree is too large: only part of it was searched for manifests",
     );
     expect(lockCache.set).toHaveBeenCalledOnce();
-    expect(analysis1.manifests.at(0)?.dependencies.map((d) => [d.dependency.name, d.currentVersion])).toStrictEqual([
+    expect(
+      analysis1.manifests.at(0)?.dependencies.map((d) => [d.dependency.name, d.currentVersion]),
+    ).toStrictEqual([
       ["a", "1.2.0"],
       ["b", "2.1.0"],
     ]);
@@ -435,7 +492,9 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
 
     const capped = capDependencies(analysis1, 1);
     expect(capped.manifests.at(0)?.dependencies).toHaveLength(1);
-    expect(capped.warnings.some((w) => w.includes("2 dependencies found; only the first 1 are checked"))).toBeTruthy();
+    expect(
+      capped.warnings.some((w) => w.includes("2 dependencies found; only the first 1 are checked")),
+    ).toBeTruthy();
 
     expect(parseIgnoreRules([{ name: "react", versions: ">=19" }])).toStrictEqual([
       { name: "react", versions: ">=19" },
@@ -471,7 +530,10 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
     ].join("\n");
 
     const okFiles: Record<string, string> = {
-      "package.json": JSON.stringify({ packageManager: "pnpm@12.16.1", devDependencies: { typescript: "7.0.2" } }),
+      "package.json": JSON.stringify({
+        packageManager: "pnpm@12.16.1",
+        devDependencies: { typescript: "7.0.2" },
+      }),
       "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n",
       "apps/web/package.json": JSON.stringify({ dependencies: { react: "19.0.0" } }),
       "pnpm-lock.yaml": multiDocPnpmLock,
@@ -495,13 +557,21 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
     const lockCache = {
       get: vi.fn(async (k: string) => lockStore.get(k) ?? null),
       set: vi.fn(
-        async (k: string, v: { versions: Map<string, string>; formatVersion: string | null; warnings: string[] }) => {
+        async (
+          k: string,
+          v: { versions: Map<string, string>; formatVersion: string | null; warnings: string[] },
+        ) => {
           lockStore.set(k, v);
         },
       ),
     };
 
-    const okAnalysis = await analyzeProject({ entries: okEntries, manifestPaths: [], reader: okReader, lockCache });
+    const okAnalysis = await analyzeProject({
+      entries: okEntries,
+      manifestPaths: [],
+      reader: okReader,
+      lockCache,
+    });
     expect(
       okAnalysis.manifests.map((m) => [
         m.detected.path,
@@ -533,7 +603,12 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
         return { path, sha, size: content.length, content, oversize: false };
       }),
     );
-    const badAnalysis = await analyzeProject({ entries: badEntries, manifestPaths: [], reader: badReader, lockCache });
+    const badAnalysis = await analyzeProject({
+      entries: badEntries,
+      manifestPaths: [],
+      reader: badReader,
+      lockCache,
+    });
     expect(badAnalysis.manifests.at(0)?.warnings[0]).toMatch(/could not be parsed/u);
     expect(lockCache.set).not.toHaveBeenCalled();
   });
@@ -556,7 +631,9 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
     const out = await reader.readMany(["a.json", "b.json"]);
     expect(blobCache.getMany).toHaveBeenCalledWith(["sha-a", "sha-b"]);
     expect(readBlobs).toHaveBeenCalledOnce();
-    expect(readBlobs.mock.calls.at(0)?.[0]).toStrictEqual([{ path: "b.json", sha: "sha-b", size: 10 }]);
+    expect(readBlobs.mock.calls.at(0)?.[0]).toStrictEqual([
+      { path: "b.json", sha: "sha-b", size: 10 },
+    ]);
     expect(blobCache.setMany).toHaveBeenCalledWith([{ sha: "sha-b", text: "{}" }]);
     expect(out).toStrictEqual(
       new Map([
@@ -640,7 +717,9 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
     const byPath = new Map(analysis.manifests.map((m) => [m.detected.path, m]));
     expect(byPath.get("package.json")?.dependencies).toStrictEqual([]);
     expect(
-      byPath.get("apps/web/package.json")?.dependencies.map((d) => [d.dependency.name, d.dependency.supported]),
+      byPath
+        .get("apps/web/package.json")
+        ?.dependencies.map((d) => [d.dependency.name, d.dependency.supported]),
     ).toStrictEqual([
       ["lodash", true],
       ["missingPkg", false],
@@ -690,8 +769,14 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
         return { path, sha, size: content.length, content, oversize: false };
       }),
     );
-    const privateAnalysis = await analyzeProject({ entries: privateEntries, manifestPaths: [], reader: privateReader });
-    const privateCatalog = privateAnalysis.manifests.find((m) => m.detected.path === "pnpm-workspace.yaml");
+    const privateAnalysis = await analyzeProject({
+      entries: privateEntries,
+      manifestPaths: [],
+      reader: privateReader,
+    });
+    const privateCatalog = privateAnalysis.manifests.find(
+      (m) => m.detected.path === "pnpm-workspace.yaml",
+    );
     expect(privateCatalog?.dependencies.every((d) => !d.dependency.supported)).toBeTruthy();
   });
 });

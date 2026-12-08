@@ -40,7 +40,8 @@ export const rethrowRateLimit: (error: unknown) => never = (error) => {
   throw toRateLimitError(error) ?? error;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 const errorMessage = (error: unknown): string | undefined => {
   if (!isGitHubHttpError(error)) {
@@ -171,7 +172,11 @@ const readBlobsGraphql = async (
   }
   for (let offset = 0; offset < shas.length; offset += READ_BLOBS_GRAPHQL_BATCH_SIZE) {
     const batch = shas.slice(offset, offset + READ_BLOBS_GRAPHQL_BATCH_SIZE);
-    const varDefs = ["$owner: String!", "$repo: String!", ...batch.map((_, i) => `$sha${i}: GitObjectID!`)].join(", ");
+    const varDefs = [
+      "$owner: String!",
+      "$repo: String!",
+      ...batch.map((_, i) => `$sha${i}: GitObjectID!`),
+    ].join(", ");
     const fields = batch
       .map((_, i) => `b${i}: object(oid: $sha${i}) { ... on Blob { text byteSize isBinary } }`)
       .join("\n");
@@ -185,10 +190,9 @@ const readBlobsGraphql = async (
     }
 
     try {
-      const data = await octokit.graphql<{ repository?: Record<string, GraphqlBlobNode | null> | null }>(
-        query,
-        variables,
-      );
+      const data = await octokit.graphql<{
+        repository?: Record<string, GraphqlBlobNode | null> | null;
+      }>(query, variables);
       if (data.repository) {
         applyGraphqlBlobBatch(batch, data.repository, maxBytes, resolvedBySha);
       }
@@ -241,7 +245,15 @@ export const readBlobs = async (
   }
 
   if (pendingShas.length > 0) {
-    await readBlobsGraphql(octokit, owner, repo, pendingShas, options.maxBytes, options.signal, resolvedBySha);
+    await readBlobsGraphql(
+      octokit,
+      owner,
+      repo,
+      pendingShas,
+      options.maxBytes,
+      options.signal,
+      resolvedBySha,
+    );
     const remainingShas = pendingShas.filter((sha) => !resolvedBySha.has(sha));
     if (remainingShas.length > 0) {
       const request = requestOptions(options.signal);
@@ -253,9 +265,14 @@ export const readBlobs = async (
             file_sha: sha,
             ...request,
           });
-          const data = response.data as { content?: string; encoding?: string; size?: number | null };
+          const data = response.data as {
+            content?: string;
+            encoding?: string;
+            size?: number | null;
+          };
           const raw = data.content ?? "";
-          const bytes = data.encoding === "base64" ? Buffer.from(raw, "base64") : Buffer.from(raw, "utf-8");
+          const bytes =
+            data.encoding === "base64" ? Buffer.from(raw, "base64") : Buffer.from(raw, "utf-8");
           const size = typeof data.size === "number" ? data.size : bytes.byteLength;
           if (size > options.maxBytes || bytes.byteLength > options.maxBytes) {
             resolvedBySha.set(sha, { size, content: null, oversize: true });
@@ -274,7 +291,11 @@ export const readBlobs = async (
     if (known !== null && known > options.maxBytes) {
       return { path: entry.path, sha: entry.sha, size: known, content: null, oversize: true };
     }
-    const resolved = resolvedBySha.get(entry.sha) ?? { size: known, content: null, oversize: false };
+    const resolved = resolvedBySha.get(entry.sha) ?? {
+      size: known,
+      content: null,
+      oversize: false,
+    };
     return { path: entry.path, sha: entry.sha, ...resolved };
   });
 };
@@ -366,7 +387,10 @@ interface TreeEntry {
 }
 
 /** Pure: every file's blob SHA equals the tree entry at its path (blobs only). */
-export const treeMatchesFiles = (tree: readonly TreeEntry[], files: readonly FileContent[]): boolean => {
+export const treeMatchesFiles = (
+  tree: readonly TreeEntry[],
+  files: readonly FileContent[],
+): boolean => {
   const byPath = new Map<string, string>();
   for (const entry of tree) {
     if (
@@ -445,7 +469,10 @@ export interface CommitFilesResult {
  * author / committer, so the App's bot is the author) → create or force-update `refs/heads/<branch>`.
  * A 409 / 422 from the ref write throws {@link RefUpdateConflictError}.
  */
-export const commitFiles = async (octokit: Octokit, params: CommitFilesParams): Promise<CommitFilesResult> => {
+export const commitFiles = async (
+  octokit: Octokit,
+  params: CommitFilesParams,
+): Promise<CommitFilesResult> => {
   const { owner, repo, baseSha, branch, files, message } = params;
   if (files.length === 0) {
     throw new Error("commitFiles needs at least one file.");
@@ -557,7 +584,12 @@ const writeRef = async (
     if (isGitHubHttpError(error) && (error.status === 409 || error.status === 422)) {
       const detail = errorMessage(error);
       // The branch is gone (deleted after the PR closed): create it instead.
-      if (error.status === 422 && detail !== undefined && detail !== "" && /does not exist/iu.test(detail)) {
+      if (
+        error.status === 422 &&
+        detail !== undefined &&
+        detail !== "" &&
+        /does not exist/iu.test(detail)
+      ) {
         await createRef(octokit, owner, repo, ref, sha, signal);
         return;
       }
@@ -631,12 +663,19 @@ const findOpenPullRequest = async (
  * Opens or refreshes the PR for `head` → `base`: the `existingNumber` PR when it is still open,
  * else an open PR found by head branch, else a new one. Title and body are rewritten on update.
  */
-export const upsertPullRequest = async (octokit: Octokit, params: UpsertPullRequestParams): Promise<PullRequestRef> => {
+export const upsertPullRequest = async (
+  octokit: Octokit,
+  params: UpsertPullRequestParams,
+): Promise<PullRequestRef> => {
   const { owner, repo, head, base, title, body, signal } = params;
   const request = requestOptions(signal);
   try {
     let existing: PullData | null = null;
-    if (params.existingNumber !== undefined && params.existingNumber !== null && params.existingNumber !== 0) {
+    if (
+      params.existingNumber !== undefined &&
+      params.existingNumber !== null &&
+      params.existingNumber !== 0
+    ) {
       try {
         const response = await octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
           owner,
@@ -708,7 +747,13 @@ export const upsertPullRequest = async (octokit: Octokit, params: UpsertPullRequ
  */
 export const closePullRequest = async (
   octokit: Octokit,
-  params: { owner: string; repo: string; number: number; comment?: string | null; signal?: AbortSignal },
+  params: {
+    owner: string;
+    repo: string;
+    number: number;
+    comment?: string | null;
+    signal?: AbortSignal;
+  },
 ): Promise<void> => {
   const { owner, repo, number } = params;
   const request = requestOptions(params.signal);

@@ -30,9 +30,19 @@ const respond = (status: number, body: unknown) =>
 
 describe("createSandboxClient().lock", () => {
   it("posts the request with the bearer token and returns the decoded lockfile", async () => {
-    const fetch = respond(200, { ok: true, lockfile: { path: "package-lock.json", contentBase64: b64("LOCK") } });
-    const client = createSandboxClient({ baseUrl: "http://deps-sandbox:3003/", token: "sandbox-token", fetch });
-    await expect(client.lock(REQUEST)).resolves.toStrictEqual({ path: "package-lock.json", text: "LOCK" });
+    const fetch = respond(200, {
+      ok: true,
+      lockfile: { path: "package-lock.json", contentBase64: b64("LOCK") },
+    });
+    const client = createSandboxClient({
+      baseUrl: "http://deps-sandbox:3003/",
+      token: "sandbox-token",
+      fetch,
+    });
+    await expect(client.lock(REQUEST)).resolves.toStrictEqual({
+      path: "package-lock.json",
+      text: "LOCK",
+    });
     const firstCall = fetch.mock.calls.at(0);
     if (firstCall === undefined) {
       throw new Error("Expected fetch call");
@@ -78,22 +88,35 @@ describe("createSandboxClient().lock", () => {
       fetch: respond(200, { ok: true, lockfile: { path: "../etc/passwd", contentBase64: "" } }),
     });
     await expect(extra.lock(REQUEST)).rejects.toBeInstanceOf(SandboxUnavailableError);
-    const garbage = createSandboxClient({ baseUrl: "http://s", token: "t", fetch: respond(200, "<html>") });
+    const garbage = createSandboxClient({
+      baseUrl: "http://s",
+      token: "t",
+      fetch: respond(200, "<html>"),
+    });
     await expect(garbage.lock(REQUEST)).rejects.toBeInstanceOf(SandboxUnavailableError);
   });
 
   it("rejects an invalid request before sending it", async () => {
     const fetch = respond(200, {});
     const client = createSandboxClient({ baseUrl: "http://s", token: "t", fetch });
-    await expect(client.lock({ ...REQUEST, expectLockfile: "../x" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(client.lock({ ...REQUEST, expectLockfile: "../x" })).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("reports timeouts and unreachable sandboxes as retryable, without the token, and rethrows caller AbortSignal", async () => {
     const fetch = vi.fn(async () => {
-      throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+      throw Object.assign(new Error("The operation was aborted due to timeout"), {
+        name: "TimeoutError",
+      });
     });
-    const client = createSandboxClient({ baseUrl: "http://s", token: "very-secret", fetch, timeoutMs: 10 });
+    const client = createSandboxClient({
+      baseUrl: "http://s",
+      token: "very-secret",
+      fetch,
+      timeoutMs: 10,
+    });
     const error = await client.lock(REQUEST).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(SandboxUnavailableError);
     expect((error as Error).message).not.toContain("very-secret");
@@ -122,7 +145,9 @@ describe("createSandboxClient().lock", () => {
       name: "SandboxLockError",
       code: "TOO_LARGE",
     });
-    expect(Buffer.byteLength(JSON.stringify({ ...REQUEST, files: hugeFiles }))).toBeGreaterThan(MAX_SANDBOX_BODY_BYTES);
+    expect(Buffer.byteLength(JSON.stringify({ ...REQUEST, files: hugeFiles }))).toBeGreaterThan(
+      MAX_SANDBOX_BODY_BYTES,
+    );
     expect(fetch).not.toHaveBeenCalled();
 
     // Decoded lockfile > MAX_LOCKFILE_BYTES
@@ -130,7 +155,10 @@ describe("createSandboxClient().lock", () => {
     const oversizeDecoded = createSandboxClient({
       baseUrl: "http://s",
       token: "t",
-      fetch: respond(200, { ok: true, lockfile: { path: "package-lock.json", contentBase64: hugeBase64 } }),
+      fetch: respond(200, {
+        ok: true,
+        lockfile: { path: "package-lock.json", contentBase64: hugeBase64 },
+      }),
     });
     await expect(oversizeDecoded.lock(REQUEST)).rejects.toMatchObject({
       name: "SandboxLockError",
@@ -176,7 +204,11 @@ describe("createSandboxClient().health", () => {
       fetch: respond(500, { status: "ok", tools: {} }),
     });
     await expect(status500.health()).resolves.toBeNull();
-    const badSchema = createSandboxClient({ baseUrl: "http://s", token: "", fetch: respond(200, { status: "wrong" }) });
+    const badSchema = createSandboxClient({
+      baseUrl: "http://s",
+      token: "",
+      fetch: respond(200, { status: "wrong" }),
+    });
     await expect(badSchema.health()).resolves.toBeNull();
   });
 });
@@ -185,7 +217,10 @@ describe(validateLockfile, () => {
   const lock = (version: string, lockfileVersion = 3) =>
     JSON.stringify({
       lockfileVersion,
-      packages: { "": { dependencies: { "left-pad": "^1.3.0" } }, "node_modules/left-pad": { version } },
+      packages: {
+        "": { dependencies: { "left-pad": "^1.3.0" } },
+        "node_modules/left-pad": { version },
+      },
     });
   const expectation: LockfileExpectation = {
     packageManager: "NPM",
@@ -209,8 +244,16 @@ describe(validateLockfile, () => {
 
   it.each([
     ["another path", { path: "apps/x/package-lock.json", text: lock("1.3.0") }, "unexpected path"],
-    ["another format", { path: "package-lock.json", text: lock("1.3.0", 2) }, "format changed from 3 to 2"],
-    ["an unresolved target", { path: "package-lock.json", text: lock("1.2.0") }, "resolves to 1.2.0"],
+    [
+      "another format",
+      { path: "package-lock.json", text: lock("1.3.0", 2) },
+      "format changed from 3 to 2",
+    ],
+    [
+      "an unresolved target",
+      { path: "package-lock.json", text: lock("1.2.0") },
+      "resolves to 1.2.0",
+    ],
     ["an unparsable file", { path: "package-lock.json", text: "{not json" }, "could not be parsed"],
   ])("rejects %s", (_label, result, message) => {
     expect(() => {
@@ -292,7 +335,12 @@ describe(validateLockfile, () => {
               ],
               expected: [
                 { name: "react", version: "18.3.1", group: "catalog", optionalInLockfile: false },
-                { name: "react", version: "19.1.0", group: "catalog:react19", optionalInLockfile: false },
+                {
+                  name: "react",
+                  version: "19.1.0",
+                  group: "catalog:react19",
+                  optionalInLockfile: false,
+                },
                 { name: "unused", version: "2.0.0", group: "catalog", optionalInLockfile: true },
               ],
             },
@@ -313,7 +361,14 @@ describe(validateLockfile, () => {
               importer: PNPM_CATALOG_IMPORTER,
               ecosystem: "NPM",
               dependencies: [{ name: "react", declared: "^19.2.0", group: "catalog:react19" }],
-              expected: [{ name: "react", version: "19.2.0", group: "catalog:react19", optionalInLockfile: false }],
+              expected: [
+                {
+                  name: "react",
+                  version: "19.2.0",
+                  group: "catalog:react19",
+                  optionalInLockfile: false,
+                },
+              ],
             },
           ],
         },

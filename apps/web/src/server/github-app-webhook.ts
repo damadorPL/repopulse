@@ -25,7 +25,9 @@ export class PayloadTooLargeError extends Error {
   }
 }
 
-const cancelQuietly = async (cancelable: { cancel: () => Promise<void> } | null | undefined): Promise<void> => {
+const cancelQuietly = async (
+  cancelable: { cancel: () => Promise<void> } | null | undefined,
+): Promise<void> => {
   if (!cancelable) {
     return;
   }
@@ -114,7 +116,11 @@ const stringList = (value: unknown): string[] =>
  */
 export const changedPathsOfPush = (payload: { commits?: unknown }): Set<string> | null => {
   const { commits } = payload;
-  if (!Array.isArray(commits) || commits.length === 0 || commits.length >= PUSH_MAX_LISTED_COMMITS) {
+  if (
+    !Array.isArray(commits) ||
+    commits.length === 0 ||
+    commits.length >= PUSH_MAX_LISTED_COMMITS
+  ) {
     return null;
   }
   const paths = new Set<string>();
@@ -123,7 +129,11 @@ export const changedPathsOfPush = (payload: { commits?: unknown }): Set<string> 
       return null;
     }
     const c = commit as PushCommit;
-    for (const path of [...stringList(c.added), ...stringList(c.modified), ...stringList(c.removed)]) {
+    for (const path of [
+      ...stringList(c.added),
+      ...stringList(c.modified),
+      ...stringList(c.removed),
+    ]) {
       paths.add(path);
     }
   }
@@ -131,7 +141,10 @@ export const changedPathsOfPush = (payload: { commits?: unknown }): Set<string> 
 };
 
 /** Whether a push touched a dependency file of a project (generic manifests / lockfiles, or its explicit paths). */
-const pushTouchesProject = (changed: Set<string> | null, manifestPaths: readonly string[]): boolean => {
+const pushTouchesProject = (
+  changed: Set<string> | null,
+  manifestPaths: readonly string[],
+): boolean => {
   if (changed === null) {
     return true;
   }
@@ -188,7 +201,8 @@ const positiveInt = (value: unknown): number | null =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const asRecord = (value: unknown): Record<string, unknown> | null => (isRecord(value) ? value : null);
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  isRecord(value) ? value : null;
 
 /** Project ids to rescan for a verified delivery (empty = nothing to do). */
 const projectsToScan = async (
@@ -237,7 +251,10 @@ const projectsToScan = async (
  * (401), module enabled, then the event. Never throws for bad input; infrastructure errors (database,
  * Redis) propagate to the route, which answers 503.
  */
-export const handleGitHubAppWebhook = async (request: WebhookRequest, deps: WebhookDeps): Promise<WebhookResult> => {
+export const handleGitHubAppWebhook = async (
+  request: WebhookRequest,
+  deps: WebhookDeps,
+): Promise<WebhookResult> => {
   const declaredLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > WEBHOOK_MAX_BODY_BYTES) {
     await cancelQuietly(request.body);

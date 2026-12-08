@@ -99,7 +99,10 @@ export const requestDeepBackfillAction = async (input: {
         id: repositoryId,
         backfillStatus: repo.backfillStatus,
         backfillTarget: repo.backfillTarget,
-        OR: [{ backfillRequestedAt: null }, { backfillRequestedAt: { lt: new Date(now - cooldownMs) } }],
+        OR: [
+          { backfillRequestedAt: null },
+          { backfillRequestedAt: { lt: new Date(now - cooldownMs) } },
+        ],
       },
       data: { backfillTarget: target, backfillStatus: "QUEUED", backfillRequestedAt: requestedAt },
     });

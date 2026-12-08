@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { DEPS_NOTIFY_JOB_OPTIONS, DEPS_SCAN_JOB_OPTIONS, DEPS_UPDATE_JOB_OPTIONS } from "./deps.js";
-import { NOTIFICATION_JOB_OPTIONS, RELEASE_BACKFILL_JOB_OPTIONS, REPO_POLL_JOB_OPTIONS } from "./names.js";
+import {
+  NOTIFICATION_JOB_OPTIONS,
+  RELEASE_BACKFILL_JOB_OPTIONS,
+  REPO_POLL_JOB_OPTIONS,
+} from "./names.js";
 import { attachWorkerListeners, deduplicatedJobOptions, enqueueDeduplicated } from "./queues.js";
 import { rateLimitDelayMs } from "./rate-limit.js";
 
@@ -20,7 +24,10 @@ describe("job options retention bounds", () => {
   });
 
   it("caps removeOnFail count on notification job options", () => {
-    expect(NOTIFICATION_JOB_OPTIONS.removeOnFail).toStrictEqual({ age: 7 * 24 * 3600, count: 5000 });
+    expect(NOTIFICATION_JOB_OPTIONS.removeOnFail).toStrictEqual({
+      age: 7 * 24 * 3600,
+      count: 5000,
+    });
     expect(DEPS_NOTIFY_JOB_OPTIONS.removeOnFail).toStrictEqual({ age: 7 * 24 * 3600, count: 5000 });
   });
 });
@@ -63,7 +70,9 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
     const queue = {
       add: vi.fn(async () => ({}) as never),
       getDeduplicationJobId: vi.fn(async () => "42"),
-      getJob: vi.fn(async () => ({ getState: async () => "prioritized", updateData, changePriority }) as never),
+      getJob: vi.fn(
+        async () => ({ getState: async () => "prioritized", updateData, changePriority }) as never,
+      ),
     };
     await enqueueDeduplicated({
       queue,
@@ -84,7 +93,9 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
     const queue = {
       add: vi.fn(async () => ({}) as never),
       getDeduplicationJobId: vi.fn(async () => "42"),
-      getJob: vi.fn(async () => ({ getState: async () => "delayed", updateData, changePriority }) as never),
+      getJob: vi.fn(
+        async () => ({ getState: async () => "delayed", updateData, changePriority }) as never,
+      ),
     };
     await enqueueDeduplicated({
       queue,
@@ -97,7 +108,11 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
     expect(updateData).toHaveBeenCalledOnce();
     expect(changePriority).not.toHaveBeenCalled();
 
-    queue.getJob.mockResolvedValueOnce({ getState: async () => "active", updateData, changePriority } as never);
+    queue.getJob.mockResolvedValueOnce({
+      getState: async () => "active",
+      updateData,
+      changePriority,
+    } as never);
     await enqueueDeduplicated({
       queue,
       name: "poll-repository",
@@ -108,7 +123,11 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
     });
     expect(queue.add).not.toHaveBeenCalled();
 
-    queue.getJob.mockResolvedValueOnce({ getState: async () => "active", updateData, changePriority } as never);
+    queue.getJob.mockResolvedValueOnce({
+      getState: async () => "active",
+      updateData,
+      changePriority,
+    } as never);
     await enqueueDeduplicated({
       queue,
       name: "poll-repository",

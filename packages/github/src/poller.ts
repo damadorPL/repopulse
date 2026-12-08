@@ -71,7 +71,12 @@ export interface ValidateAndFetchRepoResult {
 
 export type PollRepoReleasesResult =
   | { status: "NOT_MODIFIED"; etag: string | null; releases: []; rateLimitRemaining: number | null }
-  | { status: "UPDATED"; etag: string | null; releases: MappedRelease[]; rateLimitRemaining: number | null };
+  | {
+      status: "UPDATED";
+      etag: string | null;
+      releases: MappedRelease[];
+      rateLimitRemaining: number | null;
+    };
 
 export interface FetchReleasesPageResult {
   /** Published releases on this page, newest first (drafts removed). */
@@ -178,7 +183,11 @@ export const toRateLimitError = (error: unknown): GitHubRateLimitError | null =>
 };
 
 /** Converts Octokit HTTP errors into typed domain errors; re-throws everything else. */
-export const rethrowGitHubError: (error: unknown, owner: string, name: string) => never = (error, owner, name) => {
+export const rethrowGitHubError: (error: unknown, owner: string, name: string) => never = (
+  error,
+  owner,
+  name,
+) => {
   const rateLimited = toRateLimitError(error);
   if (rateLimited) {
     throw rateLimited;
@@ -249,7 +258,10 @@ export const pollRepoReleases = async (params: {
       owner,
       repo: name,
       per_page: RELEASES_PAGE_SIZE,
-      headers: lastEtag !== undefined && lastEtag !== null && lastEtag !== "" ? { "If-None-Match": lastEtag } : {},
+      headers:
+        lastEtag !== undefined && lastEtag !== null && lastEtag !== ""
+          ? { "If-None-Match": lastEtag }
+          : {},
       ...(params.signal ? { request: { signal: params.signal } } : {}),
     });
     return {

@@ -6,14 +6,14 @@
 
 ## Files
 
-| Concern | File |
-| --- | --- |
-| HTTP server (`GET /health`, `POST /v1/lock`), auth & body limits | `apps/deps-sandbox/src/{app,server}.ts` |
-| Job runner, temp dir lifecycle, risky config detection & deletion, timeouts | `apps/deps-sandbox/src/run-lock.ts` |
-| Package manager argument arrays, name/version validation, format checks | `apps/deps-sandbox/src/commands.ts` |
-| Tool version probes (`npm --version`, etc.) | `apps/deps-sandbox/src/tools.ts` |
-| Structured Pino logger | `apps/deps-sandbox/src/logger.ts` |
-| Container entrypoint (`env -i` allowlist) & Debian image | `apps/deps-sandbox/{docker-entrypoint.sh,Dockerfile}` |
+| Concern                                                                     | File                                                  |
+| --------------------------------------------------------------------------- | ----------------------------------------------------- |
+| HTTP server (`GET /health`, `POST /v1/lock`), auth & body limits            | `apps/deps-sandbox/src/{app,server}.ts`               |
+| Job runner, temp dir lifecycle, risky config detection & deletion, timeouts | `apps/deps-sandbox/src/run-lock.ts`                   |
+| Package manager argument arrays, name/version validation, format checks     | `apps/deps-sandbox/src/commands.ts`                   |
+| Tool version probes (`npm --version`, etc.)                                 | `apps/deps-sandbox/src/tools.ts`                      |
+| Structured Pino logger                                                      | `apps/deps-sandbox/src/logger.ts`                     |
+| Container entrypoint (`env -i` allowlist) & Debian image                    | `apps/deps-sandbox/{docker-entrypoint.sh,Dockerfile}` |
 
 ## Rules
 
@@ -31,13 +31,13 @@ See [../CONTRACTS.md](../CONTRACTS.md#sandbox-http-contract) for the full `POST 
 
 ## Supported Package Manager Commands (`commands.ts`)
 
-| Manager | Command (`cwd` = workspace root) | `LOCKFILE_ONLY` variant | Supported lockfile formats |
-| --- | --- | --- | --- |
-| `NPM` | `npm install --package-lock-only --ignore-scripts --no-audit --no-fund` | `npm update --package-lock-only … <names>` | `package-lock.json` v2 / v3, `npm-shrinkwrap.json` (v1 refused) |
-| `PNPM` | `pnpm install --no-frozen-lockfile --lockfile-only --ignore-scripts --ignore-pnpmfile` | `pnpm update [--recursive] --no-save --lockfile-only … <names>` | `pnpm-lock.yaml` major `9` |
-| `BUN` | `bun install --lockfile-only --ignore-scripts --no-env-file` | `bun update [--recursive] --lockfile-only … <names>`, restore manifests, then `bun install …` | `bun.lock` text v1 / v2 |
-| `UV` | `uv lock --upgrade-package <name>==<version> …` | same | `uv.lock` `version = 1` |
-| `POETRY` | `poetry --no-plugins --no-interaction --no-ansi lock` | `poetry --no-plugins --no-interaction --no-ansi update --lock <names>` | `poetry.lock` `lock-version = "2.x"` |
+| Manager  | Command (`cwd` = workspace root)                                                       | `LOCKFILE_ONLY` variant                                                                       | Supported lockfile formats                                      |
+| -------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `NPM`    | `npm install --package-lock-only --ignore-scripts --no-audit --no-fund`                | `npm update --package-lock-only … <names>`                                                    | `package-lock.json` v2 / v3, `npm-shrinkwrap.json` (v1 refused) |
+| `PNPM`   | `pnpm install --no-frozen-lockfile --lockfile-only --ignore-scripts --ignore-pnpmfile` | `pnpm update [--recursive] --no-save --lockfile-only … <names>`                               | `pnpm-lock.yaml` major `9`                                      |
+| `BUN`    | `bun install --lockfile-only --ignore-scripts --no-env-file`                           | `bun update [--recursive] --lockfile-only … <names>`, restore manifests, then `bun install …` | `bun.lock` text v1 / v2                                         |
+| `UV`     | `uv lock --upgrade-package <name>==<version> …`                                        | same                                                                                          | `uv.lock` `version = 1`                                         |
+| `POETRY` | `poetry --no-plugins --no-interaction --no-ansi lock`                                  | `poetry --no-plugins --no-interaction --no-ansi update --lock <names>`                        | `poetry.lock` `lock-version = "2.x"`                            |
 
 ## Image, Hardening & Egress
 

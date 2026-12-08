@@ -16,7 +16,13 @@
     "build": {
       "dependsOn": ["db:generate", "^db:generate", "^build"],
       "env": ["SKIP_TYPECHECK"],
-      "inputs": ["$TURBO_DEFAULT$", "!.env*", "!**/*.test.ts", "!**/*.test.tsx", "!**/*.test-data.ts"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!.env*",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!**/*.test-data.ts"
+      ],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
     "dev": {

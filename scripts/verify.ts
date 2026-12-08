@@ -95,7 +95,9 @@ export const parseVerifyArgs = (argv: readonly string[]): VerifyCliOptions => {
       for (const candidate of parsed) {
         const match = DEFAULT_VERIFY_STEPS.find((step) => step.id === candidate);
         if (!match) {
-          throw new Error(`Unknown verify step "${candidate}". Valid steps: ${[...SELECTABLE_STEP_IDS].join(", ")}`);
+          throw new Error(
+            `Unknown verify step "${candidate}". Valid steps: ${[...SELECTABLE_STEP_IDS].join(", ")}`,
+          );
         }
         validated.push(match.id);
       }
@@ -129,7 +131,11 @@ export const buildVerifyPlan = (options: VerifyCliOptions): VerifyStep[] => {
 
 const runPnpmCommand = (pnpmArgs: readonly string[], cwd: string): number => {
   const npmExecPath = process.env.npm_execpath;
-  if (npmExecPath !== undefined && npmExecPath.length > 0 && /\.(?:cjs|mjs|js)$/iu.test(npmExecPath)) {
+  if (
+    npmExecPath !== undefined &&
+    npmExecPath.length > 0 &&
+    /\.(?:cjs|mjs|js)$/iu.test(npmExecPath)
+  ) {
     const res = spawnSync(process.execPath, [npmExecPath, ...pnpmArgs], {
       cwd,
       stdio: "inherit",
@@ -253,7 +259,9 @@ const isDirectExecution = (metaUrl: string): boolean => {
     return false;
   }
   const entryUrl = pathToFileURL(path.resolve(entry)).href;
-  return process.platform === "win32" ? entryUrl.toLowerCase() === metaUrl.toLowerCase() : entryUrl === metaUrl;
+  return process.platform === "win32"
+    ? entryUrl.toLowerCase() === metaUrl.toLowerCase()
+    : entryUrl === metaUrl;
 };
 
 if (isDirectExecution(import.meta.url)) {

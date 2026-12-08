@@ -52,7 +52,9 @@ describe("feed queries", () => {
           {
             OR: [
               { isPrerelease: false },
-              { repository: { subscriptions: { some: { userId: USER, includePrereleases: true } } } },
+              {
+                repository: { subscriptions: { some: { userId: USER, includePrereleases: true } } },
+              },
             ],
           },
           // Releases for "Releases only" and "Releases + tags", tags for "Releases + tags", and commits
@@ -62,12 +64,16 @@ describe("feed queries", () => {
               {
                 source: "RELEASE",
                 repository: {
-                  subscriptions: { some: { userId: USER, trackMode: { in: ["RELEASES", "TAGS_AND_COMMITS"] } } },
+                  subscriptions: {
+                    some: { userId: USER, trackMode: { in: ["RELEASES", "TAGS_AND_COMMITS"] } },
+                  },
                 },
               },
               {
                 source: "TAG",
-                repository: { subscriptions: { some: { userId: USER, trackMode: "TAGS_AND_COMMITS" } } },
+                repository: {
+                  subscriptions: { some: { userId: USER, trackMode: "TAGS_AND_COMMITS" } },
+                },
               },
               {
                 source: "COMMIT",
@@ -93,7 +99,9 @@ describe("feed queries", () => {
 
     it("filters by tag through the user's own subscription", () => {
       const where = buildFeedWhere(USER, { tagSlug: "critical" });
-      expect(where.AND).toStrictEqual([visibleReleasesWhere(USER, { tags: { some: { tag: { slug: "critical" } } } })]);
+      expect(where.AND).toStrictEqual([
+        visibleReleasesWhere(USER, { tags: { some: { tag: { slug: "critical" } } } }),
+      ]);
     });
 
     it("combines repository, unread, semver and search filters", () => {
@@ -115,7 +123,11 @@ describe("feed queries", () => {
         { title: contains },
         { bodyMarkdown: contains },
         { repository: { fullName: contains } },
-        { repository: { subscriptions: { some: { userId: USER, tags: { some: { tag: { name: contains } } } } } } },
+        {
+          repository: {
+            subscriptions: { some: { userId: USER, tags: { some: { tag: { name: contains } } } } },
+          },
+        },
       ]);
     });
 
@@ -141,11 +153,17 @@ describe("feed queries", () => {
     it("continues strictly after the cursor row in either direction with an outer bound (no skip: 1)", () => {
       expect(afterCursorWhere(row, "desc")).toStrictEqual({
         publishedAt: { lte: row.publishedAt },
-        OR: [{ publishedAt: { lt: row.publishedAt } }, { publishedAt: row.publishedAt, id: { lt: row.id } }],
+        OR: [
+          { publishedAt: { lt: row.publishedAt } },
+          { publishedAt: row.publishedAt, id: { lt: row.id } },
+        ],
       });
       expect(afterCursorWhere(row, "asc")).toStrictEqual({
         publishedAt: { gte: row.publishedAt },
-        OR: [{ publishedAt: { gt: row.publishedAt } }, { publishedAt: row.publishedAt, id: { gt: row.id } }],
+        OR: [
+          { publishedAt: { gt: row.publishedAt } },
+          { publishedAt: row.publishedAt, id: { gt: row.id } },
+        ],
       });
     });
   });
@@ -186,19 +204,29 @@ describe("feed queries", () => {
     });
 
     it("computes nextCursor, defaults missing userState to isRead=true, and marks isMyVersion/newerThanMine", async () => {
-      const r1 = makeFeedRow({ id: "rel2", tagName: "v2.0.0", publishedAt: new Date("2026-11-02T00:00:00Z") });
+      const r1 = makeFeedRow({
+        id: "rel2",
+        tagName: "v2.0.0",
+        publishedAt: new Date("2026-11-02T00:00:00Z"),
+      });
       const r2 = makeFeedRow({
         id: "rel1",
         tagName: "v1.0.0",
         publishedAt: new Date("2026-11-01T00:00:00Z"),
         userStates: [{ isRead: false }],
       });
-      const r3 = makeFeedRow({ id: "rel0", tagName: "v0.9.0", publishedAt: new Date("2026-10-01T00:00:00Z") });
+      const r3 = makeFeedRow({
+        id: "rel0",
+        tagName: "v0.9.0",
+        publishedAt: new Date("2026-10-01T00:00:00Z"),
+      });
 
       // 1st call: feed rows (limit clamped to 2 -> take 3). 2nd call: anchor rows for markNewerThanMine (flat SAOP).
       prisma.release.findMany
         .mockResolvedValueOnce([r1, r2, r3])
-        .mockResolvedValueOnce([{ repositoryId: "repo1", tagName: "v1.0.0", publishedAt: r2.publishedAt }]);
+        .mockResolvedValueOnce([
+          { repositoryId: "repo1", tagName: "v1.0.0", publishedAt: r2.publishedAt },
+        ]);
 
       const page = await getReleaseFeed({ userId: USER, limit: 2 });
       const [feedCall, anchorCall] = prisma.release.findMany.mock.calls;
@@ -234,7 +262,10 @@ describe("feed queries", () => {
       );
 
       const row = makeFeedRow({ bodyMarkdown: "# Changelog" });
-      row.repository = { ...row.repository, lastPolledAt: new Date("2026-11-03T00:00:00Z") } as never;
+      row.repository = {
+        ...row.repository,
+        lastPolledAt: new Date("2026-11-03T00:00:00Z"),
+      } as never;
       prisma.release.findFirst.mockResolvedValueOnce(row);
       prisma.release.findMany.mockResolvedValueOnce([]);
 
@@ -282,7 +313,14 @@ describe("feed queries", () => {
       const data = await getDashboardData(USER);
       expect(data.totalUnread).toBe(4);
       expect(data.tags).toStrictEqual([
-        { id: "t1", name: "Core", slug: "core", colorHex: "#EF4444", repositoryCount: 2, unreadCount: 4 },
+        {
+          id: "t1",
+          name: "Core",
+          slug: "core",
+          colorHex: "#EF4444",
+          repositoryCount: 2,
+          unreadCount: 4,
+        },
       ]);
       expect(data.unreadByRepository.map((r) => r.repositoryId)).toStrictEqual(["repo1", "repo2"]);
     });
@@ -295,7 +333,13 @@ describe("feed queries", () => {
       expect(prisma.userReleaseState.findMany).not.toHaveBeenCalled();
 
       prisma.tag.findMany.mockResolvedValueOnce([
-        { id: "t1", name: "Core", slug: "core", colorHex: "#EF4444", subscriptions: [{ subscriptionId: "sub1" }] },
+        {
+          id: "t1",
+          name: "Core",
+          slug: "core",
+          colorHex: "#EF4444",
+          subscriptions: [{ subscriptionId: "sub1" }],
+        },
       ]);
       prisma.userSubscription.findMany.mockResolvedValueOnce([
         {
@@ -341,7 +385,13 @@ describe("feed queries", () => {
   describe("getUserFeedContext & flat feed queries", () => {
     const setupFeedContext = async () => {
       prisma.tag.findMany.mockResolvedValueOnce([
-        { id: "t1", name: "Core", slug: "core", colorHex: "#EF4444", subscriptions: [{ subscriptionId: "sub1" }] },
+        {
+          id: "t1",
+          name: "Core",
+          slug: "core",
+          colorHex: "#EF4444",
+          subscriptions: [{ subscriptionId: "sub1" }],
+        },
       ]);
       prisma.userSubscription.findMany.mockResolvedValueOnce([
         {
@@ -425,7 +475,11 @@ describe("feed queries", () => {
         subscriptions: ctx.subscriptionVisibility,
         repoContextById: ctx.repoContextById,
       });
-      expect(unreadPage.items[0]).toMatchObject({ id: "rel2", isRead: false, repository: { fullName: "acme/web" } });
+      expect(unreadPage.items[0]).toMatchObject({
+        id: "rel2",
+        isRead: false,
+        repository: { fullName: "acme/web" },
+      });
       expect(prisma.userReleaseState.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           orderBy: [{ release: { publishedAt: "desc" } }, { release: { id: "desc" } }],
@@ -433,15 +487,22 @@ describe("feed queries", () => {
       );
 
       prisma.userReleaseState.count.mockResolvedValueOnce(5);
-      await expect(countUnread(USER, { searchQuery: "acme" }, ctx.subscriptionVisibility)).resolves.toBe(5);
+      await expect(
+        countUnread(USER, { searchQuery: "acme" }, ctx.subscriptionVisibility),
+      ).resolves.toBe(5);
       expect(prisma.userReleaseState.count).toHaveBeenCalledWith({
         where: {
           userId: USER,
           isRead: false,
-          release: buildFeedWhereForSubscriptions(USER, { searchQuery: "acme" }, ctx.subscriptionVisibility, {
-            omitOnlyUnread: true,
-            assumeUserStateExists: true,
-          }),
+          release: buildFeedWhereForSubscriptions(
+            USER,
+            { searchQuery: "acme" },
+            ctx.subscriptionVisibility,
+            {
+              omitOnlyUnread: true,
+              assumeUserStateExists: true,
+            },
+          ),
         },
       });
     });
@@ -500,7 +561,11 @@ describe("feed queries", () => {
       expect(visibleReleasesWhereForSubscriptions(USER, [])).toBeNull();
       expect(buildFeedWhereForSubscriptions(USER, { tagSlug: "missing" }, subs)).toBeNull();
 
-      const filtered = buildFeedWhereForSubscriptions(USER, { tagSlug: "core", onlyUnread: true }, subs);
+      const filtered = buildFeedWhereForSubscriptions(
+        USER,
+        { tagSlug: "core", onlyUnread: true },
+        subs,
+      );
       expect(filtered).toStrictEqual({
         AND: [
           {
@@ -607,7 +672,9 @@ describe("feed queries", () => {
       expect(sqlObj.sql).toContain("r.\"searchVector\" @@ (websearch_to_tsquery('english',");
       expect(sqlObj.sql).toContain("websearch_to_tsquery('simple',");
       expect(sqlObj.sql).not.toContain("bodyMarkdown");
-      expect(sqlObj.values).toStrictEqual(expect.arrayContaining(["100%_test\\q", "%100\\%\\_test\\\\q%", "MAJOR"]));
+      expect(sqlObj.values).toStrictEqual(
+        expect.arrayContaining(["100%_test\\q", "%100\\%\\_test\\\\q%", "MAJOR"]),
+      );
     });
 
     it("hydrates FTS matches in $queryRaw order with tagName/title ILIKE fallback", async () => {
@@ -636,10 +703,9 @@ describe("feed queries", () => {
 
     it("uses searchVector + websearch_to_tsquery in findSearchUnreadReleaseIds without bodyMarkdown ILIKE", async () => {
       queryRaw.mockResolvedValueOnce([{ id: "r-unread-1" }, { id: "r-unread-2" }]);
-      await expect(findSearchUnreadReleaseIds(USER, { searchQuery: "security fix" }, [ftsSub])).resolves.toStrictEqual([
-        "r-unread-1",
-        "r-unread-2",
-      ]);
+      await expect(
+        findSearchUnreadReleaseIds(USER, { searchQuery: "security fix" }, [ftsSub]),
+      ).resolves.toStrictEqual(["r-unread-1", "r-unread-2"]);
       const [firstCall] = queryRaw.mock.calls;
       const idsSql = firstCall?.[0] as { sql: string; values: unknown[] };
       expect(idsSql.sql).toContain("r.\"searchVector\" @@ (websearch_to_tsquery('english',");
@@ -711,7 +777,9 @@ describe("feed queries", () => {
       const repos = await loadTrackedRepositories(USER);
       const [subCall] = prisma.userSubscription.findMany.mock.calls;
       const repoSelect = subCall?.[0]?.select?.repository?.select as Record<string, unknown>;
-      expect(Object.keys(repoSelect)).toStrictEqual(expect.not.arrayContaining(["_count", "releases"]));
+      expect(Object.keys(repoSelect)).toStrictEqual(
+        expect.not.arrayContaining(["_count", "releases"]),
+      );
       expect(prisma.release.groupBy).toHaveBeenCalledWith({
         by: ["repositoryId"],
         where: { repositoryId: { in: ["repo1"] }, isDraft: false, source: "RELEASE" },

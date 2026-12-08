@@ -39,7 +39,12 @@ export interface ReadCandidate {
 }
 
 export type ReadAccess =
-  | { kind: "ok"; candidates: ReadCandidate[]; installationId: number | null; app: AppContext | null }
+  | {
+      kind: "ok";
+      candidates: ReadCandidate[];
+      installationId: number | null;
+      app: AppContext | null;
+    }
   | { kind: "private-without-app"; message: string };
 
 export interface AccessProject {
@@ -86,7 +91,10 @@ export class GitHubAccess {
       if (!settings) {
         return null;
       }
-      return { auth: { appId: settings.appId, privateKey: settings.privateKey }, slug: settings.slug };
+      return {
+        auth: { appId: settings.appId, privateKey: settings.privateKey },
+        slug: settings.slug,
+      };
     } catch (error) {
       if (error instanceof GitHubAppKeyUnreadableError) {
         this.log.warn(error.message);
@@ -98,7 +106,9 @@ export class GitHubAccess {
 
   private appOctokit(app: AppContext): Octokit {
     // Keyed by a hash of id + key: a re-entered key gets a new client, and the key itself is never a map key.
-    const key = createHash("sha256").update(`${app.auth.appId}\0${app.auth.privateKey}`).digest("hex");
+    const key = createHash("sha256")
+      .update(`${app.auth.appId}\0${app.auth.privateKey}`)
+      .digest("hex");
     let octokit = this.appOctokits.get(key);
     if (!octokit) {
       octokit = this.github.createAppOctokit(app.auth);
@@ -120,7 +130,9 @@ export class GitHubAccess {
     options: { strict?: boolean } = {},
   ): Promise<number | null> {
     try {
-      const found = await this.github.getRepoInstallation(app.auth, owner, name, { octokit: this.appOctokit(app) });
+      const found = await this.github.getRepoInstallation(app.auth, owner, name, {
+        octokit: this.appOctokit(app),
+      });
       return found?.installationId ?? null;
     } catch (error) {
       if (error instanceof GitHubAppAuthError && options.strict !== true) {
@@ -146,7 +158,10 @@ export class GitHubAccess {
     const { token, expiresAt } = await this.github.createInstallationToken(
       app.auth,
       installationId,
-      { repositoryIds: [Number(githubRepoId)], permissions: scope === "read" ? READ_PERMISSIONS : WRITE_PERMISSIONS },
+      {
+        repositoryIds: [Number(githubRepoId)],
+        permissions: scope === "read" ? READ_PERMISSIONS : WRITE_PERMISSIONS,
+      },
       { octokit: this.appOctokit(app) },
     );
     this.tokens.set(key, { token, expiresAt: expiresAt.getTime() });
@@ -178,7 +193,12 @@ export class GitHubAccess {
       const installationId = await this.installation(app, project.owner, project.name);
       if (installationId !== null) {
         try {
-          const token = await this.installationToken(app, installationId, project.githubRepoId, "read");
+          const token = await this.installationToken(
+            app,
+            installationId,
+            project.githubRepoId,
+            "read",
+          );
           return { kind: "ok", candidates: [{ source: "app", token }], installationId, app };
         } catch (error) {
           if (!(error instanceof GitHubAppInstallationError)) {

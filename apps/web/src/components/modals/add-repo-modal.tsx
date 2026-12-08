@@ -23,7 +23,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { feedHref } from "@/lib/feed-filters";
 import { isExpandedCombobox } from "@/lib/repo-paths";
-import { NOTHING_TRACKED_MESSAGE, PATHS_OPTION, TRACK_MODE_OPTIONS, tracksSomething } from "@/lib/track-modes";
+import {
+  NOTHING_TRACKED_MESSAGE,
+  PATHS_OPTION,
+  TRACK_MODE_OPTIONS,
+  tracksSomething,
+} from "@/lib/track-modes";
 import type { TrackModeValue } from "@/lib/track-modes";
 import { cn } from "@/lib/utils";
 import { validateWatchedPaths } from "@/lib/watched-paths";
@@ -119,7 +124,9 @@ const TrackingChoicesFieldset = ({
       id="add-repo-tracking-help"
       className={cn("text-xs", tracksAnything ? "text-muted-foreground" : "text-destructive")}
     >
-      {tracksAnything ? "Pick releases or releases + tags, files / folders, or both." : NOTHING_TRACKED_MESSAGE}
+      {tracksAnything
+        ? "Pick releases or releases + tags, files / folders, or both."
+        : NOTHING_TRACKED_MESSAGE}
     </p>
   </fieldset>
 );
@@ -155,7 +162,9 @@ const TagSelectorFieldset = ({
               }}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
-                selected ? "border-foreground/40 bg-secondary font-medium" : "text-muted-foreground hover:bg-accent",
+                selected
+                  ? "border-foreground/40 bg-secondary font-medium"
+                  : "text-muted-foreground hover:bg-accent",
               )}
             >
               <TagDot color={tag.colorHex} />
@@ -182,7 +191,11 @@ const isAddRepoSubmitDisabled = ({
   tracksPaths: boolean;
   pathsCount: number;
   pathsDraft: string;
-}): boolean => pending || !repo.trim() || !tracksAnything || (tracksPaths && pathsCount === 0 && !pathsDraft.trim());
+}): boolean =>
+  pending ||
+  !repo.trim() ||
+  !tracksAnything ||
+  (tracksPaths && pathsCount === 0 && !pathsDraft.trim());
 
 const RepoSlugField = ({
   inputRef,
@@ -252,8 +265,8 @@ const AddRepoWatchedPathsSection = ({
       describedBy="add-repo-paths-help"
     />
     <p id="add-repo-paths-help" className="text-xs text-muted-foreground">
-      Type to search the default branch, or browse its folders. A folder matches every file inside it. Each commit that
-      changes a watched path shows up with its changed files.
+      Type to search the default branch, or browse its folders. A folder matches every file inside
+      it. Each commit that changes a watched path shows up with its changed files.
     </p>
   </div>
 );
@@ -324,7 +337,9 @@ export const AddRepoModal = ({
   };
 
   const toggleTag = (id: string) => {
-    setTagIds((current) => (current.includes(id) ? current.filter((t) => t !== id) : [...current, id]));
+    setTagIds((current) =>
+      current.includes(id) ? current.filter((t) => t !== id) : [...current, id],
+    );
   };
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -415,7 +430,8 @@ export const AddRepoModal = ({
           <DialogHeader>
             <DialogTitle>Track a repository</DialogTitle>
             <DialogDescription>
-              Paste a GitHub URL or <code className="text-xs">owner/repo</code>, then choose what to follow.
+              Paste a GitHub URL or <code className="text-xs">owner/repo</code>, then choose what to
+              follow.
             </DialogDescription>
           </DialogHeader>
 

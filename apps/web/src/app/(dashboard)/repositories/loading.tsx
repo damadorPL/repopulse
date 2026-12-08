@@ -2,7 +2,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 /** Loading skeleton for the tracked repositories list page. */
 const RepositoriesLoading = () => (
-  <div className="mx-auto max-w-5xl space-y-5" aria-busy="true" aria-label="Loading tracked repositories">
+  <div
+    className="mx-auto max-w-5xl space-y-5"
+    aria-busy="true"
+    aria-label="Loading tracked repositories"
+  >
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="space-y-2">
         <Skeleton className="h-7 w-48" />

@@ -7,7 +7,13 @@ import { prisma } from "@repopulse/db";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
 import { HEX_COLOR_RE, TAG_NAME_MAX_LENGTH, tagSlug } from "@/lib/tags";
-import { fail, invalidInput, isUniqueConstraintError, ok, toActionError } from "@/server/action-result";
+import {
+  fail,
+  invalidInput,
+  isUniqueConstraintError,
+  ok,
+  toActionError,
+} from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
 import type { TagPill } from "@/server/queries/feed";
 
@@ -28,13 +34,17 @@ const assignTagsInput = z.object({ subscriptionId: id, tagIds: z.array(id).max(5
 
 const tagSelect = { id: true, name: true, slug: true, colorHex: true } as const;
 
-const duplicate = (name: string): ActionResult<never> => fail("CONFLICT", `You already have a tag named "${name}".`);
+const duplicate = (name: string): ActionResult<never> =>
+  fail("CONFLICT", `You already have a tag named "${name}".`);
 
 const revalidateDashboard = (): void => {
   revalidatePath("/", "layout");
 };
 
-export const createTagAction = async (input: { name: string; colorHex: string }): Promise<ActionResult<TagPill>> => {
+export const createTagAction = async (input: {
+  name: string;
+  colorHex: string;
+}): Promise<ActionResult<TagPill>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = createTagInput.safeParse(input);
@@ -44,7 +54,12 @@ export const createTagAction = async (input: { name: string; colorHex: string })
 
     const slug = tagSlug(parsed.data.name);
     const tag = await prisma.tag.create({
-      data: { userId: user.id, name: parsed.data.name, slug, colorHex: parsed.data.colorHex.toUpperCase() },
+      data: {
+        userId: user.id,
+        name: parsed.data.name,
+        slug,
+        colorHex: parsed.data.colorHex.toUpperCase(),
+      },
       select: tagSelect,
     });
     revalidateDashboard();
@@ -95,7 +110,9 @@ export const updateTagAction = async (input: {
 };
 
 /** Deletes the tag; its `SubscriptionTag` links cascade and notification rules fall back to `tagId = null`. */
-export const deleteTagAction = async (input: { tagId: string }): Promise<ActionResult<{ tagId: string }>> => {
+export const deleteTagAction = async (input: {
+  tagId: string;
+}): Promise<ActionResult<{ tagId: string }>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = deleteTagInput.safeParse(input);
@@ -103,7 +120,9 @@ export const deleteTagAction = async (input: { tagId: string }): Promise<ActionR
       return invalidInput(parsed.error);
     }
 
-    const { count } = await prisma.tag.deleteMany({ where: { id: parsed.data.tagId, userId: user.id } });
+    const { count } = await prisma.tag.deleteMany({
+      where: { id: parsed.data.tagId, userId: user.id },
+    });
     if (count === 0) {
       return fail("NOT_FOUND", "Tag not found.");
     }
@@ -138,7 +157,10 @@ export const assignTagsAction = async (input: {
         return fail("NOT_FOUND", "Subscription not found.");
       }
 
-      const tags = await tx.tag.findMany({ where: { id: { in: tagIds }, userId: user.id }, select: tagSelect });
+      const tags = await tx.tag.findMany({
+        where: { id: { in: tagIds }, userId: user.id },
+        select: tagSelect,
+      });
       if (tags.length !== tagIds.length) {
         return fail("NOT_FOUND", "One or more tags no longer exist. Refresh and try again.");
       }

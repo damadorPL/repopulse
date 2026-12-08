@@ -52,7 +52,9 @@ export interface DispatchResult {
  * Public URL of the web app: `APP_BASE_URL`, falling back to legacy `AUTH_URL`/`NEXTAUTH_URL`. A bare
  * domain (Coolify's `SERVICE_FQDN_*` may come without a scheme) gets `https://`.
  */
-export const resolveAppBaseUrl = (env: Record<string, string | undefined> = process.env): string => {
+export const resolveAppBaseUrl = (
+  env: Record<string, string | undefined> = process.env,
+): string => {
   const candidate = [env.APP_BASE_URL, env.AUTH_URL, env.NEXTAUTH_URL]
     .map((v) => v?.trim())
     .find((v): v is string => v !== undefined && v.length > 0);
@@ -67,7 +69,11 @@ export const releaseReaderUrl = (appBaseUrl: string, releaseId: string): string 
 
 export { SMTP_NOT_CONFIGURED_MESSAGE } from "./delivery-helpers.js";
 
-const formatReleaseWebhookRequest = (channel: WebhookChannel, url: string, ctx: MessageContext): PreparedRequest => {
+const formatReleaseWebhookRequest = (
+  channel: WebhookChannel,
+  url: string,
+  ctx: MessageContext,
+): PreparedRequest => {
   switch (channel) {
     case "DISCORD_WEBHOOK": {
       return jsonRequest(url, formatDiscordPayload(ctx));
@@ -88,7 +94,9 @@ const formatReleaseWebhookRequest = (channel: WebhookChannel, url: string, ctx: 
     }
     default: {
       const exhaustive: never = channel;
-      throw new NotificationDeliveryError(`Unsupported webhook channel: ${String(exhaustive)}`, { permanent: true });
+      throw new NotificationDeliveryError(`Unsupported webhook channel: ${String(exhaustive)}`, {
+        permanent: true,
+      });
     }
   }
 };
@@ -149,5 +157,9 @@ export const buildTestRelease = (now = new Date()) => ({
     publishedAt: now,
     source: "RELEASE" as const,
   },
-  repository: { fullName: "repopulse/test-release", htmlUrl: "https://github.com", avatarUrl: null },
+  repository: {
+    fullName: "repopulse/test-release",
+    htmlUrl: "https://github.com",
+    avatarUrl: null,
+  },
 });

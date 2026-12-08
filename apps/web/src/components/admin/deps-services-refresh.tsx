@@ -67,7 +67,10 @@ export const DepsServicesRefresh = ({ workerRunning }: { workerRunning: boolean 
       className="h-7 gap-1.5 px-2 text-xs text-muted-foreground"
       aria-label="Refresh service healthchecks"
     >
-      <RefreshCwIcon className={cn("size-3.5", pending && "motion-safe:animate-spin")} aria-hidden />
+      <RefreshCwIcon
+        className={cn("size-3.5", pending && "motion-safe:animate-spin")}
+        aria-hidden
+      />
       Refresh
     </Button>
   );

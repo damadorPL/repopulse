@@ -6,7 +6,11 @@ import { deepEqual, isRecord, normalizePypiName } from "../util.js";
 import { applyReplacements, assertSafeSpec, ManifestRewriteError } from "./common.js";
 import type { ManifestEdit, SpanReplacement } from "./common.js";
 
-const setAtPath = (root: unknown, path: readonly (string | number)[], update: (value: string) => string): boolean => {
+const setAtPath = (
+  root: unknown,
+  path: readonly (string | number)[],
+  update: (value: string) => string,
+): boolean => {
   let node: unknown = root;
   for (let i = 0; i < path.length - 1; i += 1) {
     const key = path[i];
@@ -30,14 +34,19 @@ const setAtPath = (root: unknown, path: readonly (string | number)[], update: (v
   return false;
 };
 
-const stripBom = (value: string): string => (value.codePointAt(0) === 0xfe_ff ? value.slice(1) : value);
+const stripBom = (value: string): string =>
+  value.codePointAt(0) === 0xfe_ff ? value.slice(1) : value;
 
 /**
  * Applies `edits` to a `pyproject.toml` (PEP 621 / PEP 735 / uv / Poetry tables). Every dependency matching name
  * (normalized), kind, group and `from` is changed. Throws {@link ManifestRewriteError} when one is missing, stale
  * or not rewritable, or when the re-parsed TOML differs from the original in anything but the planned specs.
  */
-export const rewritePyproject = (text: string, edits: readonly ManifestEdit[], path = "pyproject.toml"): string => {
+export const rewritePyproject = (
+  text: string,
+  edits: readonly ManifestEdit[],
+  path = "pyproject.toml",
+): string => {
   const manifest = parsePyproject(text, path);
   const replacements: SpanReplacement[] = [];
   const planned: { valuePath: (string | number)[]; start: number; end: number; to: string }[] = [];
@@ -45,7 +54,10 @@ export const rewritePyproject = (text: string, edits: readonly ManifestEdit[], p
     assertSafeSpec(edit.to, path, /["'\\\n\r]/u);
     const name = normalizePypiName(edit.name);
     const byKey = manifest.dependencies.filter(
-      (dependency) => dependency.name === name && dependency.kind === edit.kind && dependency.group === edit.group,
+      (dependency) =>
+        dependency.name === name &&
+        dependency.kind === edit.kind &&
+        dependency.group === edit.group,
     );
     if (byKey.length === 0) {
       throw new ManifestRewriteError(
@@ -54,9 +66,15 @@ export const rewritePyproject = (text: string, edits: readonly ManifestEdit[], p
         `${edit.name} (${edit.kind}${edit.group ? `/${edit.group}` : ""}) not found`,
       );
     }
-    const matching = byKey.filter((dependency) => dependency.declared === edit.from && dependency.supported);
+    const matching = byKey.filter(
+      (dependency) => dependency.declared === edit.from && dependency.supported,
+    );
     if (matching.length === 0) {
-      throw new ManifestRewriteError("STALE", path, `${edit.name} is "${byKey[0]?.declared}", expected "${edit.from}"`);
+      throw new ManifestRewriteError(
+        "STALE",
+        path,
+        `${edit.name} is "${byKey[0]?.declared}", expected "${edit.from}"`,
+      );
     }
     for (const dependency of matching) {
       if (!dependency.span) {
@@ -83,11 +101,19 @@ export const rewritePyproject = (text: string, edits: readonly ManifestEdit[], p
       (value) => value.slice(0, change.start) + change.to + value.slice(change.end),
     );
     if (!applied) {
-      throw new ManifestRewriteError("VERIFY_FAILED", path, `value at ${change.valuePath.join(".")} not found`);
+      throw new ManifestRewriteError(
+        "VERIFY_FAILED",
+        path,
+        `value at ${change.valuePath.join(".")} not found`,
+      );
     }
   }
   if (!deepEqual(expected, actual)) {
-    throw new ManifestRewriteError("VERIFY_FAILED", path, "the rewritten file differs from the plan");
+    throw new ManifestRewriteError(
+      "VERIFY_FAILED",
+      path,
+      "the rewritten file differs from the plan",
+    );
   }
   return next;
 };

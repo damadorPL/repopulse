@@ -53,14 +53,21 @@ export const isValidIgnorePattern = (pattern: string): boolean =>
 
 /** `true` when `versions` is a valid range in npm, PEP 440 or Poetry syntax. */
 const isValidIgnoreVersions = (versions: string): boolean =>
-  isValidRange("npm", versions) || isValidRange("pep440", versions) || isValidRange("poetry", versions);
+  isValidRange("npm", versions) ||
+  isValidRange("pep440", versions) ||
+  isValidRange("poetry", versions);
 
 /** Case-insensitive glob match; PyPI names (and the pattern) are PEP 503-normalized first. */
-export const ignorePatternMatches = (pattern: string, name: string, ecosystem: DependencyEcosystem): boolean => {
+export const ignorePatternMatches = (
+  pattern: string,
+  name: string,
+  ecosystem: DependencyEcosystem,
+): boolean => {
   if (pattern === "*") {
     return true;
   }
-  const normalize = (value: string): string => (ecosystem === "PYPI" ? normalizePypiName(value) : value.toLowerCase());
+  const normalize = (value: string): string =>
+    ecosystem === "PYPI" ? normalizePypiName(value) : value.toLowerCase();
   const leading = pattern.startsWith("*");
   const trailing = pattern.endsWith("*") && pattern.length > 1;
   const core = normalize(pattern.slice(leading ? 1 : 0, trailing ? -1 : undefined));
@@ -79,17 +86,16 @@ export const ignorePatternMatches = (pattern: string, name: string, ecosystem: D
 
 /** zod schema for one ignore rule (shared with the web settings form). */
 export const ignoreRuleSchema = z.strictObject({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(IGNORE_PATTERN_MAX_LENGTH)
-    .refine(isValidIgnorePattern, { error: "Use a package name; * is allowed only at the start and/or end" }),
+  name: z.string().trim().min(1).max(IGNORE_PATTERN_MAX_LENGTH).refine(isValidIgnorePattern, {
+    error: "Use a package name; * is allowed only at the start and/or end",
+  }),
   versions: z
     .string()
     .trim()
     .max(256)
-    .refine((value) => value === "" || isValidIgnoreVersions(value), { error: "Not a valid version range" })
+    .refine((value) => value === "" || isValidIgnoreVersions(value), {
+      error: "Not a valid version range",
+    })
     .optional()
     .transform((value) => (value === "" ? undefined : value)),
 });
@@ -123,7 +129,11 @@ const updateRank = (current: string, target: string, ecosystem: DependencyEcosys
  * the major changes (or the minor on `0.x`), `MINOR`, `PATCH` (any other release-segment change, PEP 440
  * post-releases), `PRERELEASE` when the target is a pre-release, `OTHER` when nothing comparable changed.
  */
-export const classifyUpdate = (current: string, target: string, ecosystem: DependencyEcosystem): SemverType => {
+export const classifyUpdate = (
+  current: string,
+  target: string,
+  ecosystem: DependencyEcosystem,
+): SemverType => {
   if (isPrereleaseVersion(ecosystem, target)) {
     return "PRERELEASE";
   }
@@ -220,7 +230,8 @@ export const requiresPythonOverlaps = (
     return true;
   }
   return PYTHON_PROBES.some(
-    (python) => pep440Satisfies(python, fileSpec) && pep440Satisfies(python, projectSpec, projectSyntax),
+    (python) =>
+      pep440Satisfies(python, fileSpec) && pep440Satisfies(python, projectSpec, projectSyntax),
   );
 };
 
@@ -230,7 +241,9 @@ const sameMajorMinor = (ecosystem: DependencyEcosystem, a: string, b: string): b
   return x !== null && y !== null && x.major === y.major && x.minor === y.minor;
 };
 
-const baseSelection = (partial: Partial<TargetSelection> & { status: SelectionStatus }): TargetSelection => ({
+const baseSelection = (
+  partial: Partial<TargetSelection> & { status: SelectionStatus },
+): TargetSelection => ({
   currentVersion: null,
   currentFromLockfile: false,
   wantedVersion: null,
@@ -268,7 +281,9 @@ const filterUsableCandidates = (
       projectPython !== null &&
       projectPython !== "" &&
       candidate.requiresPython !== null &&
-      !candidate.requiresPython.some((spec) => requiresPythonOverlaps(spec, projectPython, policy.requiresPythonSyntax))
+      !candidate.requiresPython.some((spec) =>
+        requiresPythonOverlaps(spec, projectPython, policy.requiresPythonSyntax),
+      )
     ) {
       return false;
     }
@@ -280,7 +295,10 @@ const applyIgnoreRules = (
   usable: readonly RegistryVersion[],
   dependency: PlanDependency,
   ignoreRules: readonly IgnoreRule[],
-  common: Pick<TargetSelection, "currentVersion" | "currentFromLockfile" | "wantedVersion" | "latestVersion">,
+  common: Pick<
+    TargetSelection,
+    "currentVersion" | "currentFromLockfile" | "wantedVersion" | "latestVersion"
+  >,
 ): { remaining: readonly RegistryVersion[] } | { ignored: TargetSelection } => {
   let remaining = usable;
   for (const rule of ignoreRules) {
@@ -288,10 +306,18 @@ const applyIgnoreRules = (
       continue;
     }
     if (rule.versions === undefined || rule.versions === "") {
-      return { ignored: baseSelection({ ...common, status: "IGNORED", reason: `Ignored by rule "${rule.name}"` }) };
+      return {
+        ignored: baseSelection({
+          ...common,
+          status: "IGNORED",
+          reason: `Ignored by rule "${rule.name}"`,
+        }),
+      };
     }
     const range = rule.versions;
-    remaining = remaining.filter((candidate) => !satisfiesRange(dependency.rangeSyntax, candidate.version, range));
+    remaining = remaining.filter(
+      (candidate) => !satisfiesRange(dependency.rangeSyntax, candidate.version, range),
+    );
   }
   return { remaining };
 };
@@ -314,7 +340,10 @@ const pickTargetInRange = (
     } else {
       const bump = bumpRange(rangeSyntax, declared, candidate.version);
       if (bump.outcome !== "blocked") {
-        return { target: candidate, newDeclared: bump.outcome === "bumped" ? bump.declared : declared };
+        return {
+          target: candidate,
+          newDeclared: bump.outcome === "bumped" ? bump.declared : declared,
+        };
       }
     }
   }
@@ -326,7 +355,10 @@ const finalizeSelection = (
   dependency: PlanDependency,
   policy: DepsPolicy,
   current: string,
-  common: Pick<TargetSelection, "currentVersion" | "currentFromLockfile" | "wantedVersion" | "latestVersion">,
+  common: Pick<
+    TargetSelection,
+    "currentVersion" | "currentFromLockfile" | "wantedVersion" | "latestVersion"
+  >,
   describe: (version: RegistryVersion | undefined) => Partial<TargetSelection>,
 ): TargetSelection => {
   const { ecosystem, declared, rangeSyntax } = dependency;
@@ -401,7 +433,13 @@ export const selectTarget = (
   const compare = (a: string, b: string): number => compareVersions(ecosystem, a, b);
 
   // Step 1.
-  const usable = filterUsableCandidates(candidates, ecosystem, policy, current, currentIsPrerelease);
+  const usable = filterUsableCandidates(
+    candidates,
+    ecosystem,
+    policy,
+    current,
+    currentIsPrerelease,
+  );
   const sortedUsable = usable.toSorted((a, b) => compare(a.version, b.version));
   const latestVersion = sortedUsable.at(-1)?.version ?? null;
   const wantedVersion = maxSatisfying(
@@ -409,7 +447,12 @@ export const selectTarget = (
     usable.map((c) => c.version),
     declared,
   );
-  const common = { currentVersion: current, currentFromLockfile: fromLockfile, wantedVersion, latestVersion };
+  const common = {
+    currentVersion: current,
+    currentFromLockfile: fromLockfile,
+    wantedVersion,
+    latestVersion,
+  };
 
   // Step 2.
   const ignoreOutcome = applyIgnoreRules(usable, dependency, policy.ignoreRules, common);
@@ -443,7 +486,9 @@ export const selectTarget = (
 
   // Step 4.
   const maxRank = LEVEL_RANK[policy.maxUpdateLevel];
-  const withinLevel = above.filter((candidate) => updateRank(current, candidate.version, ecosystem) <= maxRank);
+  const withinLevel = above.filter(
+    (candidate) => updateRank(current, candidate.version, ecosystem) <= maxRank,
+  );
   if (withinLevel.length === 0) {
     return baseSelection({
       ...common,
@@ -481,10 +526,17 @@ export interface PolicyInput {
 }
 
 /** {@link selectTarget} over many dependencies; a registry miss → `UNSUPPORTED_SOURCE`. */
-export const applyPolicy = (items: readonly PolicyInput[], policy: DepsPolicy, now: Date): TargetSelection[] =>
+export const applyPolicy = (
+  items: readonly PolicyInput[],
+  policy: DepsPolicy,
+  now: Date,
+): TargetSelection[] =>
   items.map((item) =>
     item.candidates === null
-      ? baseSelection({ status: "UNSUPPORTED_SOURCE", reason: item.notFoundReason ?? "Not on the public registry" })
+      ? baseSelection({
+          status: "UNSUPPORTED_SOURCE",
+          reason: item.notFoundReason ?? "Not on the public registry",
+        })
       : selectTarget(item.candidates, item.dependency, policy, now),
   );
 
@@ -517,7 +569,8 @@ export const slugifyGroupName = (name: string): string => {
 };
 
 /** `true` for a valid group key (also the branch suffix). */
-export const isValidGroupKey = (key: string): boolean => /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/u.test(key);
+export const isValidGroupKey = (key: string): boolean =>
+  /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$/u.test(key);
 
 const compareUpdates = (a: GroupableUpdate, b: GroupableUpdate): number => {
   if (a.name !== b.name) {
@@ -591,7 +644,11 @@ const REGENERATED: ReadonlySet<PackageManager> = new Set(SANDBOX_PACKAGE_MANAGER
 
 /** Check-only reason of a manifest (Yarn, `bun.lockb`, pip-tools), or `null`. */
 const manifestCheckOnlyReason = (manifest: ManifestUpdateTarget): string | null => {
-  if (manifest.checkOnlyReason !== undefined && manifest.checkOnlyReason !== null && manifest.checkOnlyReason !== "") {
+  if (
+    manifest.checkOnlyReason !== undefined &&
+    manifest.checkOnlyReason !== null &&
+    manifest.checkOnlyReason !== ""
+  ) {
     return manifest.checkOnlyReason;
   }
   if (manifest.packageManager === "YARN") {
@@ -600,7 +657,10 @@ const manifestCheckOnlyReason = (manifest: ManifestUpdateTarget): string | null 
   if (manifest.packageManager === "PIP_TOOLS") {
     return "pip-compile output is check only: recompile it with pip-compile";
   }
-  if (manifest.packageManager === "BUN" && (manifest.lockfilePath?.endsWith("bun.lockb") ?? false)) {
+  if (
+    manifest.packageManager === "BUN" &&
+    (manifest.lockfilePath?.endsWith("bun.lockb") ?? false)
+  ) {
     return "bun.lockb is binary and cannot be regenerated: switch to the text bun.lock";
   }
   return null;
@@ -639,7 +699,12 @@ export const groupCapability = (
   for (const manifest of manifests) {
     const reason = manifestCheckOnlyReason(manifest);
     if (reason !== null && reason !== "") {
-      return { canCreatePr: false, needsLockfile, lockfiles, reason: `${manifest.path}: ${reason}` };
+      return {
+        canCreatePr: false,
+        needsLockfile,
+        lockfiles,
+        reason: `${manifest.path}: ${reason}`,
+      };
     }
   }
   if (needsLockfile && !options.lockfileRegeneration) {

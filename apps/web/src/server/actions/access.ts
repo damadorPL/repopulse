@@ -75,7 +75,10 @@ export const createInviteAction = async (input: {
     const now = new Date();
     const pending = await prisma.invite.count({ where: { usedAt: null, expiresAt: { gt: now } } });
     if (pending >= MAX_PENDING_INVITES) {
-      return fail("CONFLICT", `You already have ${MAX_PENDING_INVITES} open invite links. Revoke some first.`);
+      return fail(
+        "CONFLICT",
+        `You already have ${MAX_PENDING_INVITES} open invite links. Revoke some first.`,
+      );
     }
 
     const token = generateInviteToken();
@@ -96,7 +99,9 @@ export const createInviteAction = async (input: {
 };
 
 /** Revokes a pending link, or clears a used / expired one from the list. Accounts are never touched. */
-export const deleteInviteAction = async (input: { inviteId: string }): Promise<ActionResult<null>> => {
+export const deleteInviteAction = async (input: {
+  inviteId: string;
+}): Promise<ActionResult<null>> => {
   try {
     await getSuperAdminOrThrow();
     const parsed = deleteInviteInput.safeParse(input);

@@ -6,25 +6,25 @@
 
 ## Component Map
 
-| Concern | Guide / Location |
-| --- | --- |
-| Pure parsing, lockfiles, versions, registries, planning, rewrites, PR text, limits, sandbox contract | [../packages/deps.md](../packages/deps.md) (`packages/deps/src/**`) |
-| BullMQ workers, scans, PR commits, outbox notifications, heartbeat | [../apps/deps-worker.md](../apps/deps-worker.md) (`apps/deps-worker/src/**`) |
-| Isolated lockfile HTTP server, tool flags, image pins | [../apps/deps-sandbox.md](../apps/deps-sandbox.md) (`apps/deps-sandbox/src/**`) |
-| Squid egress allowlist | `deploy/deps-egress/squid.conf` (+ `README.md`) |
-| Queue contracts & Redis keys | [../CONTRACTS.md](../CONTRACTS.md) (`packages/queue/src/deps.ts`) |
-| GitHub App, Git Data API, webhook signature | [../packages/github.md](../packages/github.md) (`packages/github/src/{app,app-hook,git-tree,git-write}.ts`) |
-| Dependency notifications | [../packages/notifications.md](../packages/notifications.md#lifecycle--rule-events) |
-| Web UI, Server Actions, queries, webhook route | [../apps/web.md](../apps/web.md) (`apps/web/src/app/(dashboard)/dependencies/**`, `server/actions/dependencies.ts`, `app/api/github-app/webhook/route.ts`) |
+| Concern                                                                                              | Guide / Location                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pure parsing, lockfiles, versions, registries, planning, rewrites, PR text, limits, sandbox contract | [../packages/deps.md](../packages/deps.md) (`packages/deps/src/**`)                                                                                        |
+| BullMQ workers, scans, PR commits, outbox notifications, heartbeat                                   | [../apps/deps-worker.md](../apps/deps-worker.md) (`apps/deps-worker/src/**`)                                                                               |
+| Isolated lockfile HTTP server, tool flags, image pins                                                | [../apps/deps-sandbox.md](../apps/deps-sandbox.md) (`apps/deps-sandbox/src/**`)                                                                            |
+| Squid egress allowlist                                                                               | `deploy/deps-egress/squid.conf` (+ `README.md`)                                                                                                            |
+| Queue contracts & Redis keys                                                                         | [../CONTRACTS.md](../CONTRACTS.md) (`packages/queue/src/deps.ts`)                                                                                          |
+| GitHub App, Git Data API, webhook signature                                                          | [../packages/github.md](../packages/github.md) (`packages/github/src/{app,app-hook,git-tree,git-write}.ts`)                                                |
+| Dependency notifications                                                                             | [../packages/notifications.md](../packages/notifications.md#lifecycle--rule-events)                                                                        |
+| Web UI, Server Actions, queries, webhook route                                                       | [../apps/web.md](../apps/web.md) (`apps/web/src/app/(dashboard)/dependencies/**`, `server/actions/dependencies.ts`, `app/api/github-app/webhook/route.ts`) |
 
 ## Services and Trust Boundaries
 
-| Service | Holds | Network | Does |
-| --- | --- | --- | --- |
-| `deps-worker` | `DATABASE_URL`, `REDIS_URL`, `TOKEN_ENCRYPTION_KEY` (decrypts App key, SMTP password & OAuth tokens), installation tokens (memory only), `DEPS_SANDBOX_TOKEN` | `default` + `deps_sandbox` | Scans, update PRs, notifications. Parses untrusted files as text only |
-| `deps-sandbox` | `DEPS_SANDBOX_TOKEN` (stripped from `process.env` at startup; `docker-entrypoint.sh` `env -i`) | `deps_sandbox` only (`internal: true`) | `POST /v1/lock`: runs `npm` / `pnpm` / `Bun` / `uv` / `Poetry` in lockfile-only mode, returns lockfile |
-| `deps-egress` | nothing | `default` + `deps_sandbox` | Squid: `CONNECT` on 443 to `registry.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, `files.pythonhosted.org`; denies everything else, private ranges included |
-| `web` | as core | `default` | Pages, actions, `POST /api/github-app/webhook` (enqueue only) |
+| Service        | Holds                                                                                                                                                         | Network                                | Does                                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deps-worker`  | `DATABASE_URL`, `REDIS_URL`, `TOKEN_ENCRYPTION_KEY` (decrypts App key, SMTP password & OAuth tokens), installation tokens (memory only), `DEPS_SANDBOX_TOKEN` | `default` + `deps_sandbox`             | Scans, update PRs, notifications. Parses untrusted files as text only                                                                                          |
+| `deps-sandbox` | `DEPS_SANDBOX_TOKEN` (stripped from `process.env` at startup; `docker-entrypoint.sh` `env -i`)                                                                | `deps_sandbox` only (`internal: true`) | `POST /v1/lock`: runs `npm` / `pnpm` / `Bun` / `uv` / `Poetry` in lockfile-only mode, returns lockfile                                                         |
+| `deps-egress`  | nothing                                                                                                                                                       | `default` + `deps_sandbox`             | Squid: `CONNECT` on 443 to `registry.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, `files.pythonhosted.org`; denies everything else, private ranges included |
+| `web`          | as core                                                                                                                                                       | `default`                              | Pages, actions, `POST /api/github-app/webhook` (enqueue only)                                                                                                  |
 
 GitHub App credentials are **not** environment variables: they live encrypted on `InstanceSettings`; `web` reads them per call (`loadGitHubAppSettings`), while `deps-worker` caches them for 15 s via `createCachedLoader`, so Admin changes apply within seconds without a restart.
 

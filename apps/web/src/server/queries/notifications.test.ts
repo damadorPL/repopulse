@@ -49,12 +49,16 @@ describe("getNotificationRules", () => {
     ]);
 
     const rules = await getNotificationRules("u1");
-    expect(prisma.notificationRule.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "u1" } }));
+    expect(prisma.notificationRule.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: "u1" } }),
+    );
     const [discordRule, , customEmailRule] = rules;
     expect(discordRule?.destination).not.toContain("super-secret-token");
     expect(customEmailRule?.destination).toBe("alerts@example.com");
     expect(rules.every((rule) => !("destinationUrl" in rule))).toBeTruthy();
-    expect(rules.map((rule) => ({ events: rule.events, usesAccountEmail: rule.usesAccountEmail }))).toStrictEqual([
+    expect(
+      rules.map((rule) => ({ events: rule.events, usesAccountEmail: rule.usesAccountEmail })),
+    ).toStrictEqual([
       { events: ["RELEASES", "DEPENDENCY_PULL_REQUESTS"], usesAccountEmail: false },
       { events: ["RELEASES"], usesAccountEmail: true },
       { events: ["RELEASES"], usesAccountEmail: false },

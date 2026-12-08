@@ -13,9 +13,14 @@ if (process.env.NODE_ENV !== "production" && existsSync(rootEnvFile)) {
 }
 
 // The app version shown in the sidebar: `version` in apps/web/package.json, bumped with each release.
-const pkgJson: unknown = JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf-8"));
+const pkgJson: unknown = JSON.parse(
+  readFileSync(new URL("package.json", import.meta.url), "utf-8"),
+);
 const appVersion =
-  typeof pkgJson === "object" && pkgJson !== null && "version" in pkgJson && typeof pkgJson.version === "string"
+  typeof pkgJson === "object" &&
+  pkgJson !== null &&
+  "version" in pkgJson &&
+  typeof pkgJson.version === "string"
     ? pkgJson.version
     : "0.0.0";
 

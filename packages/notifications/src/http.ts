@@ -33,12 +33,16 @@ interface HttpOptions {
 }
 
 /** Sends one webhook request; throws `NotificationDeliveryError` unless the response is 2xx. */
-export type WebhookSender = (request: WebhookRequest, options: HttpOptions) => Promise<WebhookResponse>;
+export type WebhookSender = (
+  request: WebhookRequest,
+  options: HttpOptions,
+) => Promise<WebhookResponse>;
 
 const isTransientStatus = (status: number): boolean =>
   status === 408 || status === 425 || status === 429 || status >= 500;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 /** First line of a JSON `message`/`error` field or of the plain-text body, for error messages. */
 export const describeResponseBody = (body: string): string => {
@@ -65,7 +69,11 @@ export const describeResponseBody = (body: string): string => {
   return (trimmed.split(/\r?\n/u, 1)[0] ?? "").slice(0, 200);
 };
 
-const formatRequestFailureDetail = (timedOut: boolean, timeoutMs: number, code: string | undefined): string => {
+const formatRequestFailureDetail = (
+  timedOut: boolean,
+  timeoutMs: number,
+  code: string | undefined,
+): string => {
   if (timedOut) {
     return `timed out after ${Math.round(timeoutMs / 1000)} s`;
   }
@@ -87,7 +95,10 @@ export const postWebhook: WebhookSender = async (request, options) => {
     ...(options.resolveAll === undefined ? {} : { resolveAll: options.resolveAll }),
   });
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const signals = [AbortSignal.timeout(timeoutMs), ...(options.signal === undefined ? [] : [options.signal])];
+  const signals = [
+    AbortSignal.timeout(timeoutMs),
+    ...(options.signal === undefined ? [] : [options.signal]),
+  ];
   const signal = AbortSignal.any(signals);
   const transport = url.protocol === "https:" ? https : http;
 
@@ -170,13 +181,17 @@ export const postWebhook: WebhookSender = async (request, options) => {
       throw error;
     }
     const timedOut = signals[0]?.aborted === true;
-    const rawCode = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    const rawCode =
+      typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
     const code = typeof rawCode === "string" ? rawCode : undefined;
     const detail = formatRequestFailureDetail(timedOut, timeoutMs, code);
-    throw new NotificationDeliveryError(`${request.service} request to ${request.destination} ${detail}.`, {
-      permanent: false,
-      cause: error,
-    });
+    throw new NotificationDeliveryError(
+      `${request.service} request to ${request.destination} ${detail}.`,
+      {
+        permanent: false,
+        cause: error,
+      },
+    );
   });
 
   if (response.status >= 200 && response.status < 300) {

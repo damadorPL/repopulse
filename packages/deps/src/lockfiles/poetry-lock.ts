@@ -51,7 +51,11 @@ export const preparePoetryLock = (text: string, path = "poetry.lock"): PreparedL
  *
  * @internal
  */
-export const readPoetryLock = (text: string, names?: Iterable<string>, path = "poetry.lock"): LockfileVersions => {
+export const readPoetryLock = (
+  text: string,
+  names?: Iterable<string>,
+  path = "poetry.lock",
+): LockfileVersions => {
   const prepared = preparePoetryLock(text, path);
   if (names) {
     return prepared.readFor(

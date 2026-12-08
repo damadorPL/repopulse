@@ -21,7 +21,11 @@ import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
 import { createCooldown } from "@/server/cooldown";
 import { normalizeDestination } from "@/server/notification-destination";
-import { MAX_NOTIFICATION_RULES, notificationRuleSelect, toNotificationRuleView } from "@/server/queries/notifications";
+import {
+  MAX_NOTIFICATION_RULES,
+  notificationRuleSelect,
+  toNotificationRuleView,
+} from "@/server/queries/notifications";
 import type { NotificationRuleView } from "@/server/queries/notifications";
 import { getSmtpConfig, isSmtpConfigured } from "@/server/smtp-settings";
 
@@ -33,7 +37,10 @@ const id = z.string().min(1).max(64);
 const createInput = z.strictObject({
   tagId: id.nullable(),
   channel: z.enum(DELIVERABLE_CHANNELS, "Choose a channel"),
-  destinationUrl: z.string().max(2048, "The destination can be at most 2048 characters").default(""),
+  destinationUrl: z
+    .string()
+    .max(2048, "The destination can be at most 2048 characters")
+    .default(""),
   onlyMajorReleases: z.boolean(),
   events: notificationEventsSchema,
 });
@@ -42,12 +49,18 @@ const updateInput = z
   .strictObject({
     ruleId: id,
     tagId: id.nullable().optional(),
-    destinationUrl: z.string().max(2048, "The destination can be at most 2048 characters").optional(),
+    destinationUrl: z
+      .string()
+      .max(2048, "The destination can be at most 2048 characters")
+      .optional(),
     onlyMajorReleases: z.boolean().optional(),
     events: notificationEventsSchema.optional(),
   })
   .refine(
-    (value) => Object.entries<unknown>(value).some(([key, field]) => key !== "ruleId" && field !== undefined),
+    (value) =>
+      Object.entries<unknown>(value).some(
+        ([key, field]) => key !== "ruleId" && field !== undefined,
+      ),
     "Nothing to update.",
   );
 const ruleInput = z.object({ ruleId: id });
@@ -75,17 +88,25 @@ export const createNotificationRuleAction = async (input: {
 
     const count = await prisma.notificationRule.count({ where: { userId: user.id } });
     if (count >= MAX_NOTIFICATION_RULES) {
-      return fail("CONFLICT", `You can have at most ${MAX_NOTIFICATION_RULES} notification rules. Delete one first.`);
+      return fail(
+        "CONFLICT",
+        `You can have at most ${MAX_NOTIFICATION_RULES} notification rules. Delete one first.`,
+      );
     }
     if (tagId !== null) {
-      const tag = await prisma.tag.findFirst({ where: { id: tagId, userId: user.id }, select: { id: true } });
+      const tag = await prisma.tag.findFirst({
+        where: { id: tagId, userId: user.id },
+        select: { id: true },
+      });
       if (!tag) {
         return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
       }
     }
 
     const smtpConfigured = channel === "EMAIL_INSTANT" ? await isSmtpConfigured() : false;
-    const destination = await normalizeDestination(channel, parsed.data.destinationUrl, { smtpConfigured });
+    const destination = await normalizeDestination(channel, parsed.data.destinationUrl, {
+      smtpConfigured,
+    });
     if (!destination.ok) {
       return destination;
     }
@@ -170,7 +191,10 @@ export const updateNotificationRuleAction = async (input: {
     }
 
     if (tagId !== undefined && tagId !== null) {
-      const tag = await prisma.tag.findFirst({ where: { id: tagId, userId: user.id }, select: { id: true } });
+      const tag = await prisma.tag.findFirst({
+        where: { id: tagId, userId: user.id },
+        select: { id: true },
+      });
       if (!tag) {
         return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
       }
@@ -182,7 +206,9 @@ export const updateNotificationRuleAction = async (input: {
         return fail("INVALID_INPUT", "This rule's channel cannot be edited.");
       }
       const smtpConfigured = rule.channel === "EMAIL_INSTANT" ? await isSmtpConfigured() : false;
-      const normalized = await normalizeDestination(rule.channel, destinationUrl, { smtpConfigured });
+      const normalized = await normalizeDestination(rule.channel, destinationUrl, {
+        smtpConfigured,
+      });
       if (!normalized.ok) {
         return normalized;
       }
@@ -240,7 +266,9 @@ export const deleteNotificationRuleAction = async (input: {
       return invalidInput(parsed.error);
     }
 
-    const { count } = await prisma.notificationRule.deleteMany({ where: { id: parsed.data.ruleId, userId: user.id } });
+    const { count } = await prisma.notificationRule.deleteMany({
+      where: { id: parsed.data.ruleId, userId: user.id },
+    });
     if (count === 0) {
       return fail("NOT_FOUND", "Notification rule not found.");
     }

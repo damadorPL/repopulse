@@ -16,7 +16,9 @@ describe(parseFeedFilters, () => {
 
   it("parses every filter from search params", () => {
     const filters = parseFeedFilters(
-      new URLSearchParams("tag=self-hosted&repo=clx123&unread=1&semver=major&q=%20breaking%20&sort=oldest"),
+      new URLSearchParams(
+        "tag=self-hosted&repo=clx123&unread=1&semver=major&q=%20breaking%20&sort=oldest",
+      ),
     );
     expect(filters).toStrictEqual({
       tagSlug: "self-hosted",
@@ -29,7 +31,13 @@ describe(parseFeedFilters, () => {
   });
 
   it("ignores unknown or malformed values instead of querying with them", () => {
-    const filters = parseFeedFilters({ tag: "../../etc", semver: "huge", sort: "random", unread: "yes", repo: "a b" });
+    const filters = parseFeedFilters({
+      tag: "../../etc",
+      semver: "huge",
+      sort: "random",
+      unread: "yes",
+      repo: "a b",
+    });
     expect(filters.tagSlug).toBeUndefined();
     expect(filters.repositoryId).toBeUndefined();
     expect(filters.semverType).toBeUndefined();

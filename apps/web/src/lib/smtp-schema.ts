@@ -8,7 +8,9 @@ const emailSchema = z.email();
 
 export const isValidSender = (value: string): boolean => {
   const match = ADDRESS_WITH_NAME_RE.exec(value);
-  return match ? emailSchema.safeParse(match.groups?.address).success : emailSchema.safeParse(value).success;
+  return match
+    ? emailSchema.safeParse(match.groups?.address).success
+    : emailSchema.safeParse(value).success;
 };
 
 /** Server-only input schema for `saveSmtpSettingsAction`. */
@@ -18,7 +20,10 @@ export const smtpSettingsInput = z.object({
     .trim()
     .min(1, "Enter the SMTP server host name")
     .max(253, "The host name is too long")
-    .refine(isValidSmtpHost, "Enter a host name such as smtp.example.com, without http:// or a port"),
+    .refine(
+      isValidSmtpHost,
+      "Enter a host name such as smtp.example.com, without http:// or a port",
+    ),
   port: z
     .number({ error: "Enter a port" })
     .int("Enter a whole number")

@@ -31,7 +31,16 @@ export const DEPENDENCY_KINDS = ["PROD", "DEV", "PEER", "OPTIONAL", "GROUP"] as 
 export type DependencyKindValue = (typeof DEPENDENCY_KINDS)[number];
 const DEPENDENCY_ECOSYSTEMS = ["NPM", "PYPI"] as const;
 export type DependencyEcosystemValue = (typeof DEPENDENCY_ECOSYSTEMS)[number];
-export type PackageManagerValue = "NPM" | "PNPM" | "BUN" | "YARN" | "PIP" | "PIP_TOOLS" | "UV" | "POETRY" | "NONE";
+export type PackageManagerValue =
+  | "NPM"
+  | "PNPM"
+  | "BUN"
+  | "YARN"
+  | "PIP"
+  | "PIP_TOOLS"
+  | "UV"
+  | "POETRY"
+  | "NONE";
 export type DepsPrStateValue = "OPEN" | "MERGED" | "CLOSED" | "EDITED";
 
 export {
@@ -69,28 +78,51 @@ export const UPDATE_MODE_OPTIONS: readonly {
   },
 ];
 
-export const UPDATE_LEVEL_OPTIONS: readonly { value: DepsUpdateLevelValue; label: string; hint: string }[] = [
+export const UPDATE_LEVEL_OPTIONS: readonly {
+  value: DepsUpdateLevelValue;
+  label: string;
+  hint: string;
+}[] = [
   { value: "PATCH", label: "Patch", hint: "Only bug-fix releases become targets." },
   { value: "MINOR", label: "Minor and patch", hint: "Majors are shown, never targeted." },
   { value: "MAJOR", label: "Major, minor and patch", hint: "Every newer release can be a target." },
 ];
 
-export const GROUP_MODE_OPTIONS: readonly { value: DepsGroupModeValue; label: string; hint: string }[] = [
+export const GROUP_MODE_OPTIONS: readonly {
+  value: DepsGroupModeValue;
+  label: string;
+  hint: string;
+}[] = [
   { value: "SINGLE", label: "One pull request", hint: "Every update in a single pull request." },
   {
     value: "SEPARATE_MAJORS",
     label: "Separate majors",
     hint: "Patch and minor together, one pull request per major update.",
   },
-  { value: "PER_DEPENDENCY", label: "One per dependency", hint: "A pull request for each dependency." },
+  {
+    value: "PER_DEPENDENCY",
+    label: "One per dependency",
+    hint: "A pull request for each dependency.",
+  },
 ];
 
-export const RANGE_STRATEGY_OPTIONS: readonly { value: DepsRangeStrategyValue; label: string; hint: string }[] = [
+export const RANGE_STRATEGY_OPTIONS: readonly {
+  value: DepsRangeStrategyValue;
+  label: string;
+  hint: string;
+}[] = [
   { value: "BUMP", label: "Bump the declared range", hint: "^1.2.3 becomes ^1.4.0." },
-  { value: "LOCKFILE_ONLY", label: "Lockfile only", hint: "Keep declared ranges; updates outside them are blocked." },
+  {
+    value: "LOCKFILE_ONLY",
+    label: "Lockfile only",
+    hint: "Keep declared ranges; updates outside them are blocked.",
+  },
 ];
 
-export const SCAN_INTERVAL_OPTIONS: readonly { value: (typeof SCAN_INTERVAL_HOURS)[number]; label: string }[] = [
+export const SCAN_INTERVAL_OPTIONS: readonly {
+  value: (typeof SCAN_INTERVAL_HOURS)[number];
+  label: string;
+}[] = [
   { value: 6, label: "Every 6 hours" },
   { value: 12, label: "Every 12 hours" },
   { value: 24, label: "Daily" },
@@ -110,12 +142,24 @@ export const DEPS_NOTIFICATION_LEVEL_OPTIONS: readonly {
 
 export const STATUS_META: Record<DependencyUpdateStatusValue, { label: string; hint: string }> = {
   OUTDATED: { label: "Outdated", hint: "A newer version passes your policy." },
-  TOO_NEW: { label: "Too new", hint: "The newest version is younger than the minimum release age." },
+  TOO_NEW: {
+    label: "Too new",
+    hint: "The newest version is younger than the minimum release age.",
+  },
   ABOVE_LEVEL: { label: "Above level", hint: "Only updates above the maximum update level exist." },
-  BLOCKED_BY_RANGE: { label: "Blocked by range", hint: "The declared range excludes the newer version." },
+  BLOCKED_BY_RANGE: {
+    label: "Blocked by range",
+    hint: "The declared range excludes the newer version.",
+  },
   IGNORED: { label: "Ignored", hint: "Matches an ignore rule." },
-  DISMISSED: { label: "Dismissed", hint: "Its pull request was closed without merging; a newer version reopens it." },
-  UNSUPPORTED_SOURCE: { label: "Unsupported", hint: "Git, file, workspace or private registry dependency." },
+  DISMISSED: {
+    label: "Dismissed",
+    hint: "Its pull request was closed without merging; a newer version reopens it.",
+  },
+  UNSUPPORTED_SOURCE: {
+    label: "Unsupported",
+    hint: "Git, file, workspace or private registry dependency.",
+  },
 };
 
 export const KIND_LABELS: Record<DependencyKindValue, string> = {
@@ -189,7 +233,9 @@ export const readIgnoreRules = (value: unknown): IgnoreRuleValue[] => {
 };
 
 export const formatIgnoreRule = (rule: IgnoreRuleValue): string =>
-  rule.versions !== undefined && rule.versions.length > 0 ? `${rule.name} ${rule.versions}` : rule.name;
+  rule.versions !== undefined && rule.versions.length > 0
+    ? `${rule.name} ${rule.versions}`
+    : rule.name;
 
 // ---------------------------------------------------------------------------
 // Display helpers
@@ -220,7 +266,8 @@ export const formatOutdatedCounts = (counts: LevelCounts): string => {
   return parts.join(" · ");
 };
 
-export const totalOutdated = (counts: LevelCounts): number => counts.major + counts.minor + counts.patch + counts.other;
+export const totalOutdated = (counts: LevelCounts): number =>
+  counts.major + counts.minor + counts.patch + counts.other;
 
 export interface StatusExplainable {
   status: DependencyUpdateStatusValue;
@@ -233,8 +280,12 @@ export interface StatusExplainable {
  * One line under a row's status: "2.0.0 available, outside your policy" when an `OUTDATED` row's
  * latest version is newer than its target, otherwise the status hint with the version it is about.
  */
-export const statusExplanation = (row: StatusExplainable, minReleaseAgeDays: number): string | null => {
-  const latest = row.latestVersion !== null && row.latestVersion.length > 0 ? row.latestVersion : null;
+export const statusExplanation = (
+  row: StatusExplainable,
+  minReleaseAgeDays: number,
+): string | null => {
+  const latest =
+    row.latestVersion !== null && row.latestVersion.length > 0 ? row.latestVersion : null;
   switch (row.status) {
     case "OUTDATED": {
       return latest !== null &&
@@ -250,10 +301,14 @@ export const statusExplanation = (row: StatusExplainable, minReleaseAgeDays: num
         : `${latest} is younger than ${minReleaseAgeDays} day${minReleaseAgeDays === 1 ? "" : "s"}`;
     }
     case "ABOVE_LEVEL": {
-      return latest === null ? STATUS_META.ABOVE_LEVEL.hint : `${latest} is above your maximum update level`;
+      return latest === null
+        ? STATUS_META.ABOVE_LEVEL.hint
+        : `${latest} is above your maximum update level`;
     }
     case "BLOCKED_BY_RANGE": {
-      return latest === null ? STATUS_META.BLOCKED_BY_RANGE.hint : `${latest} is outside the declared range`;
+      return latest === null
+        ? STATUS_META.BLOCKED_BY_RANGE.hint
+        : `${latest} is outside the declared range`;
     }
     case "DISMISSED": {
       return STATUS_META.DISMISSED.hint;

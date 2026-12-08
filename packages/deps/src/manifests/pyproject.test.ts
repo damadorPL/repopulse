@@ -58,7 +58,13 @@ describe("parsePyproject (PEP 621 / PEP 735 / uv)", () => {
   });
 
   it("reads every table with spans inside the strings", () => {
-    const summary = manifest.dependencies.map((d) => [d.name, d.kind, d.group, d.declared, d.supported]);
+    const summary = manifest.dependencies.map((d) => [
+      d.name,
+      d.kind,
+      d.group,
+      d.declared,
+      d.supported,
+    ]);
     expect(summary).toStrictEqual([
       ["httpx", "PROD", "", ">=0.27,<1", true],
       ["rich", "PROD", "", "==13.7.1", true],
@@ -86,12 +92,18 @@ describe("parsePyproject (Poetry)", () => {
   const manifest = parsePyproject(POETRY);
 
   it("reads Poetry tables, skipping python", () => {
-    expect([manifest.hasToolPoetry, manifest.requiresPython, manifest.requiresPythonSyntax]).toStrictEqual([
-      true,
-      "^3.11",
-      "poetry",
+    expect([
+      manifest.hasToolPoetry,
+      manifest.requiresPython,
+      manifest.requiresPythonSyntax,
+    ]).toStrictEqual([true, "^3.11", "poetry"]);
+    const summary = manifest.dependencies.map((d) => [
+      d.name,
+      d.kind,
+      d.group,
+      d.declared,
+      d.supported,
     ]);
-    const summary = manifest.dependencies.map((d) => [d.name, d.kind, d.group, d.declared, d.supported]);
     expect(summary).toStrictEqual([
       ["django", "PROD", "", "^5.0", true],
       ["requests", "PROD", "", "^2.31", true],
@@ -108,7 +120,13 @@ describe("parsePyproject (Poetry)", () => {
       }
     }
     const [django, requests] = manifest.dependencies;
-    expect(requests?.valuePath).toStrictEqual(["tool", "poetry", "dependencies", "requests", "version"]);
+    expect(requests?.valuePath).toStrictEqual([
+      "tool",
+      "poetry",
+      "dependencies",
+      "requests",
+      "version",
+    ]);
     expect(django?.rangeSyntax).toBe("poetry");
   });
 

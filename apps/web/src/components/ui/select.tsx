@@ -14,7 +14,11 @@ const SelectValue = (props: ComponentProps<typeof SelectPrimitive.Value>) => (
   <SelectPrimitive.Value data-slot="select-value" {...props} />
 );
 
-const SelectTrigger = ({ className, children, ...props }: ComponentProps<typeof SelectPrimitive.Trigger>) => (
+const SelectTrigger = ({
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof SelectPrimitive.Trigger>) => (
   <SelectPrimitive.Trigger
     data-slot="select-trigger"
     className={cn(
@@ -49,7 +53,10 @@ const SelectContent = ({
       {...props}
     >
       <SelectPrimitive.Viewport
-        className={cn("p-1", position === "popper" && "w-full min-w-(--radix-select-trigger-width) scroll-my-1")}
+        className={cn(
+          "p-1",
+          position === "popper" && "w-full min-w-(--radix-select-trigger-width) scroll-my-1",
+        )}
       >
         {children}
       </SelectPrimitive.Viewport>
@@ -57,7 +64,11 @@ const SelectContent = ({
   </SelectPrimitive.Portal>
 );
 
-const SelectItem = ({ className, children, ...props }: ComponentProps<typeof SelectPrimitive.Item>) => (
+const SelectItem = ({
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof SelectPrimitive.Item>) => (
   <SelectPrimitive.Item
     data-slot="select-item"
     className={cn(

@@ -10,7 +10,13 @@ import { SemverBadge } from "@/components/feed/semver-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { filterUpdateRows } from "@/lib/dependency-list-filters";
 import type { UpdateTableFilters } from "@/lib/dependency-list-filters";
 import {
@@ -127,7 +133,9 @@ const RowActions = ({
       }
       setOpen(false);
       toast.success(
-        versions !== undefined && versions !== "" ? `Ignoring ${row.name} ${versions}` : `Ignoring ${row.name}`,
+        versions !== undefined && versions !== ""
+          ? `Ignoring ${row.name} ${versions}`
+          : `Ignoring ${row.name}`,
         {
           description: result.data.rescanQueued
             ? "Re-checking the project for other versions…"
@@ -161,7 +169,12 @@ const RowActions = ({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${row.name}`} disabled={pending}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Actions for ${row.name}`}
+          disabled={pending}
+        >
           <EllipsisIcon />
         </Button>
       </PopoverTrigger>
@@ -259,7 +272,9 @@ export const OutdatedTable = ({
       manifest,
       rows: shown
         .filter((row) => row.manifestId === manifest.id)
-        .toSorted((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.name.localeCompare(b.name)),
+        .toSorted(
+          (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.name.localeCompare(b.name),
+        ),
     }))
     .filter((group) => group.rows.length > 0);
 
@@ -333,7 +348,10 @@ export const OutdatedTable = ({
           onChange={(status) => {
             set({ status });
           }}
-          options={DEPENDENCY_UPDATE_STATUSES.map((status) => ({ value: status, label: STATUS_META[status].label }))}
+          options={DEPENDENCY_UPDATE_STATUSES.map((status) => ({
+            value: status,
+            label: STATUS_META[status].label,
+          }))}
         />
         {active ? (
           <Button
@@ -353,13 +371,18 @@ export const OutdatedTable = ({
 
       {byManifest.length === 0 ? (
         <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          {rows.length === 0 ? "Every dependency is up to date." : "No dependency matches these filters."}
+          {rows.length === 0
+            ? "Every dependency is up to date."
+            : "No dependency matches these filters."}
         </p>
       ) : (
         byManifest.map(({ manifest, rows: manifestRows }) => (
           <div key={manifest.id} className="overflow-x-auto rounded-md border">
             <p className="border-b bg-muted/40 px-3 py-2 font-mono text-xs">{manifest.path}</p>
-            <table className="w-full min-w-4xl text-sm" aria-label={`Dependency updates for ${manifest.path}`}>
+            <table
+              className="w-full min-w-4xl text-sm"
+              aria-label={`Dependency updates for ${manifest.path}`}
+            >
               <thead className="text-left text-xs text-muted-foreground">
                 <tr className="border-b">
                   <th className="px-3 py-2 font-medium">Name</th>
@@ -382,7 +405,10 @@ export const OutdatedTable = ({
                   const explanation = statusExplanation(row, minReleaseAgeDays);
                   const source = githubRepoFromUrl(row.sourceRepoUrl);
                   return (
-                    <tr key={row.id} className="align-top [contain-intrinsic-size:auto_48px] [content-visibility:auto]">
+                    <tr
+                      key={row.id}
+                      className="align-top [contain-intrinsic-size:auto_48px] [content-visibility:auto]"
+                    >
                       <td className="px-3 py-2">
                         <a
                           href={registryUrl(row.ecosystem, row.name)}
@@ -417,7 +443,10 @@ export const OutdatedTable = ({
                         {row.targetReleasedAt ? <RelativeTime date={row.targetReleasedAt} /> : "—"}
                       </td>
                       <td className="max-w-56 p-2 text-xs">
-                        <span className={STATUS_TONE[row.status]} title={STATUS_META[row.status].hint}>
+                        <span
+                          className={STATUS_TONE[row.status]}
+                          title={STATUS_META[row.status].hint}
+                        >
                           {STATUS_META[row.status].label}
                         </span>
                         {explanation !== null && explanation !== "" ? (

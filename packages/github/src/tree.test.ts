@@ -7,7 +7,11 @@ import { fetchRepoTree, mapRepoTree } from "./tree.js";
 const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
   Response.json(body, {
     status: init.status ?? 200,
-    headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
+    headers: {
+      "content-type": "application/json",
+      "x-ratelimit-remaining": "4999",
+      ...init.headers,
+    },
   });
 
 const urlOf = (input: string | URL | Request): URL => {
@@ -73,7 +77,11 @@ describe(fetchRepoTree, () => {
       }
       return json({ message: "Not Found" }, { status: 404 });
     });
-    const tree = await fetchRepoTree({ owner: "acme", name: "widget", octokit: createOctokit({ fetch }) });
+    const tree = await fetchRepoTree({
+      owner: "acme",
+      name: "widget",
+      octokit: createOctokit({ fetch }),
+    });
     expect(tree.defaultBranch).toBe("trunk");
     expect(tree.dirs).toStrictEqual(["packages", "packages/cli", "vendor"]);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -104,7 +112,10 @@ describe(fetchRepoTree, () => {
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
 
     const limited = mockFetch(() =>
-      json({ message: "API rate limit exceeded" }, { status: 403, headers: { "x-ratelimit-remaining": "0" } }),
+      json(
+        { message: "API rate limit exceeded" },
+        { status: 403, headers: { "x-ratelimit-remaining": "0" } },
+      ),
     );
     await expect(
       fetchRepoTree({ owner: "acme", name: "widget", octokit: createOctokit({ fetch: limited }) }),
@@ -116,7 +127,11 @@ describe(fetchRepoTree, () => {
         : json({ message: "rate limit" }, { status: 429 }),
     );
     await expect(
-      fetchRepoTree({ owner: "acme", name: "widget", octokit: createOctokit({ fetch: treeLimited }) }),
+      fetchRepoTree({
+        owner: "acme",
+        name: "widget",
+        octokit: createOctokit({ fetch: treeLimited }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRateLimitError);
   });
 });

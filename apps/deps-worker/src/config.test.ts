@@ -38,11 +38,19 @@ describe(readConfig, () => {
   });
 
   it("rejects non-http(s) or malformed DEPS_SANDBOX_URL and non-positive concurrency values", () => {
-    expect(() => readConfig({ DEPS_SANDBOX_URL: "not a url" })).toThrow(/Invalid DEPS_SANDBOX_URL/u);
-    expect(() => readConfig({ DEPS_SANDBOX_URL: "ftp://sandbox:3003" })).toThrow(/DEPS_SANDBOX_URL must be http\(s\)/u);
+    expect(() => readConfig({ DEPS_SANDBOX_URL: "not a url" })).toThrow(
+      /Invalid DEPS_SANDBOX_URL/u,
+    );
+    expect(() => readConfig({ DEPS_SANDBOX_URL: "ftp://sandbox:3003" })).toThrow(
+      /DEPS_SANDBOX_URL must be http\(s\)/u,
+    );
     for (const bad of ["0", "-1", "2.5", "abc"]) {
-      expect(() => readConfig({ DEPS_SCAN_CONCURRENCY: bad })).toThrow(/Invalid DEPS_SCAN_CONCURRENCY/u);
-      expect(() => readConfig({ DEPS_UPDATE_CONCURRENCY: bad })).toThrow(/Invalid DEPS_UPDATE_CONCURRENCY/u);
+      expect(() => readConfig({ DEPS_SCAN_CONCURRENCY: bad })).toThrow(
+        /Invalid DEPS_SCAN_CONCURRENCY/u,
+      );
+      expect(() => readConfig({ DEPS_UPDATE_CONCURRENCY: bad })).toThrow(
+        /Invalid DEPS_UPDATE_CONCURRENCY/u,
+      );
     }
   });
 });

@@ -11,11 +11,15 @@ export const INVITE_NOTE_MAX_LENGTH = 80;
 export const MAX_PENDING_INVITES = 50;
 
 /** Cheap shape check so junk tokens never reach the database. */
-export const isWellFormedInviteToken = (token: string): boolean => /^[A-Za-z0-9_-]{43}$/u.test(token);
+export const isWellFormedInviteToken = (token: string): boolean =>
+  /^[A-Za-z0-9_-]{43}$/u.test(token);
 
 export type InviteStatus = "pending" | "used" | "expired";
 
-export const inviteStatus = (invite: { usedAt: Date | null; expiresAt: Date }, now = new Date()): InviteStatus => {
+export const inviteStatus = (
+  invite: { usedAt: Date | null; expiresAt: Date },
+  now = new Date(),
+): InviteStatus => {
   if (invite.usedAt) {
     return "used";
   }

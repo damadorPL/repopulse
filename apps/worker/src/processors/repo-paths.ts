@@ -96,7 +96,11 @@ interface PolledCommit {
 /** A commit of this poll as stored in PostgreSQL. */
 type StoredCommit = StoredRelease & { tagSha: string | null; changedPaths: string[] };
 
-const STORED_COMMIT_SELECT = { ...STORED_RELEASE_SELECT, tagSha: true, changedPaths: true } as const;
+const STORED_COMMIT_SELECT = {
+  ...STORED_RELEASE_SELECT,
+  tagSha: true,
+  changedPaths: true,
+} as const;
 
 /**
  * Per subscriber, which commits of this poll are new and which are the initial import of a newly
@@ -166,7 +170,11 @@ export const planPathFanOut = (params: {
         notifications: [],
       });
     }
-    readStates.push(...sorted.slice(limit).map((release) => ({ userId: subscriber.userId, releaseId: release.id })));
+    readStates.push(
+      ...sorted
+        .slice(limit)
+        .map((release) => ({ userId: subscriber.userId, releaseId: release.id })),
+    );
   }
   return { plan: mergeFanOutPlans(...plans), readStates, freshIds, importedIds };
 };
@@ -402,14 +410,24 @@ export const pollRepoPaths = async (
     await savePathEtags(redis, repo.id, updatedEtags);
 
     // 2. Which are stored already. Indexed by (repositoryId, source, tagName) where tagName is the 7-char short SHA.
-    const { storedBySha, takenShortShas } = await loadExistingStoredCommits(prisma, repo.id, polled);
+    const { storedBySha, takenShortShas } = await loadExistingStoredCommits(
+      prisma,
+      repo.id,
+      polled,
+    );
 
     // 3. File details of the unknown commits, before the transaction (no connection held during
     // network I/O). A failed detail stores the commit without files; a rate limit skips the step.
     const unknownCommits = [...polled.entries()].filter(
       ([sha]) => !storedBySha.has(sha) && !takenShortShas.has(sha.slice(0, 7)),
     );
-    const rows = await fetchUnknownCommitDetails({ unknownCommits, repo, token, fetchDetail, jobSignal });
+    const rows = await fetchUnknownCommitDetails({
+      unknownCommits,
+      repo,
+      token,
+      fetchDetail,
+      jobSignal,
+    });
 
     const result = await prisma.$transaction(async (tx) => {
       const createData = [];
@@ -491,7 +509,8 @@ export const pollRepoPaths = async (
             })
           : [];
       const known = new Set(alreadyKnown.map((s) => `${s.userId}:${s.releaseId}`));
-      const isNew = (state: { userId: string; releaseId: string }) => !known.has(`${state.userId}:${state.releaseId}`);
+      const isNew = (state: { userId: string; releaseId: string }) =>
+        !known.has(`${state.userId}:${state.releaseId}`);
       const finalPlan: FanOutPlan = {
         states: plan.states.filter(isNew),
         deliveries: plan.deliveries

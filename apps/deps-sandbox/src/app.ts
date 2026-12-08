@@ -38,7 +38,13 @@ export interface SandboxConfig {
   proxy: string | null;
 }
 
-const parseIntEnv = (raw: string | undefined, fallback: number, min: number, max: number, name: string): number => {
+const parseIntEnv = (
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+  name: string,
+): number => {
   const value = raw !== undefined && raw.length > 0 ? Number(raw) : fallback;
   if (!Number.isInteger(value) || value < min || value > max) {
     throw new Error(`Invalid ${name} "${raw}"`);
@@ -97,7 +103,12 @@ export const isAuthorized = (header: string | undefined, token: string): boolean
   return timingSafeEqual(sha256(presented), sha256(token));
 };
 
-const sendJson = (res: http.ServerResponse, status: number, body: unknown, headers: http.OutgoingHttpHeaders = {}) => {
+const sendJson = (
+  res: http.ServerResponse,
+  status: number,
+  body: unknown,
+  headers: http.OutgoingHttpHeaders = {},
+) => {
   const json = JSON.stringify(body);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -115,7 +126,13 @@ const STATUS_FOR: Partial<Record<LockErrorCode, number>> = {
   INTERNAL: 500,
 };
 
-const sendFailure = (res: http.ServerResponse, status: number, code: LockErrorCode, stderrTail = "", close = false) => {
+const sendFailure = (
+  res: http.ServerResponse,
+  status: number,
+  code: LockErrorCode,
+  stderrTail = "",
+  close = false,
+) => {
   const headers: http.OutgoingHttpHeaders = {};
   if (code === "BUSY") {
     headers["Retry-After"] = "10";
@@ -203,7 +220,10 @@ export interface SandboxServerOptions {
   config: SandboxConfig;
   tools: ToolVersions;
   /** Injected in tests; defaults to the real job runner. */
-  runLock?: (request: Parameters<typeof runLock>[0], options: RunLockOptions) => Promise<ParsedLockResponse>;
+  runLock?: (
+    request: Parameters<typeof runLock>[0],
+    options: RunLockOptions,
+  ) => Promise<ParsedLockResponse>;
   /** Extra runner options (tests). */
   runOptions?: Partial<RunLockOptions>;
 }
@@ -298,7 +318,10 @@ export const createSandboxServer = (options: SandboxServerOptions): SandboxServe
       }
       const checked = lockResponseSchema.safeParse(result);
       if (!checked.success) {
-        log.error({ packageManager: parsed.data.packageManager }, "job produced an invalid response");
+        log.error(
+          { packageManager: parsed.data.packageManager },
+          "job produced an invalid response",
+        );
         sendFailure(res, 500, "INTERNAL");
         return;
       }
@@ -348,7 +371,10 @@ export const createSandboxServer = (options: SandboxServerOptions): SandboxServe
     try {
       await handle(req, res);
     } catch (error: unknown) {
-      log.error({ err: error }, `unexpected handler error: ${error instanceof Error ? error.message : String(error)}`);
+      log.error(
+        { err: error },
+        `unexpected handler error: ${error instanceof Error ? error.message : String(error)}`,
+      );
       if (res.headersSent) {
         res.end();
       } else {

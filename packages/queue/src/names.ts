@@ -51,7 +51,11 @@ export type SchedulerQueue = Queue<
 >;
 export type RepoPollQueue = Queue<RepoPollJobData, unknown, typeof JOB_NAMES.poll>;
 export type NotificationQueue = Queue<NotificationJobData, unknown, typeof JOB_NAMES.notify>;
-export type ReleaseBackfillQueue = Queue<ReleaseBackfillJobData, unknown, typeof JOB_NAMES.backfill>;
+export type ReleaseBackfillQueue = Queue<
+  ReleaseBackfillJobData,
+  unknown,
+  typeof JOB_NAMES.backfill
+>;
 
 /**
  * Deduplication id for `repo-poll` (`keepLastIfActive: true`), so the scheduler and "Sync now"
@@ -66,7 +70,8 @@ export const repoPollJobId = (repositoryId: string): string => `poll-${repositor
 export const releaseBackfillJobId = (repositoryId: string): string => `backfill-${repositoryId}`;
 
 /** One notification per (rule, release); a re-run of the same fan-out cannot double-send. */
-export const notificationJobId = (ruleId: string, releaseId: string): string => `notify-${ruleId}-${releaseId}`;
+export const notificationJobId = (ruleId: string, releaseId: string): string =>
+  `notify-${ruleId}-${releaseId}`;
 
 /**
  * Lower number = higher priority. BullMQ processes jobs *without* a priority before any
@@ -110,14 +115,23 @@ const SCHEDULER_JOB_OPTIONS = {
   removeOnFail: { count: 50 },
 } satisfies JobsOptions;
 
-export const createSchedulerQueue = (connection: ConnectionOptions, onError?: (err: Error) => void): SchedulerQueue =>
-  createQueue<SchedulerJobData, typeof JOB_NAMES.scan | typeof SCHEDULER_ID | "db-maintenance">(QUEUE_NAMES.scheduler, {
-    connection,
-    defaultJobOptions: SCHEDULER_JOB_OPTIONS,
-    ...(onError ? { onError } : {}),
-  });
+export const createSchedulerQueue = (
+  connection: ConnectionOptions,
+  onError?: (err: Error) => void,
+): SchedulerQueue =>
+  createQueue<SchedulerJobData, typeof JOB_NAMES.scan | typeof SCHEDULER_ID | "db-maintenance">(
+    QUEUE_NAMES.scheduler,
+    {
+      connection,
+      defaultJobOptions: SCHEDULER_JOB_OPTIONS,
+      ...(onError ? { onError } : {}),
+    },
+  );
 
-export const createRepoPollQueue = (connection: ConnectionOptions, onError?: (err: Error) => void): RepoPollQueue =>
+export const createRepoPollQueue = (
+  connection: ConnectionOptions,
+  onError?: (err: Error) => void,
+): RepoPollQueue =>
   createQueue<RepoPollJobData, typeof JOB_NAMES.poll>(QUEUE_NAMES.repoPoll, {
     connection,
     defaultJobOptions: REPO_POLL_JOB_OPTIONS,

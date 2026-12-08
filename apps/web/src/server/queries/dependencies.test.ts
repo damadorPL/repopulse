@@ -61,7 +61,11 @@ describe("dependencies queries", () => {
           scanStatus: "IDLE",
           scanError: null,
           repository: { avatarUrl: "https://a/x.png" },
-          manifests: [{ packageManager: "PNPM" }, { packageManager: "PNPM" }, { packageManager: "UV" }],
+          manifests: [
+            { packageManager: "PNPM" },
+            { packageManager: "PNPM" },
+            { packageManager: "UV" },
+          ],
           updates: [
             {
               manifestId: "m1",
@@ -147,9 +151,9 @@ describe("dependencies queries", () => {
         outdated: { major: 2, minor: 0, patch: 1, other: 4 },
         tracked: true,
       });
-      expect(queries.planListPullRequests(project, { appConfigured: true, lockfileRegeneration: true })).toStrictEqual(
-        [],
-      );
+      expect(
+        queries.planListPullRequests(project, { appConfigured: true, lockfileRegeneration: true }),
+      ).toStrictEqual([]);
     });
 
     it("plans single and multi-group PRs, filters openPullRequests to OPEN, and resolves external PR owners", async () => {
@@ -198,7 +202,13 @@ describe("dependencies queries", () => {
             },
           ],
           pullRequests: [
-            { id: "pr1", number: 12, htmlUrl: "https://github.com/acme/web/pull/12", groupKey: "all", state: "OPEN" },
+            {
+              id: "pr1",
+              number: 12,
+              htmlUrl: "https://github.com/acme/web/pull/12",
+              groupKey: "all",
+              state: "OPEN",
+            },
             {
               id: "pr2",
               number: 13,
@@ -224,7 +234,15 @@ describe("dependencies queries", () => {
           scanError: null,
           prOwnership: null,
           repository: null,
-          manifests: [{ id: "m2", path: "package.json", ecosystem: "NPM", packageManager: "NONE", lockfilePath: null }],
+          manifests: [
+            {
+              id: "m2",
+              path: "package.json",
+              ecosystem: "NPM",
+              packageManager: "NONE",
+              lockfilePath: null,
+            },
+          ],
           updates: [
             {
               manifestId: "m2",
@@ -239,7 +257,11 @@ describe("dependencies queries", () => {
         },
       ]);
       prisma.dependencyPrOwner.findMany.mockResolvedValue([
-        { githubRepoId: 20n, projectId: "p-other", project: { user: { githubLogin: "bob", name: null } } },
+        {
+          githubRepoId: 20n,
+          projectId: "p-other",
+          project: { user: { githubLogin: "bob", name: null } },
+        },
       ]);
 
       const { projects } = await queries.getDependenciesListData("u1");
@@ -254,16 +276,26 @@ describe("dependencies queries", () => {
         expect.objectContaining({ where: { githubRepoId: { in: [20n] } } }),
       );
 
-      const p1Plans = queries.planListPullRequests(p1, { appConfigured: true, lockfileRegeneration: true });
+      const p1Plans = queries.planListPullRequests(p1, {
+        appConfigured: true,
+        lockfileRegeneration: true,
+      });
       expect(p1Plans.map((p) => [p.groupKey, p.disabledReason])).toStrictEqual([
         ["all", null],
-        ["major-vite", "Someone else pushed to this pull request, so RepoPulse no longer updates it."],
+        [
+          "major-vite",
+          "Someone else pushed to this pull request, so RepoPulse no longer updates it.",
+        ],
       ]);
       expect(
-        queries.planListPullRequests(p1, { appConfigured: true, lockfileRegeneration: false })[0]?.disabledReason,
+        queries.planListPullRequests(p1, { appConfigured: true, lockfileRegeneration: false })[0]
+          ?.disabledReason,
       ).toContain("pnpm-lock.yaml");
 
-      const p2Plans = queries.planListPullRequests(p2, { appConfigured: true, lockfileRegeneration: true });
+      const p2Plans = queries.planListPullRequests(p2, {
+        appConfigured: true,
+        lockfileRegeneration: true,
+      });
       expect(p2Plans[0]?.disabledReason).toContain("bob");
     });
 
@@ -285,7 +317,15 @@ describe("dependencies queries", () => {
           scanError: null,
           prOwnership: { projectId: "p1" },
           repository: null,
-          manifests: [{ id: "m1", path: "package.json", ecosystem: "NPM", packageManager: "NONE", lockfilePath: null }],
+          manifests: [
+            {
+              id: "m1",
+              path: "package.json",
+              ecosystem: "NPM",
+              packageManager: "NONE",
+              lockfilePath: null,
+            },
+          ],
           updates: [
             {
               manifestId: "m1",
@@ -305,7 +345,8 @@ describe("dependencies queries", () => {
         throw new Error("Expected project fixture");
       }
       expect(
-        queries.planListPullRequests(p1, { appConfigured: false, lockfileRegeneration: true })[0]?.disabledReason,
+        queries.planListPullRequests(p1, { appConfigured: false, lockfileRegeneration: true })[0]
+          ?.disabledReason,
       ).toContain("not set up");
     });
 
@@ -459,7 +500,9 @@ describe("dependencies queries", () => {
     });
 
     it("ignores ILIKE underscore wildcard mismatches", async () => {
-      prisma.dependencyProject.findMany.mockResolvedValue([storedProject({ fullName: "my-org/web" })]);
+      prisma.dependencyProject.findMany.mockResolvedValue([
+        storedProject({ fullName: "my-org/web" }),
+      ]);
       await expect(queries.getDependencyProject("u1", "my_org", "web")).resolves.toBeNull();
     });
 
@@ -487,7 +530,9 @@ describe("dependencies queries", () => {
     const load = async (overrides?: Record<string, unknown>, owner?: unknown) => {
       prisma.dependencyProject.findMany.mockResolvedValue([storedProject(overrides)]);
       prisma.dependencyPrOwner.findUnique.mockResolvedValue(
-        owner === undefined ? { projectId: "p1", project: { user: { githubLogin: "me", name: null } } } : owner,
+        owner === undefined
+          ? { projectId: "p1", project: { user: { githubLogin: "me", name: null } } }
+          : owner,
       );
       const project = await queries.getDependencyProject("u1", "acme", "web");
       if (!project) {
@@ -507,23 +552,38 @@ describe("dependencies queries", () => {
       ]);
       expect(secondPlan?.disabledReason).toContain("free slot");
       expect(firstPlan?.updates).toStrictEqual([
-        { name: "react", manifestPath: "package.json", from: "18.0.0", to: "18.3.0", level: "MINOR" },
+        {
+          name: "react",
+          manifestPath: "package.json",
+          from: "18.0.0",
+          to: "18.3.0",
+          level: "MINOR",
+        },
       ]);
     });
 
     it("explains why Create PR is disabled", async () => {
       expect(
-        queries.planPullRequests(await load({ updateMode: "NOTIFY" }), installed, sandbox)[0]?.disabledReason,
+        queries.planPullRequests(await load({ updateMode: "NOTIFY" }), installed, sandbox)[0]
+          ?.disabledReason,
       ).toContain("only notifies");
-      expect(queries.planPullRequests(await load(), { state: "not_configured" }, sandbox)[0]?.disabledReason).toContain(
-        "not set up",
-      );
       expect(
-        queries.planPullRequests(await load(), { state: "not_installed", installUrl: "x" }, sandbox)[0]?.disabledReason,
+        queries.planPullRequests(await load(), { state: "not_configured" }, sandbox)[0]
+          ?.disabledReason,
+      ).toContain("not set up");
+      expect(
+        queries.planPullRequests(
+          await load(),
+          { state: "not_installed", installUrl: "x" },
+          sandbox,
+        )[0]?.disabledReason,
       ).toContain("Install");
       expect(
         queries.planPullRequests(
-          await load(undefined, { projectId: "p9", project: { user: { githubLogin: "bob", name: null } } }),
+          await load(undefined, {
+            projectId: "p9",
+            project: { user: { githubLogin: "bob", name: null } },
+          }),
           installed,
           sandbox,
         )[0]?.disabledReason,
@@ -542,7 +602,9 @@ describe("dependencies queries", () => {
           },
         ],
       });
-      expect(queries.planPullRequests(yarn, installed, sandbox)[0]?.disabledReason).toContain("Yarn");
+      expect(queries.planPullRequests(yarn, installed, sandbox)[0]?.disabledReason).toContain(
+        "Yarn",
+      );
     });
 
     it("disables lockfile groups while the sandbox is unreachable", async () => {
@@ -562,9 +624,12 @@ describe("dependencies queries", () => {
           ],
         });
       expect(
-        queries.planPullRequests(await pnpm(), installed, { lockfileRegeneration: false })[0]?.disabledReason,
+        queries.planPullRequests(await pnpm(), installed, { lockfileRegeneration: false })[0]
+          ?.disabledReason,
       ).toContain("pnpm-lock.yaml");
-      expect(queries.planPullRequests(await pnpm(), installed, sandbox)[0]?.disabledReason).toBeNull();
+      expect(
+        queries.planPullRequests(await pnpm(), installed, sandbox)[0]?.disabledReason,
+      ).toBeNull();
     });
   });
 
@@ -587,7 +652,10 @@ describe("dependencies queries", () => {
 
     it("checks the user's permission with a token narrowed to the repository", async () => {
       github.getCollaboratorPermission.mockResolvedValue("read");
-      await expect(queries.checkRepoAccess(user, repo, "read")).resolves.toStrictEqual({ ok: true, installationId: 9 });
+      await expect(queries.checkRepoAccess(user, repo, "read")).resolves.toStrictEqual({
+        ok: true,
+        installationId: 9,
+      });
       expect(github.createInstallationToken).toHaveBeenCalledWith(
         expect.anything(),
         9,
@@ -607,8 +675,16 @@ describe("dependencies queries", () => {
         ok: true,
         installationId: 9,
       });
-      expect(github.getCollaboratorPermission).toHaveBeenLastCalledWith(expect.anything(), "acme", "web", "alice-new");
-      expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: "u1" }, data: { githubLogin: "alice-new" } });
+      expect(github.getCollaboratorPermission).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "acme",
+        "web",
+        "alice-new",
+      );
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: "u1" },
+        data: { githubLogin: "alice-new" },
+      });
     });
 
     it("reports an unreadable App key", async () => {

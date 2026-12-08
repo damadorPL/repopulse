@@ -77,12 +77,16 @@ describe(rewritePackageJson, () => {
     ).toBe("NOT_FOUND");
     expect(
       captureRewriteError(() =>
-        rewritePackageJson(text, [{ name: "react", kind: "PROD", group: "", from: "^18.0.0", to: "^19" }]),
+        rewritePackageJson(text, [
+          { name: "react", kind: "PROD", group: "", from: "^18.0.0", to: "^19" },
+        ]),
       ).code,
     ).toBe("STALE");
     expect(
       captureRewriteError(() =>
-        rewritePackageJson(text, [{ name: "react", kind: "PROD", group: "", from: "^18.2.0", to: '1", "x": "y' }]),
+        rewritePackageJson(text, [
+          { name: "react", kind: "PROD", group: "", from: "^18.2.0", to: '1", "x": "y' },
+        ]),
       ).code,
     ).toBe("INVALID_VALUE");
   });
@@ -91,7 +95,9 @@ describe(rewritePackageJson, () => {
     const escaped = `{"dependencies":{"a":"\\u005e1.0.0"}}`;
     expect(
       captureRewriteError(() =>
-        rewritePackageJson(escaped, [{ name: "a", kind: "PROD", group: "", from: "^1.0.0", to: "^1.1.0" }]),
+        rewritePackageJson(escaped, [
+          { name: "a", kind: "PROD", group: "", from: "^1.0.0", to: "^1.1.0" },
+        ]),
       ).code,
     ).toBe("NOT_REWRITABLE");
   });
@@ -115,7 +121,14 @@ describe(rewriteRequirements, () => {
       "",
     ].join("\r\n");
     const next = rewriteRequirements(text, [
-      { name: "Django", kind: "PROD", group: "", from: "==4.2.7", to: "==4.2.16", hashes: [D, `sha256:${C}`, C] },
+      {
+        name: "Django",
+        kind: "PROD",
+        group: "",
+        from: "==4.2.7",
+        to: "==4.2.16",
+        hashes: [D, `sha256:${C}`, C],
+      },
       { name: "requests", kind: "PROD", group: "", from: "==2.31.0", to: "==2.32.3", hashes: [B] },
     ]);
     expect(next).toBe(
@@ -148,7 +161,9 @@ describe(rewriteRequirements, () => {
   it("edits unhashed specifiers and leaves the rest untouched", () => {
     const text = "flask>=2.0,<3  # web\nclick==8.0\n";
     expect(
-      rewriteRequirements(text, [{ name: "flask", kind: "PROD", group: "", from: ">=2.0,<3", to: ">=2.3,<3" }]),
+      rewriteRequirements(text, [
+        { name: "flask", kind: "PROD", group: "", from: ">=2.0,<3", to: ">=2.3,<3" },
+      ]),
     ).toBe("flask>=2.3,<3  # web\nclick==8.0\n");
   });
 
@@ -156,10 +171,14 @@ describe(rewriteRequirements, () => {
     const text = `a==1.0 --hash=sha256:${A}\nb\n`;
     expect([
       captureRewriteError(() =>
-        rewriteRequirements(text, [{ name: "a", kind: "PROD", group: "", from: "==1.0", to: "==1.1" }]),
+        rewriteRequirements(text, [
+          { name: "a", kind: "PROD", group: "", from: "==1.0", to: "==1.1" },
+        ]),
       ).code,
       captureRewriteError(() =>
-        rewriteRequirements(text, [{ name: "a", kind: "PROD", group: "", from: "==0.9", to: "==1.1", hashes: [B] }]),
+        rewriteRequirements(text, [
+          { name: "a", kind: "PROD", group: "", from: "==0.9", to: "==1.1", hashes: [B] },
+        ]),
       ).code,
       captureRewriteError(() =>
         rewriteRequirements(text, [{ name: "zzz", kind: "PROD", group: "", from: "", to: "==1" }]),
@@ -177,11 +196,21 @@ describe(rewriteRequirements, () => {
           { name: "a", kind: "PROD", group: "", from: "==1.0", to: "==1.1", hashes: ["nothex"] },
         ]),
       ).code,
-    ]).toStrictEqual(["HASHES_REQUIRED", "STALE", "NOT_FOUND", "NOT_REWRITABLE", "INVALID_VALUE", "INVALID_VALUE"]);
+    ]).toStrictEqual([
+      "HASHES_REQUIRED",
+      "STALE",
+      "NOT_FOUND",
+      "NOT_REWRITABLE",
+      "INVALID_VALUE",
+      "INVALID_VALUE",
+    ]);
   });
 
   it("normalizes hashes", () => {
-    expect(normalizeSha256Hashes([`sha256:${B}`, A.toUpperCase(), A])).toStrictEqual([`sha256:${A}`, `sha256:${B}`]);
+    expect(normalizeSha256Hashes([`sha256:${B}`, A.toUpperCase(), A])).toStrictEqual([
+      `sha256:${A}`,
+      `sha256:${B}`,
+    ]);
   });
 });
 
@@ -223,17 +252,23 @@ requests = { version = "^2.31", extras = ["socks"] }
   it("rejects wrong groups, stale specs and quotes", () => {
     expect(
       captureRewriteError(() =>
-        rewritePyproject(text, [{ name: "pytest", kind: "GROUP", group: "test", from: ">=8", to: ">=9" }]),
+        rewritePyproject(text, [
+          { name: "pytest", kind: "GROUP", group: "test", from: ">=8", to: ">=9" },
+        ]),
       ).code,
     ).toBe("NOT_FOUND");
     expect(
       captureRewriteError(() =>
-        rewritePyproject(text, [{ name: "httpx", kind: "PROD", group: "", from: ">=0.1", to: ">=0.28" }]),
+        rewritePyproject(text, [
+          { name: "httpx", kind: "PROD", group: "", from: ">=0.1", to: ">=0.28" },
+        ]),
       ).code,
     ).toBe("STALE");
     expect(
       captureRewriteError(() =>
-        rewritePyproject(text, [{ name: "httpx", kind: "PROD", group: "", from: ">=0.27,<1", to: '>=1"' }]),
+        rewritePyproject(text, [
+          { name: "httpx", kind: "PROD", group: "", from: ">=0.27,<1", to: '>=1"' },
+        ]),
       ).code,
     ).toBe("INVALID_VALUE");
   });
@@ -250,7 +285,9 @@ requests = { version = "^2.31", extras = ["socks"] }
     const escapedToml = `[project]\nname = "demo"\ndependencies = ["httpx\\u003e=0.27"]\n`;
     expect(
       captureRewriteError(() =>
-        rewritePyproject(escapedToml, [{ name: "httpx", kind: "PROD", group: "", from: ">=0.27", to: ">=0.28" }]),
+        rewritePyproject(escapedToml, [
+          { name: "httpx", kind: "PROD", group: "", from: ">=0.27", to: ">=0.28" },
+        ]),
       ).code,
     ).toBe("NOT_REWRITABLE");
   });
@@ -292,12 +329,24 @@ describe(rewritePnpmWorkspace, () => {
       ).code,
       captureRewriteError(() =>
         rewritePnpmWorkspace(workspaceText, [
-          { name: "@types/node", kind: "GROUP", group: "catalog", from: "26.6.11", to: "26.7.0 # evil" },
+          {
+            name: "@types/node",
+            kind: "GROUP",
+            group: "catalog",
+            from: "26.6.11",
+            to: "26.7.0 # evil",
+          },
         ]),
       ).code,
       captureRewriteError(() =>
         rewritePnpmWorkspace(workspaceText, [
-          { name: "zod", kind: "GROUP", group: "catalog", from: "^3.23.0", to: '3.24.0"\n  evil: "1' },
+          {
+            name: "zod",
+            kind: "GROUP",
+            group: "catalog",
+            from: "^3.23.0",
+            to: '3.24.0"\n  evil: "1',
+          },
         ]),
       ).code,
       captureRewriteError(() =>
@@ -311,7 +360,9 @@ describe(rewritePnpmWorkspace, () => {
         ]),
       ).code,
       captureRewriteError(() =>
-        rewritePnpmWorkspace(anchored, [{ name: "a", kind: "GROUP", group: "catalog", from: "^1.0.0", to: "^1.1.0" }]),
+        rewritePnpmWorkspace(anchored, [
+          { name: "a", kind: "GROUP", group: "catalog", from: "^1.0.0", to: "^1.1.0" },
+        ]),
       ).code,
     ]).toStrictEqual([
       "NOT_FOUND",

@@ -25,7 +25,11 @@ export const normalizeSha256Hashes = (hashes: readonly string[]): string[] => {
 };
 
 /** Builds the replacement of a line's `--hash` block, keeping the option style and the separator layout. */
-const hashBlock = (text: string, dependency: RequirementDependency, hashes: string[]): SpanReplacement => {
+const hashBlock = (
+  text: string,
+  dependency: RequirementDependency,
+  hashes: string[],
+): SpanReplacement => {
   const [first, second] = dependency.hashes;
   const last = dependency.hashes.at(-1);
   if (!first || !last) {
@@ -57,7 +61,11 @@ const verifyRequirementsRewrite = (
 ): void => {
   const reparsed = parseRequirements(next, path);
   const fail = (detail: string): never => {
-    throw new ManifestRewriteError("VERIFY_FAILED", path, `the rewritten file differs from the plan (${detail})`);
+    throw new ManifestRewriteError(
+      "VERIFY_FAILED",
+      path,
+      `the rewritten file differs from the plan (${detail})`,
+    );
   };
   if (reparsed.dependencies.length !== parsed.dependencies.length) {
     fail("requirement count");
@@ -65,7 +73,10 @@ const verifyRequirementsRewrite = (
   if (JSON.stringify(reparsed.includes) !== JSON.stringify(parsed.includes)) {
     fail("includes");
   }
-  if (reparsed.indexUrl !== parsed.indexUrl || reparsed.extraIndexUrls.join(",") !== parsed.extraIndexUrls.join(",")) {
+  if (
+    reparsed.indexUrl !== parsed.indexUrl ||
+    reparsed.extraIndexUrls.join(",") !== parsed.extraIndexUrls.join(",")
+  ) {
     fail("index");
   }
   for (const [index, before] of parsed.dependencies.entries()) {
@@ -109,7 +120,9 @@ export const rewriteRequirements = (
   for (const edit of edits) {
     assertSafeSpec(edit.to, path, /[#;\\\n\r]|\s--/u);
     const name = normalizePypiName(edit.name);
-    const byName = parsed.dependencies.filter((dependency) => dependency.name === name && dependency.supported);
+    const byName = parsed.dependencies.filter(
+      (dependency) => dependency.name === name && dependency.supported,
+    );
     if (byName.length === 0) {
       throw new ManifestRewriteError("NOT_FOUND", path, `${edit.name} not found`);
     }
@@ -142,7 +155,11 @@ export const rewriteRequirements = (
         try {
           hashes = normalizeSha256Hashes(edit.hashes);
         } catch (error) {
-          throw new ManifestRewriteError("INVALID_VALUE", path, error instanceof Error ? error.message : String(error));
+          throw new ManifestRewriteError(
+            "INVALID_VALUE",
+            path,
+            error instanceof Error ? error.message : String(error),
+          );
         }
         replacements.push(hashBlock(text, dependency, hashes));
       }

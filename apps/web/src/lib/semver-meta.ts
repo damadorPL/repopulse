@@ -1,6 +1,9 @@
 import type { SemverTypeValue } from "@/lib/feed-filters";
 
-export const SEMVER_META: Record<SemverTypeValue, { label: string; short: string; className: string }> = {
+export const SEMVER_META: Record<
+  SemverTypeValue,
+  { label: string; short: string; className: string }
+> = {
   MAJOR: {
     label: "Breaking / Major",
     short: "Major",

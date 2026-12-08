@@ -29,7 +29,11 @@ export const ownerHasPermission = async (
   min: "read" | "write",
 ): Promise<boolean> => {
   const saveLogin = async (login: string) =>
-    await prisma.user.update({ where: { id: user.id }, data: { githubLogin: login }, select: { id: true } });
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { githubLogin: login },
+      select: { id: true },
+    });
   let login = user.githubLogin;
   if (login === null || login.length === 0) {
     login = await github.getUserLoginById(octokit, user.githubId);

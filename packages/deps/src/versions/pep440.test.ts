@@ -215,7 +215,12 @@ describe("pep440MaxSatisfying / pep440LowerBound", () => {
 });
 
 describe(pep440BumpSpecifier, () => {
-  const cases: [string, string, "pep440" | "poetry", (string & Record<never, never>) | "unchanged" | "blocked"][] = [
+  const cases: [
+    string,
+    string,
+    "pep440" | "poetry",
+    (string & Record<never, never>) | "unchanged" | "blocked",
+  ][] = [
     ["==1.2.3", "1.4.0", "pep440", "==1.4.0"],
     ["==1.2.3", "2024.1", "pep440", "==2024.1"],
     ["~=1.2", "1.4.0", "pep440", "~=1.4"],

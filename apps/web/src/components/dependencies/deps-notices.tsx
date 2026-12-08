@@ -11,8 +11,8 @@ export const DepsDisabledNotice = () => (
     </span>
     <h2 className="mt-4 font-medium">Dependency checks are turned off by the administrator</h2>
     <p className="mt-1 max-w-md text-sm text-muted-foreground">
-      Your projects and their settings are kept. They are checked again once the module is turned back on in Admin →
-      Dependencies.
+      Your projects and their settings are kept. They are checked again once the module is turned
+      back on in Admin → Dependencies.
     </p>
   </div>
 );
@@ -25,8 +25,8 @@ export const DepsWorkerMissingNotice = () => (
   >
     <TriangleExclamationPointIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
     <span>
-      <span className="font-medium">Dependency checks are not running.</span> The background service that checks
-      projects is not reporting. Checks you start are queued and run once it is back.
+      <span className="font-medium">Dependency checks are not running.</span> The background service
+      that checks projects is not reporting. Checks you start are queued and run once it is back.
     </span>
   </p>
 );
@@ -48,7 +48,9 @@ export const OutdatedCounts = ({
   className?: string;
   emptyLabel?: string;
 }) => {
-  const parts = (["major", "minor", "patch", "other"] as const).filter((level) => counts[level] > 0);
+  const parts = (["major", "minor", "patch", "other"] as const).filter(
+    (level) => counts[level] > 0,
+  );
   if (parts.length === 0) {
     return <span className={cn("text-muted-foreground", className)}>{emptyLabel}</span>;
   }

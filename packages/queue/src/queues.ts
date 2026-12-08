@@ -37,7 +37,10 @@ export const createQueue = <Data, Name extends string = string, Result = unknown
  * Builds BullMQ 6 native deduplication options with `keepLastIfActive: true`, guaranteeing at most
  * one active job and one pending follow-up per `deduplicationId`.
  */
-export const deduplicatedJobOptions = (deduplicationId: string, priority?: number): JobsOptions => ({
+export const deduplicatedJobOptions = (
+  deduplicationId: string,
+  priority?: number,
+): JobsOptions => ({
   deduplication: { id: deduplicationId, keepLastIfActive: true },
   ...(priority === undefined ? {} : { priority }),
 });
@@ -47,7 +50,9 @@ interface DeduplicatedQueueLike<Data, Name extends string> {
   getDeduplicationJobId: (id: string) => Promise<string | null>;
   getJob: (
     jobId: string,
-  ) => Promise<Pick<Job<Data, unknown, Name>, "getState" | "updateData" | "changePriority"> | undefined>;
+  ) => Promise<
+    Pick<Job<Data, unknown, Name>, "getState" | "updateData" | "changePriority"> | undefined
+  >;
 }
 
 export interface EnqueueDeduplicatedOptions<Data, Name extends string> {
@@ -69,9 +74,18 @@ export interface EnqueueDeduplicatedOptions<Data, Name extends string> {
 export const enqueueDeduplicated = async <Data, Name extends string>(
   options: EnqueueDeduplicatedOptions<Data, Name>,
 ): Promise<void> => {
-  const { queue, name, data, deduplicationId, priority, updateExistingData = false, queueIfActive = false } = options;
+  const {
+    queue,
+    name,
+    data,
+    deduplicationId,
+    priority,
+    updateExistingData = false,
+    queueIfActive = false,
+  } = options;
   const existingId = await queue.getDeduplicationJobId(deduplicationId);
-  const existing = existingId !== null && existingId !== "" ? await queue.getJob(existingId) : undefined;
+  const existing =
+    existingId !== null && existingId !== "" ? await queue.getJob(existingId) : undefined;
   if (!existing) {
     await queue.add(name, data, deduplicatedJobOptions(deduplicationId, priority));
     return;
@@ -110,7 +124,10 @@ export const attachWorkerListeners = <Data, Result, Name extends string>(
 ): void => {
   worker.on("failed", (job, err) => {
     if (job) {
-      log.error(`job ${job.id} failed (attempt ${job.attemptsMade}/${job.opts.attempts ?? 1})`, err.message);
+      log.error(
+        `job ${job.id} failed (attempt ${job.attemptsMade}/${job.opts.attempts ?? 1})`,
+        err.message,
+      );
     } else {
       log.error("job failed (job record removed)", err.message);
     }

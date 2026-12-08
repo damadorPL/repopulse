@@ -23,7 +23,9 @@ describe(WatchedPathsPicker, () => {
     );
     expect(html).toContain('aria-label="Stop watching CHANGELOG.md"');
     expect(html).toContain('aria-label="Stop watching packages/cli"');
-    expect(html).toMatch(/<input[^>]*role="combobox"[^>]*id="paths"|<input[^>]*id="paths"[^>]*role="combobox"/u);
+    expect(html).toMatch(
+      /<input[^>]*role="combobox"[^>]*id="paths"|<input[^>]*id="paths"[^>]*role="combobox"/u,
+    );
     expect(html).toContain("2/10");
     expect(html).toContain("Enter the repository to browse its files.");
   });

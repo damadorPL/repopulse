@@ -140,7 +140,11 @@ export const ReaderProvider = ({
       unread?.adjustUnread(targetItem, nextIsRead ? -1 : 1);
     }
 
-    const result = await toggleReleaseReadAction({ releaseId, isRead: nextIsRead, skipRevalidate: true });
+    const result = await toggleReleaseReadAction({
+      releaseId,
+      isRead: nextIsRead,
+      skipRevalidate: true,
+    });
     if (!result.ok) {
       setReadOverrides((current) => {
         if (previous === undefined) {
@@ -168,7 +172,9 @@ export const ReaderProvider = ({
         return current;
       }
       const candidates =
-        patch.currentVersion !== null && patch.currentVersion !== "" ? versionTagCandidates(patch.currentVersion) : [];
+        patch.currentVersion !== null && patch.currentVersion !== ""
+          ? versionTagCandidates(patch.currentVersion)
+          : [];
       const isMyVersion = current.source !== "COMMIT" && candidates.includes(current.tagName);
       return {
         ...current,

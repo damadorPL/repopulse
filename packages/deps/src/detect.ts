@@ -17,7 +17,14 @@ import { MAX_MANIFESTS_PER_PROJECT } from "./limits.js";
 import { hasPnpmCatalogs, PNPM_CATALOG_IMPORTER } from "./manifests/pnpm-workspace.js";
 import { hasPipCompileHeader } from "./manifests/requirements.js";
 import type { DependencyEcosystem, PackageManager } from "./types.js";
-import { basename, dirname, isRecord, joinPath, matchesWorkspaceGlobs, relativeTo } from "./util.js";
+import {
+  basename,
+  dirname,
+  isRecord,
+  joinPath,
+  matchesWorkspaceGlobs,
+  relativeTo,
+} from "./util.js";
 
 /** One entry of a Git tree (`GET /git/trees/:sha?recursive=1`). Only `blob` entries are considered. */
 export interface RepoTreeEntry {
@@ -256,7 +263,10 @@ const addCandidateFilesToRead = (
 };
 
 /** Step 1: candidates and the files to read. Pure, paths only. */
-export const detectManifests = (tree: readonly RepoTreeEntry[], options: DetectOptions = {}): ManifestDetection => {
+export const detectManifests = (
+  tree: readonly RepoTreeEntry[],
+  options: DetectOptions = {},
+): ManifestDetection => {
   const blobs = new Map<string, { sha: string | null; size: number | null }>();
   for (const entry of tree) {
     if (entry.type === "blob") {
@@ -264,7 +274,9 @@ export const detectManifests = (tree: readonly RepoTreeEntry[], options: DetectO
     }
   }
   const warnings: string[] = [];
-  const explicit = (options.manifestPaths ?? []).map((path) => path.trim().replace(/^\/+/u, "")).filter(Boolean);
+  const explicit = (options.manifestPaths ?? [])
+    .map((path) => path.trim().replace(/^\/+/u, ""))
+    .filter(Boolean);
   const toCandidate = (path: string, format: ManifestFormat): ManifestCandidate => {
     const blob = blobs.get(path);
     return {
@@ -313,7 +325,8 @@ export const detectManifests = (tree: readonly RepoTreeEntry[], options: DetectO
 
 type FileSource = ReadonlyMap<string, string> | Readonly<Record<string, string>>;
 
-const isReadonlyMap = (files: FileSource): files is ReadonlyMap<string, string> => files instanceof Map;
+const isReadonlyMap = (files: FileSource): files is ReadonlyMap<string, string> =>
+  files instanceof Map;
 
 const lookup = (files: FileSource, path: string): string | null => {
   if (isReadonlyMap(files)) {
@@ -429,7 +442,12 @@ const npmRootInfo = (
       `packageManager is ${fromField.toLowerCase()} but only ${present.map((p) => p.file).join(", ")} exists`,
     );
   }
-  return { packageManager, lockfilePath: lockfile ? joinPath(dir, lockfile.file) : null, warnings, checkOnlyReason };
+  return {
+    packageManager,
+    lockfilePath: lockfile ? joinPath(dir, lockfile.file) : null,
+    warnings,
+    checkOnlyReason,
+  };
 };
 
 type ManifestBase = Pick<
@@ -531,7 +549,10 @@ const findUvWorkspaceRoot = (
     }
     const relative = relativeTo(dir, ancestor);
     const excluded = stringArray(workspace.exclude);
-    if (matchesWorkspaceGlobs(relative, stringArray(workspace.members)) && !matchesWorkspaceGlobs(relative, excluded)) {
+    if (
+      matchesWorkspaceGlobs(relative, stringArray(workspace.members)) &&
+      !matchesWorkspaceGlobs(relative, excluded)
+    ) {
       return {
         lockfilePath: rootLock,
         workspaceRoot: blobs.has(rootPyproject) ? rootPyproject : null,
@@ -690,7 +711,13 @@ export const resolveManifestGroups = (
       });
       continue;
     }
-    manifests.push({ ...base, packageManager: "PIP", lockfilePath: null, lockfileBlobSha: null, warnings: [] });
+    manifests.push({
+      ...base,
+      packageManager: "PIP",
+      lockfilePath: null,
+      lockfileBlobSha: null,
+      warnings: [],
+    });
   }
 
   // Workspace roots list their members; a pip-tools `.in` may also be a candidate on its own (explicit paths).

@@ -7,12 +7,21 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { isTrackMode, PATHS_OPTION, TRACK_MODE_OPTIONS } from "@/lib/track-modes";
 import type { TrackModeValue } from "@/lib/track-modes";
 import { validateWatchedPaths } from "@/lib/watched-paths";
-import { updateSubscriptionSettingsAction, updateTrackModeAction } from "@/server/actions/repositories";
+import {
+  updateSubscriptionSettingsAction,
+  updateTrackModeAction,
+} from "@/server/actions/repositories";
 
 import { WatchedPathsPicker } from "./watched-paths-picker";
 
@@ -24,7 +33,10 @@ interface Tracking {
 const samePaths = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((path, i) => path === b[i]);
 
-const notifyTrackingImports = (fullName: string, data: { importingPaths: boolean; importingTags: boolean }) => {
+const notifyTrackingImports = (
+  fullName: string,
+  data: { importingPaths: boolean; importingTags: boolean },
+) => {
   toast.success(`Tracking of ${fullName} updated`);
   if (data.importingPaths) {
     toast.info(`Importing commits of ${fullName}…`, {
@@ -82,11 +94,15 @@ const WatchedPathsForm = ({
         describedBy={`${pathsId}-help`}
       />
       <p id={`${pathsId}-help`} className="text-xs text-muted-foreground">
-        Commits on the default branch that change these paths show up in the feed. A folder matches every file inside
-        it.
+        Commits on the default branch that change these paths show up in the feed. A folder matches
+        every file inside it.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={pending || !dirty || (paths.length === 0 && !draft.trim())}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={pending || !dirty || (paths.length === 0 && !draft.trim())}
+        >
           {pending ? "Saving…" : idleSubmitLabel}
         </Button>
         {dirty ? (
@@ -116,8 +132,8 @@ const PrereleaseToggleRow = ({
       <Label htmlFor={id}>Include pre-releases</Label>
     </div>
     <p className="text-xs text-muted-foreground sm:pt-0.5">
-      Alpha, beta and release candidates. Turning this on marks the stored pre-releases among the 10 newest updates as
-      unread; turning it off removes unread pre-releases from your feed.
+      Alpha, beta and release candidates. Turning this on marks the stored pre-releases among the 10
+      newest updates as unread; turning it off removes unread pre-releases from your feed.
     </p>
   </div>
 );
@@ -230,21 +246,30 @@ export const TrackingSettings = ({
       setPathsError(validation.message);
       return;
     }
-    save({ trackMode: enabling?.mode ?? optimistic.trackMode, trackPaths: true }, validation.paths, () => {
-      setEnabling(null);
-    });
+    save(
+      { trackMode: enabling?.mode ?? optimistic.trackMode, trackPaths: true },
+      validation.paths,
+      () => {
+        setEnabling(null);
+      },
+    );
   };
 
   const togglePrereleases = (checked: boolean) => {
     startTransition(async () => {
       setPrereleases(checked);
-      const result = await updateSubscriptionSettingsAction({ subscriptionId, includePrereleases: checked });
+      const result = await updateSubscriptionSettingsAction({
+        subscriptionId,
+        includePrereleases: checked,
+      });
       if (!result.ok) {
         handleError(result.error.code, result.error.message, false);
         return;
       }
       toast.success(
-        checked ? `Pre-releases of ${fullName} now show in your feed` : `Pre-releases of ${fullName} are hidden`,
+        checked
+          ? `Pre-releases of ${fullName} now show in your feed`
+          : `Pre-releases of ${fullName} are hidden`,
       );
     });
   };
@@ -258,10 +283,16 @@ export const TrackingSettings = ({
       <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
         <div>
           <Label htmlFor={modeId}>Releases</Label>
-          <p className="mt-1 text-xs text-muted-foreground">What the feed shows of this repository&apos;s releases.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            What the feed shows of this repository&apos;s releases.
+          </p>
         </div>
         <div className="grid gap-1.5">
-          <Select value={enabling?.mode ?? optimistic.trackMode} onValueChange={changeMode} disabled={pending}>
+          <Select
+            value={enabling?.mode ?? optimistic.trackMode}
+            onValueChange={changeMode}
+            disabled={pending}
+          >
             <SelectTrigger id={modeId} className="w-full sm:w-64">
               <SelectValue />
             </SelectTrigger>
@@ -274,7 +305,9 @@ export const TrackingSettings = ({
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">
-            {enabling?.mode === "NONE" ? "Add watched paths below to save “No releases”." : modeOption?.hint}
+            {enabling?.mode === "NONE"
+              ? "Add watched paths below to save “No releases”."
+              : modeOption?.hint}
           </p>
         </div>
       </div>
@@ -291,7 +324,9 @@ export const TrackingSettings = ({
             <Label htmlFor={pathsSwitchId}>{PATHS_OPTION.label}</Label>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            {pathsLocked ? "Choose a release mode first to stop watching paths." : PATHS_OPTION.hint}
+            {pathsLocked
+              ? "Choose a release mode first to stop watching paths."
+              : PATHS_OPTION.hint}
           </p>
         </div>
         {editorOpen ? (
@@ -326,7 +361,12 @@ export const TrackingSettings = ({
       </div>
 
       {optimistic.trackMode === "NONE" ? null : (
-        <PrereleaseToggleRow id={prereleaseId} checked={prereleases} pending={pending} onChange={togglePrereleases} />
+        <PrereleaseToggleRow
+          id={prereleaseId}
+          checked={prereleases}
+          pending={pending}
+          onChange={togglePrereleases}
+        />
       )}
     </div>
   );

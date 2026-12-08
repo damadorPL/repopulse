@@ -21,7 +21,9 @@ describe(GitHubQuotaCard, () => {
   };
 
   it("renders healthy quota with remaining count and threshold", () => {
-    const html = renderToStaticMarkup(<GitHubQuotaCard initialQuota={healthyAuthenticatedQuota} minQuota={500} />);
+    const html = renderToStaticMarkup(
+      <GitHubQuotaCard initialQuota={healthyAuthenticatedQuota} minQuota={500} />,
+    );
 
     expect(html).toContain("GitHub API quota");
     expect(html).toContain("4,500");
@@ -31,7 +33,9 @@ describe(GitHubQuotaCard, () => {
   });
 
   it("renders authenticated login and rate limit badge", () => {
-    const html = renderToStaticMarkup(<GitHubQuotaCard initialQuota={healthyAuthenticatedQuota} minQuota={500} />);
+    const html = renderToStaticMarkup(
+      <GitHubQuotaCard initialQuota={healthyAuthenticatedQuota} minQuota={500} />,
+    );
 
     expect(html).toContain("@admin");
     expect(html).toContain("(5,000/hr)");

@@ -28,7 +28,8 @@ export const AssignTagsPopover = ({
   const [pending, startTransition] = useTransition();
 
   const assignedTagIdSet = new Set(assignedTagIds);
-  const changed = selected.length !== assignedTagIds.length || selected.some((id) => !assignedTagIdSet.has(id));
+  const changed =
+    selected.length !== assignedTagIds.length || selected.some((id) => !assignedTagIdSet.has(id));
   const selectedSet = new Set(selected);
 
   const toggle = (id: string, checked: boolean) => {
@@ -67,13 +68,19 @@ export const AssignTagsPopover = ({
       <PopoverContent align="start" className="w-64 p-3">
         <p className="mb-2 text-xs font-medium text-muted-foreground">Tags for {repositoryName}</p>
         {allTags.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Create a tag from the sidebar (“New Tag”) first.</p>
+          <p className="text-sm text-muted-foreground">
+            Create a tag from the sidebar (“New Tag”) first.
+          </p>
         ) : (
           <div className="grid max-h-64 gap-1 overflow-y-auto">
             {allTags.map((tag) => {
               const id = `assign-${subscriptionId}-${tag.id}`;
               return (
-                <Label key={tag.id} htmlFor={id} className="rounded-md p-1.5 font-normal hover:bg-accent">
+                <Label
+                  key={tag.id}
+                  htmlFor={id}
+                  className="rounded-md p-1.5 font-normal hover:bg-accent"
+                >
                   <Checkbox
                     id={id}
                     checked={selectedSet.has(tag.id)}

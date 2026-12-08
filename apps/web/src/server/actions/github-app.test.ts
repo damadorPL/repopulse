@@ -124,25 +124,38 @@ describe("github-app actions", () => {
 
   describe("startGitHubAppManifestAction", () => {
     it("sets a 10-minute httpOnly state cookie", async () => {
-      const result = await startGitHubAppManifestAction({ organization: "my-org", name: "RepoPulse prod" });
+      const result = await startGitHubAppManifestAction({
+        organization: "my-org",
+        name: "RepoPulse prod",
+      });
       expect(result.ok).toBeTruthy();
       expect(cookieStore.set).toHaveBeenCalledOnce();
       const [firstCall] = cookieStore.set.mock.calls;
       const [name, state, options] = firstCall ?? [];
       expect(name).toBe("repopulse_github_app_state");
       expect(state).toMatch(/^[A-Za-z0-9_-]{40,}$/u);
-      expect(options).toMatchObject({ httpOnly: true, sameSite: "lax", maxAge: 600, path: "/api/github-app/manifest" });
+      expect(options).toMatchObject({
+        httpOnly: true,
+        sameSite: "lax",
+        maxAge: 600,
+        path: "/api/github-app/manifest",
+      });
     });
 
     it("returns the GitHub form URL with the cookie state and manifest payload", async () => {
-      const result = await startGitHubAppManifestAction({ organization: "my-org", name: "RepoPulse prod" });
+      const result = await startGitHubAppManifestAction({
+        organization: "my-org",
+        name: "RepoPulse prod",
+      });
       expect(result.ok).toBeTruthy();
       if (!result.ok) {
         return;
       }
       const [firstCall] = cookieStore.set.mock.calls;
       const [, state] = firstCall ?? [];
-      expect(result.data.formUrl).toBe(`https://github.com/organizations/my-org/settings/apps/new?state=${state}`);
+      expect(result.data.formUrl).toBe(
+        `https://github.com/organizations/my-org/settings/apps/new?state=${state}`,
+      );
       expect(JSON.parse(result.data.manifest)).toStrictEqual({
         name: "RepoPulse prod",
         url: "https://pulse.example.com",
@@ -157,11 +170,15 @@ describe("github-app actions", () => {
     });
 
     it("rejects an invalid organization and unknown fields", async () => {
-      await expect(startGitHubAppManifestAction({ organization: "not a login" })).resolves.toMatchObject({
+      await expect(
+        startGitHubAppManifestAction({ organization: "not a login" }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
-      await expect(startGitHubAppManifestAction({ organization: "", extra: 1 } as never)).resolves.toMatchObject({
+      await expect(
+        startGitHubAppManifestAction({ organization: "", extra: 1 } as never),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
@@ -238,7 +255,11 @@ describe("github-app actions", () => {
     });
 
     it("rejects a slug or App ID that doesn't match the App GitHub returns", async () => {
-      const result = await saveGitHubAppSettingsAction({ appId: 42, slug: "other-app", privateKey: PEM });
+      const result = await saveGitHubAppSettingsAction({
+        appId: 42,
+        slug: "other-app",
+        privateKey: PEM,
+      });
       expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
       expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
 
@@ -250,7 +271,11 @@ describe("github-app actions", () => {
         owner: "admin",
         htmlUrl: "https://github.com/apps/repopulse-test",
       });
-      const mismatchedId = await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
+      const mismatchedId = await saveGitHubAppSettingsAction({
+        appId: 42,
+        slug: "repopulse-test",
+        privateKey: PEM,
+      });
       expect(mismatchedId).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
       expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
     });
@@ -259,10 +284,17 @@ describe("github-app actions", () => {
       getAuthenticatedApp.mockRejectedValueOnce(
         new GitHubAppAuthError("No GitHub App matches this App id and private key."),
       );
-      const result = await saveGitHubAppSettingsAction({ appId: 42, slug: "repopulse-test", privateKey: PEM });
+      const result = await saveGitHubAppSettingsAction({
+        appId: 42,
+        slug: "repopulse-test",
+        privateKey: PEM,
+      });
       expect(result).toStrictEqual({
         ok: false,
-        error: { code: "INVALID_INPUT", message: "No GitHub App matches this App id and private key." },
+        error: {
+          code: "INVALID_INPUT",
+          message: "No GitHub App matches this App id and private key.",
+        },
       });
       expect(prisma.instanceSettings.upsert).not.toHaveBeenCalled();
     });
@@ -304,7 +336,10 @@ describe("github-app actions", () => {
 
     it("generates a secret when none is saved and sends it to GitHub", async () => {
       const result = await enableGitHubAppWebhooksAction({});
-      expect(result).toStrictEqual({ ok: true, data: { webhookUrl: WEBHOOK_URL, secretCreated: true } });
+      expect(result).toStrictEqual({
+        ok: true,
+        data: { webhookUrl: WEBHOOK_URL, secretCreated: true },
+      });
       expect(updateAppWebhookConfig).toHaveBeenCalledOnce();
       const [firstCall] = updateAppWebhookConfig.mock.calls;
       const [auth, config] = firstCall ?? [];
@@ -381,8 +416,13 @@ describe("github-app actions", () => {
 
     it("needs a configured, readable App", async () => {
       loadGitHubAppSettings.mockResolvedValueOnce(null);
-      await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-      loadGitHubAppSettings.mockRejectedValueOnce(new GitHubAppKeyUnreadableError("can't be decrypted"));
+      await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+      loadGitHubAppSettings.mockRejectedValueOnce(
+        new GitHubAppKeyUnreadableError("can't be decrypted"),
+      );
       await expect(enableGitHubAppWebhooksAction()).resolves.toMatchObject({
         ok: false,
         error: { code: "UNAVAILABLE", message: "can't be decrypted" },
@@ -391,7 +431,9 @@ describe("github-app actions", () => {
     });
 
     it("stores nothing when GitHub rejects the change", async () => {
-      updateAppWebhookConfig.mockRejectedValueOnce(new GitHubAppAuthError("GitHub rejected the App credentials."));
+      updateAppWebhookConfig.mockRejectedValueOnce(
+        new GitHubAppAuthError("GitHub rejected the App credentials."),
+      );
       await expect(enableGitHubAppWebhooksAction()).resolves.toStrictEqual({
         ok: false,
         error: { code: "UNAVAILABLE", message: "GitHub rejected the App credentials." },
@@ -400,7 +442,9 @@ describe("github-app actions", () => {
     });
 
     it("rejects unknown fields", async () => {
-      await expect(enableGitHubAppWebhooksAction({ secret: "mine" } as never)).resolves.toMatchObject({
+      await expect(
+        enableGitHubAppWebhooksAction({ secret: "mine" } as never),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });

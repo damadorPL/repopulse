@@ -67,7 +67,9 @@ const deduplicateViolations = (violations: readonly GuardrailViolation[]): Guard
 
   for (const violation of violations) {
     if (violation.ruleId === "migrations/folder-naming") {
-      const folderMatch = /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)/u.exec(violation.filePath);
+      const folderMatch = /^packages\/db\/prisma\/migrations\/(?<folder>[^/]+)/u.exec(
+        violation.filePath,
+      );
       const folderName = folderMatch?.groups?.folder;
       if (folderName !== undefined && folderName.length > 0) {
         const folderKey = `migrations/folder-naming:${folderName}`;
@@ -126,7 +128,10 @@ export const runGuardrailsCli = (
 
   if (stagedOnly) {
     const stagedEntries = parseGitNameStatus(getStagedNameStatus(repoRoot));
-    violations.push(...evaluateStagedMigrationEntries(stagedEntries), ...evaluateStagedEnvPaths(stagedEntries));
+    violations.push(
+      ...evaluateStagedMigrationEntries(stagedEntries),
+      ...evaluateStagedEnvPaths(stagedEntries),
+    );
   }
 
   if (baseRef !== null && baseRef.length > 0) {
@@ -148,7 +153,9 @@ export const runGuardrailsCli = (
     return 1;
   }
 
-  console.log(`[guardrails] OK (${checkedCount} ${stagedOnly ? "staged " : ""}files passed all checks).`);
+  console.log(
+    `[guardrails] OK (${checkedCount} ${stagedOnly ? "staged " : ""}files passed all checks).`,
+  );
   return 0;
 };
 
@@ -158,7 +165,9 @@ const isDirectExecution = (metaUrl: string): boolean => {
     return false;
   }
   const entryUrl = pathToFileURL(path.resolve(entry)).href;
-  return process.platform === "win32" ? entryUrl.toLowerCase() === metaUrl.toLowerCase() : entryUrl === metaUrl;
+  return process.platform === "win32"
+    ? entryUrl.toLowerCase() === metaUrl.toLowerCase()
+    : entryUrl === metaUrl;
 };
 
 if (isDirectExecution(import.meta.url)) {

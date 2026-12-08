@@ -56,9 +56,15 @@ describe(parsePnpmWorkspace, () => {
 
     const typesNode = manifest.dependencies.find((dep) => dep.name === "@types/node");
     const zod = manifest.dependencies.find((dep) => dep.name === "zod");
-    const reactDefault = manifest.dependencies.find((dep) => dep.name === "react" && dep.group === "catalog");
-    const react19 = manifest.dependencies.find((dep) => dep.name === "react" && dep.group === "catalog:react19");
-    const reactDom = manifest.dependencies.find((dep) => dep.name === "react-dom" && dep.group === "catalog:react19");
+    const reactDefault = manifest.dependencies.find(
+      (dep) => dep.name === "react" && dep.group === "catalog",
+    );
+    const react19 = manifest.dependencies.find(
+      (dep) => dep.name === "react" && dep.group === "catalog:react19",
+    );
+    const reactDom = manifest.dependencies.find(
+      (dep) => dep.name === "react-dom" && dep.group === "catalog:react19",
+    );
 
     expect(typesNode).toMatchObject({
       kind: "GROUP",
@@ -70,7 +76,9 @@ describe(parsePnpmWorkspace, () => {
       file: "pnpm-workspace.yaml",
     });
     expect({
-      typesNodeSpan: typesNode?.span ? WORKSPACE_YAML.slice(typesNode.span.start, typesNode.span.end) : null,
+      typesNodeSpan: typesNode?.span
+        ? WORKSPACE_YAML.slice(typesNode.span.start, typesNode.span.end)
+        : null,
       zodStyle: zod?.scalarStyle,
       zodSpan: zod?.span ? WORKSPACE_YAML.slice(zod.span.start, zod.span.end) : null,
       reactDefaultStyle: reactDefault?.scalarStyle,
@@ -109,9 +117,24 @@ describe(parsePnpmWorkspace, () => {
     const depC = manifest.dependencies.find((dep) => dep.name === "c");
     const depD = manifest.dependencies.find((dep) => dep.name === "d");
 
-    expect(depA).toMatchObject({ declared: "^1.0.0", supported: true, span: null, scalarStyle: null });
-    expect(depB).toMatchObject({ declared: "^1.0.0", supported: true, span: null, scalarStyle: null });
-    expect(depC).toMatchObject({ declared: "^2.0.0", supported: true, span: null, scalarStyle: null });
+    expect(depA).toMatchObject({
+      declared: "^1.0.0",
+      supported: true,
+      span: null,
+      scalarStyle: null,
+    });
+    expect(depB).toMatchObject({
+      declared: "^1.0.0",
+      supported: true,
+      span: null,
+      scalarStyle: null,
+    });
+    expect(depC).toMatchObject({
+      declared: "^2.0.0",
+      supported: true,
+      span: null,
+      scalarStyle: null,
+    });
     expect(depD).toMatchObject({ declared: "", supported: false, span: null, scalarStyle: null });
 
     const flow = `catalog: { zod: "^3.23.0", react: '^18.2.0' }\n`;
@@ -122,9 +145,16 @@ describe(parsePnpmWorkspace, () => {
 
   it("handles empty YAML and throws ManifestParseError on invalid YAML or non-mapping roots", () => {
     expect(parsePnpmWorkspace("")).toStrictEqual({ packages: [], dependencies: [] });
-    expect(parsePnpmWorkspace("# comment only\n")).toStrictEqual({ packages: [], dependencies: [] });
-    expect(() => parsePnpmWorkspace("[unclosed", "pnpm-workspace.yaml")).toThrow(ManifestParseError);
-    expect(() => parsePnpmWorkspace("- apps/*\n", "pnpm-workspace.yaml")).toThrow(ManifestParseError);
+    expect(parsePnpmWorkspace("# comment only\n")).toStrictEqual({
+      packages: [],
+      dependencies: [],
+    });
+    expect(() => parsePnpmWorkspace("[unclosed", "pnpm-workspace.yaml")).toThrow(
+      ManifestParseError,
+    );
+    expect(() => parsePnpmWorkspace("- apps/*\n", "pnpm-workspace.yaml")).toThrow(
+      ManifestParseError,
+    );
   });
 
   it("hasPnpmCatalogs detects whether any catalog entry is present", () => {

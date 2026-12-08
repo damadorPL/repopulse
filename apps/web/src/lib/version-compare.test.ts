@@ -21,14 +21,22 @@ const row = (tagName: string, n: number, semverType = "MINOR"): VersionRow => ({
 describe(parseVersion, () => {
   it("normalizes common tag shapes", () => {
     expect(parseVersion("v1.2.3")).toStrictEqual({ major: 1, minor: 2, patch: 3, prerelease: [] });
-    expect(parseVersion("release-1.2.3")).toStrictEqual({ major: 1, minor: 2, patch: 3, prerelease: [] });
+    expect(parseVersion("release-1.2.3")).toStrictEqual({
+      major: 1,
+      minor: 2,
+      patch: 3,
+      prerelease: [],
+    });
     expect(parseVersion("@scope/pkg@4.0.0-beta.2")).toStrictEqual({
       major: 4,
       minor: 0,
       patch: 0,
       prerelease: ["beta", "2"],
     });
-    expect(parseVersion("coolify@4.0.0-beta.380")).toMatchObject({ major: 4, prerelease: ["beta", "380"] });
+    expect(parseVersion("coolify@4.0.0-beta.380")).toMatchObject({
+      major: 4,
+      prerelease: ["beta", "380"],
+    });
     expect(parseVersion("v2")).toStrictEqual({ major: 2, minor: 0, patch: 0, prerelease: [] });
   });
 
@@ -105,13 +113,29 @@ describe(computeVersionStatus, () => {
   ];
 
   it("counts the visible rows newer than the matching tag, and the majors among them", () => {
-    expect(computeVersionStatus(rows, "v2.5.0")).toStrictEqual({ behind: 3, major: 1, matched: true });
-    expect(computeVersionStatus(rows, "2.5.0")).toStrictEqual({ behind: 3, major: 1, matched: true });
-    expect(computeVersionStatus(rows, "v3.1.0")).toStrictEqual({ behind: 0, major: 0, matched: true });
+    expect(computeVersionStatus(rows, "v2.5.0")).toStrictEqual({
+      behind: 3,
+      major: 1,
+      matched: true,
+    });
+    expect(computeVersionStatus(rows, "2.5.0")).toStrictEqual({
+      behind: 3,
+      major: 1,
+      matched: true,
+    });
+    expect(computeVersionStatus(rows, "v3.1.0")).toStrictEqual({
+      behind: 0,
+      major: 0,
+      matched: true,
+    });
   });
 
   it("falls back to SemVer for a version older than the stored history", () => {
-    expect(computeVersionStatus(rows, "1.9.0")).toStrictEqual({ behind: 6, major: 2, matched: false });
+    expect(computeVersionStatus(rows, "1.9.0")).toStrictEqual({
+      behind: 6,
+      major: 2,
+      matched: false,
+    });
   });
 
   it("is null when unset or not comparable", () => {
@@ -123,6 +147,8 @@ describe(computeVersionStatus, () => {
   it("formats the status", () => {
     expect(formatVersionStatus({ behind: 0, major: 0, matched: true })).toBe("Up to date");
     expect(formatVersionStatus({ behind: 1, major: 0, matched: true })).toBe("1 release behind");
-    expect(formatVersionStatus({ behind: 3, major: 1, matched: false })).toBe("3 releases behind · 1 major");
+    expect(formatVersionStatus({ behind: 3, major: 1, matched: false })).toBe(
+      "3 releases behind · 1 major",
+    );
   });
 });

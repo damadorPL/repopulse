@@ -10,7 +10,9 @@ import type { UrlSearchSyncState } from "@/lib/url-search";
  * "Clear" links) while ignoring in-flight navigations triggered by the input itself.
  */
 export const useUrlSearchSync = (urlQuery: string) => {
-  const [syncState, setSyncState] = useState<UrlSearchSyncState>(() => createUrlSearchSyncState(urlQuery));
+  const [syncState, setSyncState] = useState<UrlSearchSyncState>(() =>
+    createUrlSearchSyncState(urlQuery),
+  );
   const [value, setValue] = useState(urlQuery);
   const [resetNonce, setResetNonce] = useState(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

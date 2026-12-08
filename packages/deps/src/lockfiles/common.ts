@@ -16,7 +16,10 @@ export interface LockfileVersions {
 }
 
 export interface PreparedLockfile {
-  readFor: (importer: string, dependencies: readonly { name: string; declared: string }[]) => LockfileVersions;
+  readFor: (
+    importer: string,
+    dependencies: readonly { name: string; declared: string }[],
+  ) => LockfileVersions;
 }
 
 export const emptyLockfile = (warning?: string): LockfileVersions => ({
@@ -42,7 +45,11 @@ const parseFailureWarning = (path: string, error: unknown): string => {
 };
 
 /** Runs a lockfile parser once with the size guard and turns any failure into an empty PreparedLockfile + warning. */
-export const guardPrepareLockfile = (text: string, path: string, prepare: () => PreparedLockfile): PreparedLockfile => {
+export const guardPrepareLockfile = (
+  text: string,
+  path: string,
+  prepare: () => PreparedLockfile,
+): PreparedLockfile => {
   const oversize = oversizeWarning(text, path);
   if (oversize !== null && oversize !== "") {
     return { readFor: () => emptyLockfile(oversize) };

@@ -31,4 +31,6 @@ export interface RegistryPackage {
 }
 
 /** `found: false` → `UNSUPPORTED_SOURCE` ("not on the public registry"). */
-export type RegistryLookup = { found: true; package: RegistryPackage } | { found: false; reason: string };
+export type RegistryLookup =
+  | { found: true; package: RegistryPackage }
+  | { found: false; reason: string };

@@ -21,14 +21,24 @@ const row = (
 
 describe("parseDependencyListFilters / href", () => {
   it("parses and normalizes", () => {
-    expect(parseDependencyListFilters({ q: "  web ", sort: "outdated" })).toStrictEqual({ q: "web", sort: "outdated" });
-    expect(parseDependencyListFilters(new URLSearchParams("sort=bogus"))).toStrictEqual({ q: undefined, sort: "name" });
+    expect(parseDependencyListFilters({ q: "  web ", sort: "outdated" })).toStrictEqual({
+      q: "web",
+      sort: "outdated",
+    });
+    expect(parseDependencyListFilters(new URLSearchParams("sort=bogus"))).toStrictEqual({
+      q: undefined,
+      sort: "name",
+    });
   });
 
   it("round-trips through the URL, omitting defaults", () => {
     expect(dependencyListHref({ sort: "name" })).toBe("/dependencies");
-    expect(dependencyListHref({ q: "a b", sort: "checked" })).toBe("/dependencies?q=a+b&sort=checked");
-    expect(dependencyProjectHref("Vercel/Next.js", { q: "x" })).toBe("/dependencies/Vercel/Next.js?from=q%3Dx");
+    expect(dependencyListHref({ q: "a b", sort: "checked" })).toBe(
+      "/dependencies?q=a+b&sort=checked",
+    );
+    expect(dependencyProjectHref("Vercel/Next.js", { q: "x" })).toBe(
+      "/dependencies/Vercel/Next.js?from=q%3Dx",
+    );
     expect(dependencyListHrefFrom("q=x&sort=outdated")).toBe("/dependencies?q=x&sort=outdated");
     expect(dependencyListHrefFrom("https://evil.example")).toBe("/dependencies");
   });
@@ -42,42 +52,62 @@ describe(applyDependencyListFilters, () => {
   ];
 
   it("searches every word in name and package managers", () => {
-    expect(applyDependencyListFilters(rows, { q: "uv", sort: "name" }).map((r) => r.fullName)).toStrictEqual(["a/api"]);
-    expect(applyDependencyListFilters(rows, { q: "web pnpm", sort: "name" }).map((r) => r.fullName)).toStrictEqual([
-      "b/web",
-    ]);
+    expect(
+      applyDependencyListFilters(rows, { q: "uv", sort: "name" }).map((r) => r.fullName),
+    ).toStrictEqual(["a/api"]);
+    expect(
+      applyDependencyListFilters(rows, { q: "web pnpm", sort: "name" }).map((r) => r.fullName),
+    ).toStrictEqual(["b/web"]);
   });
 
   it("sorts by name, outdated (majors first) and last check (never last)", () => {
-    expect(applyDependencyListFilters(rows, { sort: "name" }).map((r) => r.fullName)).toStrictEqual([
-      "a/api",
-      "b/web",
-      "c/cli",
-    ]);
-    expect(applyDependencyListFilters(rows, { sort: "outdated" }).map((r) => r.fullName)).toStrictEqual([
-      "a/api",
-      "c/cli",
-      "b/web",
-    ]);
-    expect(applyDependencyListFilters(rows, { sort: "checked" }).map((r) => r.fullName)).toStrictEqual([
-      "b/web",
-      "a/api",
-      "c/cli",
-    ]);
+    expect(applyDependencyListFilters(rows, { sort: "name" }).map((r) => r.fullName)).toStrictEqual(
+      ["a/api", "b/web", "c/cli"],
+    );
+    expect(
+      applyDependencyListFilters(rows, { sort: "outdated" }).map((r) => r.fullName),
+    ).toStrictEqual(["a/api", "c/cli", "b/web"]);
+    expect(
+      applyDependencyListFilters(rows, { sort: "checked" }).map((r) => r.fullName),
+    ).toStrictEqual(["b/web", "a/api", "c/cli"]);
   });
 });
 
 describe(filterUpdateRows, () => {
   const updates = [
-    { name: "react", kind: "PROD" as const, ecosystem: "NPM" as const, status: "OUTDATED" as const, level: "MAJOR" },
-    { name: "vitest", kind: "DEV" as const, ecosystem: "NPM" as const, status: "TOO_NEW" as const, level: "MINOR" },
-    { name: "django", kind: "PROD" as const, ecosystem: "PYPI" as const, status: "OUTDATED" as const, level: null },
+    {
+      name: "react",
+      kind: "PROD" as const,
+      ecosystem: "NPM" as const,
+      status: "OUTDATED" as const,
+      level: "MAJOR",
+    },
+    {
+      name: "vitest",
+      kind: "DEV" as const,
+      ecosystem: "NPM" as const,
+      status: "TOO_NEW" as const,
+      level: "MINOR",
+    },
+    {
+      name: "django",
+      kind: "PROD" as const,
+      ecosystem: "PYPI" as const,
+      status: "OUTDATED" as const,
+      level: null,
+    },
   ];
 
   it("combines level, kind, ecosystem, status and name filters", () => {
     expect(filterUpdateRows(updates, {})).toHaveLength(3);
-    expect(filterUpdateRows(updates, { level: "OTHER" }).map((u) => u.name)).toStrictEqual(["django"]);
-    expect(filterUpdateRows(updates, { kind: "PROD", ecosystem: "NPM" }).map((u) => u.name)).toStrictEqual(["react"]);
-    expect(filterUpdateRows(updates, { status: "OUTDATED", q: "DJ" }).map((u) => u.name)).toStrictEqual(["django"]);
+    expect(filterUpdateRows(updates, { level: "OTHER" }).map((u) => u.name)).toStrictEqual([
+      "django",
+    ]);
+    expect(
+      filterUpdateRows(updates, { kind: "PROD", ecosystem: "NPM" }).map((u) => u.name),
+    ).toStrictEqual(["react"]);
+    expect(
+      filterUpdateRows(updates, { status: "OUTDATED", q: "DJ" }).map((u) => u.name),
+    ).toStrictEqual(["django"]);
   });
 });

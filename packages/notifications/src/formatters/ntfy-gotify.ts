@@ -29,7 +29,8 @@ export const sanitizeNtfyHeaderUrl = (url: string): string =>
 
 const pushBody = (ctx: MessageContext): string => {
   const { release } = ctx;
-  const heading = release.title !== "" && release.title !== release.tagName ? `**${release.title}**\n\n` : "";
+  const heading =
+    release.title !== "" && release.title !== release.tagName ? `**${release.title}**\n\n` : "";
   const test = ctx.test === true ? "_This is a test notification from RepoPulse._\n\n" : "";
   return `${test}${heading}${releaseSummary(release)}`;
 };
@@ -106,7 +107,10 @@ const formatGotifyMessage = (ctx: MessageContext): GotifyMessage => {
   };
 };
 
-export const buildGotifyRequest = (ctx: MessageContext, destinationUrl: string): PreparedRequest => {
+export const buildGotifyRequest = (
+  ctx: MessageContext,
+  destinationUrl: string,
+): PreparedRequest => {
   const { url, token } = resolveGotifyEndpoint(destinationUrl);
   return {
     url,

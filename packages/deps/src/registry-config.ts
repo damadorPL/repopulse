@@ -5,7 +5,14 @@ import { parse as parseYaml } from "yaml";
 import type { DependencyEcosystem, ParsedDependency } from "./types.js";
 import { basename, dirname, isRecord, joinPath, normalizePypiName } from "./util.js";
 
-const NPM_CONFIGS = [".yarnrc", ".yarnrc.yml", "bunfig.toml", ".bunfig.toml", "pnpm-workspace.yaml", ".npmrc"];
+const NPM_CONFIGS = [
+  ".yarnrc",
+  ".yarnrc.yml",
+  "bunfig.toml",
+  ".bunfig.toml",
+  "pnpm-workspace.yaml",
+  ".npmrc",
+];
 const PYTHON_CONFIGS = ["pyproject.toml", "uv.toml", "poetry.toml", "pip.conf", "pip.ini"];
 const PRIVATE_SOURCE_REASON = "Resolved from a custom registry or repository source";
 
@@ -25,7 +32,14 @@ const publicRegistry = (value: unknown, ecosystem: DependencyEcosystem): boolean
     return false;
   }
   const url = URL.parse(value.trim().replaceAll(/^["']|["']$/gu, ""));
-  if (url?.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash) {
+  if (
+    url?.protocol !== "https:" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
     return false;
   }
   const path = url.pathname.replace(/\/+$/u, "");
@@ -67,7 +81,9 @@ const registrySettings = (data: Record<string, unknown>, policy: RegistryPolicy)
       continue;
     }
     for (const [scope, setting] of Object.entries(scopes)) {
-      const value = isRecord(setting) ? (setting.npmRegistryServer ?? setting.registry ?? setting.url) : setting;
+      const value = isRecord(setting)
+        ? (setting.npmRegistryServer ?? setting.registry ?? setting.url)
+        : setting;
       // An auth-only scope inherits the default registry.
       if (isRecord(setting) && value === undefined) {
         continue;
@@ -103,7 +119,9 @@ const npmConfig = (path: string, text: string, policy: RegistryPolicy): void => 
     }
     return;
   }
-  const data: unknown = file.endsWith(".toml") ? parseToml(text) : parseYaml(text, { maxAliasCount: 50 });
+  const data: unknown = file.endsWith(".toml")
+    ? parseToml(text)
+    : parseYaml(text, { maxAliasCount: 50 });
   if (!isRecord(data)) {
     policy.unreadable = true;
     return;
@@ -121,7 +139,10 @@ const npmConfig = (path: string, text: string, policy: RegistryPolicy): void => 
   }
 };
 
-const applyPythonIndexSettings = (rawIndex: unknown, policy: RegistryPolicy): Map<string, boolean> => {
+const applyPythonIndexSettings = (
+  rawIndex: unknown,
+  policy: RegistryPolicy,
+): Map<string, boolean> => {
   let indexes: unknown[] = [];
   if (Array.isArray(rawIndex)) {
     indexes = rawIndex;
@@ -157,7 +178,10 @@ const applyPythonSourcesSettings = (
     const sources = Array.isArray(entries) ? entries : [entries];
     if (
       sources.some(
-        (source) => !isRecord(source) || typeof source.index !== "string" || named.get(source.index) !== false,
+        (source) =>
+          !isRecord(source) ||
+          typeof source.index !== "string" ||
+          named.get(source.index) !== false,
       )
     ) {
       policy.packages.add(normalizePypiName(name));
@@ -224,7 +248,9 @@ const pipIniConfig = (text: string, policy: RegistryPolicy): void => {
       section = header.groups.section.toLowerCase();
       continue;
     }
-    const match = /^\s*(?<key>index-url|extra-index-url|find-links)\s*=\s*(?<value>.*?)\s*$/u.exec(line);
+    const match = /^\s*(?<key>index-url|extra-index-url|find-links)\s*=\s*(?<value>.*?)\s*$/u.exec(
+      line,
+    );
     if (match?.groups?.key !== undefined && ["global", "install", "download"].includes(section)) {
       pythonSettings({ [match.groups.key]: match.groups.value }, policy);
     }
@@ -255,7 +281,10 @@ const pythonConfig = (path: string, text: string, policy: RegistryPolicy): void 
   const poetry = tool && isRecord(tool.poetry) ? tool.poetry : null;
   if (poetry && Array.isArray(poetry.source)) {
     for (const source of poetry.source) {
-      if (!isRecord(source) || (!publicRegistry(source.url, "PYPI") && source.priority !== "explicit")) {
+      if (
+        !isRecord(source) ||
+        (!publicRegistry(source.url, "PYPI") && source.priority !== "explicit")
+      ) {
         policy.additional = true;
       }
     }
@@ -316,10 +345,15 @@ export const applyRegistryPolicy = <T extends ParsedDependency>(params: {
     const scope = /^@(?<scope>[^/]+)\//u.exec(dependency.name)?.groups?.scope;
     const unsupported = [...policies.values()].some((policy) => {
       const scopedCustom =
-        params.ecosystem === "NPM" && scope !== undefined && scope !== "" ? policy.scopes.get(scope) : undefined;
+        params.ecosystem === "NPM" && scope !== undefined && scope !== ""
+          ? policy.scopes.get(scope)
+          : undefined;
       const custom = scopedCustom ?? policy.customDefault;
       return (
-        custom || policy.additional || policy.unreadable || policy.packages.has(normalizePypiName(dependency.name))
+        custom ||
+        policy.additional ||
+        policy.unreadable ||
+        policy.packages.has(normalizePypiName(dependency.name))
       );
     });
     return dependency.supported && unsupported

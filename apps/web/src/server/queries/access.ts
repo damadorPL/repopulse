@@ -44,7 +44,11 @@ export const toInviteView = (
 
 /** Newest first; capped so the page stays bounded. */
 export const getInvites = async (): Promise<InviteView[]> => {
-  const invites = await prisma.invite.findMany({ select: inviteSelect, orderBy: { createdAt: "desc" }, take: 100 });
+  const invites = await prisma.invite.findMany({
+    select: inviteSelect,
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
   const now = new Date();
   return invites.map((invite) => toInviteView(invite, now));
 };

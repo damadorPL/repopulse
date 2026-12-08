@@ -14,7 +14,9 @@ export class InvalidRepositoryInputError extends Error {
   readonly input: string;
 
   constructor(input: string, reason: string) {
-    super(`Invalid repository "${input}": ${reason}. Use "owner/repo" or a https://github.com/owner/repo URL.`);
+    super(
+      `Invalid repository "${input}": ${reason}. Use "owner/repo" or a https://github.com/owner/repo URL.`,
+    );
     this.name = "InvalidRepositoryInputError";
     this.input = input;
   }

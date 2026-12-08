@@ -66,7 +66,8 @@ const formatRelativeTime = (value: Date, nowMs = Date.now()): string => {
   return past ? `${distance} ago` : `in ${distance}`;
 };
 
-const useIsClient = (): boolean => useSyncExternalStore(emptySubscribe, getClientTrue, getServerFalse);
+const useIsClient = (): boolean =>
+  useSyncExternalStore(emptySubscribe, getClientTrue, getServerFalse);
 
 /**
  * "3 days ago" with the exact timestamp on hover. Uses a UTC fallback on the server and switches
@@ -80,7 +81,12 @@ export const RelativeTime = ({ date, className }: { date: Date | string; classNa
   const title = isClient ? formatLocal(value, "PPpp") : utcFallback;
 
   return (
-    <time dateTime={iso} title={title} className={cn("whitespace-nowrap", className)} suppressHydrationWarning>
+    <time
+      dateTime={iso}
+      title={title}
+      className={cn("whitespace-nowrap", className)}
+      suppressHydrationWarning
+    >
       {formatRelativeTime(value)}
     </time>
   );
@@ -102,7 +108,9 @@ export const LocalDateTime = ({
   const isClient = useIsClient();
   const value = typeof date === "string" ? new Date(date) : date;
   const iso = value.toISOString();
-  const label = isClient ? formatLocal(value, pattern) : `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  const label = isClient
+    ? formatLocal(value, pattern)
+    : `${iso.slice(0, 16).replace("T", " ")} UTC`;
   return (
     <time dateTime={iso} className={cn("whitespace-nowrap", className)} suppressHydrationWarning>
       {label}

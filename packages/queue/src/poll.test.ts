@@ -15,7 +15,10 @@ import {
 
 describe(readPollIntervalCron, () => {
   it("returns trimmed env cron or built-in default", () => {
-    expect(readPollIntervalCron({})).toStrictEqual({ pattern: DEFAULT_POLL_INTERVAL_CRON, fromEnv: false });
+    expect(readPollIntervalCron({})).toStrictEqual({
+      pattern: DEFAULT_POLL_INTERVAL_CRON,
+      fromEnv: false,
+    });
     expect(readPollIntervalCron({ POLL_INTERVAL_CRON: "   " })).toStrictEqual({
       pattern: DEFAULT_POLL_INTERVAL_CRON,
       fromEnv: false,
@@ -98,7 +101,9 @@ describe("pollScheduleRepeatOpts and pollScheduleKey", () => {
     expect(pollScheduleKey(everySchedule)).toBe(`every:${20 * 60_000}`);
 
     const cronSchedule = resolvePollSchedule({}, null);
-    expect(pollScheduleRepeatOpts(cronSchedule)).toStrictEqual({ pattern: DEFAULT_POLL_INTERVAL_CRON });
+    expect(pollScheduleRepeatOpts(cronSchedule)).toStrictEqual({
+      pattern: DEFAULT_POLL_INTERVAL_CRON,
+    });
     expect(pollScheduleKey(cronSchedule)).toBe(`cron:${DEFAULT_POLL_INTERVAL_CRON}`);
   });
 });

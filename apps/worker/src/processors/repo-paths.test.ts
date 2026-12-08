@@ -58,10 +58,14 @@ const fakePrisma = (options: {
       }),
     },
     release: {
-      findMany: vi.fn(async ({ where }: { where: { source: string; tagName: { in: string[] } } }) => {
-        expect(where.source).toBe("COMMIT");
-        return (options.stored ?? []).filter((r) => where.tagName.in.includes(r.tagName)).map(toStored);
-      }),
+      findMany: vi.fn(
+        async ({ where }: { where: { source: string; tagName: { in: string[] } } }) => {
+          expect(where.source).toBe("COMMIT");
+          return (options.stored ?? [])
+            .filter((r) => where.tagName.in.includes(r.tagName))
+            .map(toStored);
+        },
+      ),
       createManyAndReturn: vi.fn(async ({ data }: { data: Record<string, unknown>[] }) => {
         inserted.push(...data);
         return data.map((row) => ({
@@ -74,10 +78,12 @@ const fakePrisma = (options: {
           publishedAt: row.publishedAt,
         }));
       }),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        releaseUpdates.push({ id: where.id, data });
-        return { id: where.id };
-      }),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+          releaseUpdates.push({ id: where.id, data });
+          return { id: where.id };
+        },
+      ),
     },
     userSubscription: {
       findMany: vi.fn(async () =>
@@ -103,10 +109,11 @@ const fakePrisma = (options: {
       ),
     },
     userReleaseState: {
-      findMany: vi.fn(async ({ where }: { where: { userId: { in: string[] }; releaseId: { in: string[] } } }) =>
-        (options.existingStates ?? []).filter(
-          (s) => where.userId.in.includes(s.userId) && where.releaseId.in.includes(s.releaseId),
-        ),
+      findMany: vi.fn(
+        async ({ where }: { where: { userId: { in: string[] }; releaseId: { in: string[] } } }) =>
+          (options.existingStates ?? []).filter(
+            (s) => where.userId.in.includes(s.userId) && where.releaseId.in.includes(s.releaseId),
+          ),
       ),
       createMany: vi.fn(async ({ data }: { data: typeof states }) => {
         states.push(...data);
@@ -130,7 +137,12 @@ const detailStub = (filesBySha: Record<string, string[]> = {}) =>
   vi.fn(async ({ ref }: { ref: string }): Promise<CommitDetail> => ({
     sha: ref,
     stats: { additions: 3, deletions: 1, total: 4 },
-    files: (filesBySha[ref] ?? []).map((filename) => ({ filename, status: "modified", additions: 3, deletions: 1 })),
+    files: (filesBySha[ref] ?? []).map((filename) => ({
+      filename,
+      status: "modified",
+      additions: 3,
+      deletions: 1,
+    })),
   }));
 
 const byUser = (states: { userId: string; releaseId: string; isRead: boolean }[], userId: string) =>
@@ -142,7 +154,12 @@ describe(pollRepoPaths, () => {
       subscribers: [
         { userId: "db-fan", trackMode: "NONE", trackPaths: true, watchedPaths: ["packages/db"] },
         // Releases + tags and "Files / folders" at once.
-        { userId: "docs-fan", trackMode: "TAGS_AND_COMMITS", trackPaths: true, watchedPaths: ["docs/", "packages/db"] },
+        {
+          userId: "docs-fan",
+          trackMode: "TAGS_AND_COMMITS",
+          trackPaths: true,
+          watchedPaths: ["docs/", "packages/db"],
+        },
         { userId: "cli-fan", trackMode: "NONE", trackPaths: true, watchedPaths: ["packages/cli"] },
         // Paths kept from earlier, but "Files / folders" is off.
         { userId: "releaser", trackMode: "RELEASES", watchedPaths: ["docs"] },
@@ -166,7 +183,11 @@ describe(pollRepoPaths, () => {
     );
 
     // Paths deduplicated across subscribers, in first-seen order; each commit's detail read once.
-    expect(fetchCommits.mock.calls.map(([p]) => p.path)).toStrictEqual(["packages/db", "docs", "packages/cli"]);
+    expect(fetchCommits.mock.calls.map(([p]) => p.path)).toStrictEqual([
+      "packages/db",
+      "docs",
+      "packages/cli",
+    ]);
     expect(fetchCommits).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "acme", name: "widget", accessToken: "t1" }),
     );
@@ -228,7 +249,11 @@ describe(pollRepoPaths, () => {
     });
     const commits = Array.from({ length: 12 }, (_, i) => commit(12 - i));
     await pollRepoPaths(
-      { prisma: db.prisma as never, fetchCommits: commitsByPath({ src: commits }), fetchDetail: detailStub() },
+      {
+        prisma: db.prisma as never,
+        fetchCommits: commitsByPath({ src: commits }),
+        fetchDetail: detailStub(),
+      },
       REPO,
       TOKENS,
     );
@@ -258,15 +283,25 @@ describe(pollRepoPaths, () => {
       ],
     });
     // Commit 1 is older than the stored commit 2 but new on the branch (e.g. a merged branch): still new.
-    const fetchCommits = commitsByPath({ "packages/db": [commit(5), commit(2), commit(1)], docs: [] });
+    const fetchCommits = commitsByPath({
+      "packages/db": [commit(5), commit(2), commit(1)],
+      docs: [],
+    });
     const fetchDetail = detailStub();
 
-    const result = await pollRepoPaths({ prisma: db.prisma as never, fetchCommits, fetchDetail }, REPO, TOKENS);
+    const result = await pollRepoPaths(
+      { prisma: db.prisma as never, fetchCommits, fetchDetail },
+      REPO,
+      TOKENS,
+    );
     if (!result) {
       throw new Error("expected result");
     }
 
-    expect(fetchDetail.mock.calls.map(([p]) => p.ref)).toStrictEqual([commit(5).sha, commit(1).sha]);
+    expect(fetchDetail.mock.calls.map(([p]) => p.ref)).toStrictEqual([
+      commit(5).sha,
+      commit(1).sha,
+    ]);
     expect(result.counts).toMatchObject({ received: 3, stored: 2, fresh: 2, imported: 0 });
     expect(db.states).toStrictEqual([
       { userId: "db-fan", releaseId: `id-${short(5)}`, isRead: false },
@@ -282,7 +317,14 @@ describe(pollRepoPaths, () => {
   it("mixes both for a user who adds a path: new commits notify, the new path's history is imported quietly", async () => {
     const db = fakePrisma({
       polledPaths: ["packages/db"],
-      subscribers: [{ userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["packages/db", "README.md"] }],
+      subscribers: [
+        {
+          userId: "u",
+          trackMode: "NONE",
+          trackPaths: true,
+          watchedPaths: ["packages/db", "README.md"],
+        },
+      ],
       stored: [
         {
           id: "old2",
@@ -295,7 +337,10 @@ describe(pollRepoPaths, () => {
       // The user was already seeded with the stored commit 2 when they added the path.
       existingStates: [{ userId: "u", releaseId: "old2" }],
     });
-    const fetchCommits = commitsByPath({ "packages/db": [commit(6)], "README.md": [commit(4), commit(2)] });
+    const fetchCommits = commitsByPath({
+      "packages/db": [commit(6)],
+      "README.md": [commit(4), commit(2)],
+    });
 
     const result = await pollRepoPaths(
       { prisma: db.prisma as never, fetchCommits, fetchDetail: detailStub() },
@@ -346,7 +391,11 @@ describe(pollRepoPaths, () => {
       throw new Error("502 Bad Gateway");
     });
     await pollRepoPaths(
-      { prisma: db.prisma as never, fetchCommits: commitsByPath({ docs: [commit(1)] }), fetchDetail },
+      {
+        prisma: db.prisma as never,
+        fetchCommits: commitsByPath({ docs: [commit(1)] }),
+        fetchDetail,
+      },
       REPO,
       TOKENS,
     );
@@ -358,7 +407,9 @@ describe(pollRepoPaths, () => {
     const limited = vi.fn(async () => {
       throw new GitHubRateLimitError(null);
     });
-    const subscribers: Sub[] = [{ userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs"] }];
+    const subscribers: Sub[] = [
+      { userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs"] },
+    ];
 
     const listDb = fakePrisma({ subscribers });
     await expect(
@@ -369,7 +420,11 @@ describe(pollRepoPaths, () => {
     const detailDb = fakePrisma({ subscribers });
     await expect(
       pollRepoPaths(
-        { prisma: detailDb.prisma as never, fetchCommits: commitsByPath({ docs: [commit(1)] }), fetchDetail: limited },
+        {
+          prisma: detailDb.prisma as never,
+          fetchCommits: commitsByPath({ docs: [commit(1)] }),
+          fetchDetail: limited,
+        },
         REPO,
         TOKENS,
       ),
@@ -404,11 +459,15 @@ describe(pollRepoPaths, () => {
       ],
     });
     const fetchCommits = vi.fn();
-    await expect(pollRepoPaths({ prisma: db.prisma as never, fetchCommits }, REPO, TOKENS)).resolves.toBeNull();
+    await expect(
+      pollRepoPaths({ prisma: db.prisma as never, fetchCommits }, REPO, TOKENS),
+    ).resolves.toBeNull();
     expect(fetchCommits).not.toHaveBeenCalled();
 
     const invalidOnly = fakePrisma({
-      subscribers: [{ userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["/", "../bad", "   "] }],
+      subscribers: [
+        { userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["/", "../bad", "   "] },
+      ],
     });
     await expect(
       pollRepoPaths({ prisma: invalidOnly.prisma as never, fetchCommits }, REPO, TOKENS),
@@ -433,7 +492,9 @@ describe(pollRepoPaths, () => {
     const collidingSha = c1.sha.slice(0, 7) + "b".repeat(33);
     const db = fakePrisma({
       polledPaths: ["docs"],
-      subscribers: [{ userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "./docs/"] }],
+      subscribers: [
+        { userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "./docs/"] },
+      ],
       stored: [
         {
           id: "existing-c1",
@@ -447,14 +508,24 @@ describe(pollRepoPaths, () => {
     const fetchCommits = commitsByPath({ docs: [c1] });
     const fetchDetail = detailStub();
 
-    const result = await pollRepoPaths({ prisma: db.prisma as never, fetchCommits, fetchDetail }, REPO, TOKENS);
+    const result = await pollRepoPaths(
+      { prisma: db.prisma as never, fetchCommits, fetchDetail },
+      REPO,
+      TOKENS,
+    );
     if (!result) {
       throw new Error("expected result");
     }
 
     expect(fetchDetail).not.toHaveBeenCalled();
     expect(db.inserted).toStrictEqual([]);
-    expect(result.counts).toStrictEqual({ paths: 1, received: 1, stored: 0, fresh: 0, imported: 0 });
+    expect(result.counts).toStrictEqual({
+      paths: 1,
+      received: 1,
+      stored: 0,
+      fresh: 0,
+      imported: 0,
+    });
   });
 
   it("returns null when token fallback fails with a non-401 error or no candidates exist", async () => {
@@ -470,14 +541,20 @@ describe(pollRepoPaths, () => {
     expect(fetchCommits500).toHaveBeenCalledOnce();
 
     await expect(
-      pollRepoPaths({ prisma: db.prisma as never, fetchCommits: commitsByPath({ docs: [] }) }, REPO, []),
+      pollRepoPaths(
+        { prisma: db.prisma as never, fetchCommits: commitsByPath({ docs: [] }) },
+        REPO,
+        [],
+      ),
     ).resolves.toBeNull();
   });
 
   it("caches and sends path ETags for already-polled paths and skips ETags for newly added paths", async () => {
     const db = fakePrisma({
       polledPaths: ["docs"],
-      subscribers: [{ userId: "u1", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "src"] }],
+      subscribers: [
+        { userId: "u1", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "src"] },
+      ],
     });
     const etagStore = new Map<string, string>();
     const redis = {
@@ -509,7 +586,9 @@ describe(pollRepoPaths, () => {
     seenCalls.length = 0;
     const db2 = fakePrisma({
       polledPaths: ["docs", "src"],
-      subscribers: [{ userId: "u1", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "src"] }],
+      subscribers: [
+        { userId: "u1", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "src"] },
+      ],
     });
     await pollRepoPaths({ prisma: db2.prisma as never, redis, fetchCommits }, REPO, TOKENS);
     expect([
@@ -521,7 +600,14 @@ describe(pollRepoPaths, () => {
   it("batches multiple changedPaths Release updates into a single $executeRaw query when available", async () => {
     const db = fakePrisma({
       polledPaths: ["packages/db"],
-      subscribers: [{ userId: "u", trackMode: "NONE", trackPaths: true, watchedPaths: ["packages/db", "README.md"] }],
+      subscribers: [
+        {
+          userId: "u",
+          trackMode: "NONE",
+          trackPaths: true,
+          watchedPaths: ["packages/db", "README.md"],
+        },
+      ],
       stored: [
         {
           id: "old2",
@@ -543,7 +629,11 @@ describe(pollRepoPaths, () => {
     (db.prisma as Record<string, unknown>).$executeRaw = executeRaw;
 
     const fetchCommits = commitsByPath({ "packages/db": [], "README.md": [commit(3), commit(2)] });
-    await pollRepoPaths({ prisma: db.prisma as never, fetchCommits, fetchDetail: detailStub() }, REPO, TOKENS);
+    await pollRepoPaths(
+      { prisma: db.prisma as never, fetchCommits, fetchDetail: detailStub() },
+      REPO,
+      TOKENS,
+    );
 
     expect(executeRaw).toHaveBeenCalledOnce();
     expect(db.releaseUpdates).toStrictEqual([]);
@@ -589,7 +679,13 @@ describe(planPathFanOut, () => {
           watchedPaths: ["old", "new"],
           tagIds: [],
           rules: [
-            { id: "r1", tagId: null, channel: "DISCORD_WEBHOOK", onlyMajorReleases: false, events: ["RELEASES"] },
+            {
+              id: "r1",
+              tagId: null,
+              channel: "DISCORD_WEBHOOK",
+              onlyMajorReleases: false,
+              events: ["RELEASES"],
+            },
           ],
         },
       ],
@@ -604,7 +700,9 @@ describe(planPathFanOut, () => {
 
     expect([...out.freshIds]).toStrictEqual(["c-fresh"]);
     expect([...out.importedIds]).toStrictEqual(["c-imported"]);
-    expect(out.plan.notifications).toStrictEqual([{ ruleId: "r1", releaseId: "c-fresh", userId: "u1" }]);
+    expect(out.plan.notifications).toStrictEqual([
+      { ruleId: "r1", releaseId: "c-fresh", userId: "u1" },
+    ]);
     expect(out.plan.states).toStrictEqual([
       { userId: "u1", releaseId: "c-fresh" },
       { userId: "u1", releaseId: "c-imported" },
@@ -617,9 +715,22 @@ describe(tracksPaths, () => {
   const base = { userId: "u", includePrereleases: false, tagIds: [], rules: [] };
 
   it("needs trackPaths and at least one path, whatever the release mode", () => {
-    expect(tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: ["a"] })).toBeTruthy();
-    expect(tracksPaths({ ...base, trackMode: "RELEASES", trackPaths: true, watchedPaths: ["a"] })).toBeTruthy();
-    expect(tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: [] })).toBeFalsy();
-    expect(tracksPaths({ ...base, trackMode: "TAGS_AND_COMMITS", trackPaths: false, watchedPaths: ["a"] })).toBeFalsy();
+    expect(
+      tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: ["a"] }),
+    ).toBeTruthy();
+    expect(
+      tracksPaths({ ...base, trackMode: "RELEASES", trackPaths: true, watchedPaths: ["a"] }),
+    ).toBeTruthy();
+    expect(
+      tracksPaths({ ...base, trackMode: "NONE", trackPaths: true, watchedPaths: [] }),
+    ).toBeFalsy();
+    expect(
+      tracksPaths({
+        ...base,
+        trackMode: "TAGS_AND_COMMITS",
+        trackPaths: false,
+        watchedPaths: ["a"],
+      }),
+    ).toBeFalsy();
   });
 });

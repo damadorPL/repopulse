@@ -34,14 +34,21 @@ const polledBefore = (cutoff: Date): Prisma.RepositoryWhereInput => ({
  * `repollAfterMs` (default 25 minutes). Repositories shared by many users appear once, so each is
  * polled once per interval no matter how many people track it.
  */
-export const dueRepositoriesWhere = (now: Date, repollAfterMs = REPOLL_AFTER_MS): Prisma.RepositoryWhereInput => {
+export const dueRepositoriesWhere = (
+  now: Date,
+  repollAfterMs = REPOLL_AFTER_MS,
+): Prisma.RepositoryWhereInput => {
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const errorRepollAfterMs = Math.max(ERROR_REPOLL_AFTER_MS, repollAfterMs);
   return {
     subscriptions: { some: {} },
     OR: [
       { pollStatus: "IDLE", ...polledBefore(ago(repollAfterMs)) },
-      { pollStatus: "POLLING", updatedAt: { lt: ago(STALE_POLLING_MS) }, ...polledBefore(ago(repollAfterMs)) },
+      {
+        pollStatus: "POLLING",
+        updatedAt: { lt: ago(STALE_POLLING_MS) },
+        ...polledBefore(ago(repollAfterMs)),
+      },
       { pollStatus: "ERROR", ...polledBefore(ago(errorRepollAfterMs)) },
     ],
   };
@@ -82,7 +89,10 @@ const sweepBackfills = async (deps: SchedulerDeps): Promise<number> => {
     pending.map((repo) => ({
       name: JOB_NAMES.backfill,
       data: { repositoryId: repo.id, trigger: "sweep" as const },
-      opts: deduplicatedJobOptions(releaseBackfillJobId(repo.id), RELEASE_BACKFILL_PRIORITY.automatic),
+      opts: deduplicatedJobOptions(
+        releaseBackfillJobId(repo.id),
+        RELEASE_BACKFILL_PRIORITY.automatic,
+      ),
     })),
   );
   const fresh = pending.filter((repo) => repo.backfillStatus === "NONE").map((repo) => repo.id);
@@ -101,7 +111,9 @@ const sweepBackfills = async (deps: SchedulerDeps): Promise<number> => {
  * (`poll-{repositoryId}`, `keepLastIfActive: true`) avoids stacking polls when a tick overlaps
  * with an existing or active job (e.g. a manual sync).
  */
-export const processSchedulerTick = async (deps: SchedulerDeps): Promise<{ due: number; backfills: number }> => {
+export const processSchedulerTick = async (
+  deps: SchedulerDeps,
+): Promise<{ due: number; backfills: number }> => {
   const now = deps.now?.() ?? new Date();
   const where = dueRepositoriesWhere(now, deps.repollAfterMs);
   let cursorId: string | undefined;

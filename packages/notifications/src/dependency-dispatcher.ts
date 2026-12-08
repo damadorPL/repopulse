@@ -20,7 +20,10 @@ import {
   formatDependencyWebhookPayload,
   renderDependencyEmail,
 } from "./formatters/dependencies.js";
-import type { DependencyMessageContext, DependencyNotificationInput } from "./formatters/dependencies.js";
+import type {
+  DependencyMessageContext,
+  DependencyNotificationInput,
+} from "./formatters/dependencies.js";
 import type { PreparedRequest } from "./formatters/ntfy-gotify.js";
 import { trimTrailingChar } from "./markdown.js";
 
@@ -49,7 +52,9 @@ const formatDependencyWebhookRequest = (
     }
     default: {
       const exhaustive: never = channel;
-      throw new NotificationDeliveryError(`Unsupported webhook channel: ${String(exhaustive)}`, { permanent: true });
+      throw new NotificationDeliveryError(`Unsupported webhook channel: ${String(exhaustive)}`, {
+        permanent: true,
+      });
     }
   }
 };
@@ -82,9 +87,12 @@ export const dispatchDependencyNotification = async (
     const dest = rule.destinationUrl?.trim();
     const to = dest !== undefined && dest.length > 0 ? dest : input.user?.email.trim();
     if (to === undefined || to === "") {
-      throw new NotificationDeliveryError("This email rule has no recipient and the account has no email address.", {
-        permanent: true,
-      });
+      throw new NotificationDeliveryError(
+        "This email rule has no recipient and the account has no email address.",
+        {
+          permanent: true,
+        },
+      );
     }
     return await deliverEmailNotification(to, options, () => renderDependencyEmail(ctx));
   }

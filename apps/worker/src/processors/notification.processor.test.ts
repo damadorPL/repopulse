@@ -33,7 +33,11 @@ const releaseRow = (tagName: string, semverType: SemverType) => ({
   isPrerelease: false,
   publishedAt: new Date("2026-10-30T12:00:00Z"),
   source: "RELEASE" as const,
-  repository: { fullName: "acme/widget", htmlUrl: "https://github.com/acme/widget", avatarUrl: null },
+  repository: {
+    fullName: "acme/widget",
+    htmlUrl: "https://github.com/acme/widget",
+    avatarUrl: null,
+  },
 });
 
 const fakePrisma = (options: {
@@ -55,13 +59,19 @@ const fakePrisma = (options: {
       smtpFrom: null,
     })),
   },
-  notificationRule: { findUnique: vi.fn(async () => (options.rule === null ? null : { ...RULE, ...options.rule })) },
+  notificationRule: {
+    findUnique: vi.fn(async () => (options.rule === null ? null : { ...RULE, ...options.rule })),
+  },
   release: {
-    findUnique: vi.fn(async () => (options.release === undefined ? releaseRow("v2.0.0", "MAJOR") : options.release)),
+    findUnique: vi.fn(async () =>
+      options.release === undefined ? releaseRow("v2.0.0", "MAJOR") : options.release,
+    ),
   },
   user: {
     findUnique: vi.fn(async () =>
-      options.user === undefined ? { id: "u1", email: "dev@example.com", name: "Dev" } : options.user,
+      options.user === undefined
+        ? { id: "u1", email: "dev@example.com", name: "Dev" }
+        : options.user,
     ),
   },
   userSubscription: {
@@ -125,7 +135,9 @@ describe(processNotification, () => {
   it("Slice 05 acceptance: skips the same rule for v2.0.1 (PATCH)", async () => {
     const dispatch = delivered();
     const prisma = fakePrisma({ release: releaseRow("v2.0.1", "PATCH") });
-    await expect(processNotification(job("rel-v2.0.1"), { prisma: prisma as never, dispatch })).resolves.toStrictEqual({
+    await expect(
+      processNotification(job("rel-v2.0.1"), { prisma: prisma as never, dispatch }),
+    ).resolves.toStrictEqual({
       status: "SKIPPED",
       reason: "NOT_MAJOR",
     });
@@ -162,7 +174,10 @@ describe(processNotification, () => {
     ],
   ] as const)("skips with %s", async (reason, options) => {
     const dispatch = delivered();
-    const outcome = await processNotification(job(), { prisma: fakePrisma(options as never) as never, dispatch });
+    const outcome = await processNotification(job(), {
+      prisma: fakePrisma(options as never) as never,
+      dispatch,
+    });
     expect(outcome).toStrictEqual({ status: "SKIPPED", reason });
     expect(dispatch).not.toHaveBeenCalled();
   });
@@ -170,7 +185,10 @@ describe(processNotification, () => {
   it("delivers again once a snooze has ended (Slice 07)", async () => {
     const dispatch = delivered();
     const prisma = fakePrisma({
-      subscription: { snoozedUntil: new Date(Date.now() - 60_000), notificationLevel: "MAJOR_ONLY" },
+      subscription: {
+        snoozedUntil: new Date(Date.now() - 60_000),
+        notificationLevel: "MAJOR_ONLY",
+      },
     });
     const outcome = await processNotification(job(), { prisma: prisma as never, dispatch });
     expect(outcome.status).toBe("SENT");
@@ -183,7 +201,10 @@ describe(processNotification, () => {
       release: releaseRow("v2.0.1", "PATCH"),
       subscriptionTags: [],
     });
-    const outcome = await processNotification(job("rel-v2.0.1"), { prisma: prisma as never, dispatch });
+    const outcome = await processNotification(job("rel-v2.0.1"), {
+      prisma: prisma as never,
+      dispatch,
+    });
     expect(outcome.status).toBe("SENT");
   });
 
@@ -194,7 +215,11 @@ describe(processNotification, () => {
       rule: { channel: "EMAIL_INSTANT", destinationUrl: null },
       smtpHost: "smtp.example.com",
     });
-    await processNotification(job(), { prisma: email as never, dispatch, signal: controller.signal });
+    await processNotification(job(), {
+      prisma: email as never,
+      dispatch,
+      signal: controller.signal,
+    });
     expect(dispatch.mock.calls.at(0)?.at(1)).toMatchObject({
       smtp: { host: "smtp.example.com", port: 587, from: "RepoPulse <repopulse@smtp.example.com>" },
       signal: controller.signal,
@@ -222,30 +247,41 @@ describe(processNotification, () => {
     const dbErr = new Error("connection reset");
     const brokenDb = fakePrisma({ rule: { channel: "EMAIL_INSTANT", destinationUrl: null } });
     brokenDb.instanceSettings.findUnique.mockRejectedValueOnce(dbErr);
-    await expect(processNotification(job(), { prisma: brokenDb as never, dispatch })).rejects.toBe(dbErr);
+    await expect(processNotification(job(), { prisma: brokenDb as never, dispatch })).rejects.toBe(
+      dbErr,
+    );
   });
 
   it("turns permanent delivery failures into UnrecoverableError (no retries)", async () => {
     const dispatch = vi.fn<typeof dispatchNotification>(async () => {
-      throw new NotificationDeliveryError("Discord rejected the notification: HTTP 404 (Unknown Webhook).", {
-        permanent: true,
-        status: 404,
-      });
+      throw new NotificationDeliveryError(
+        "Discord rejected the notification: HTTP 404 (Unknown Webhook).",
+        {
+          permanent: true,
+          status: 404,
+        },
+      );
     });
-    const error = await processNotification(job(), { prisma: fakePrisma({}) as never, dispatch }).catch(
-      (error_: unknown) => error_,
-    );
+    const error = await processNotification(job(), {
+      prisma: fakePrisma({}) as never,
+      dispatch,
+    }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(UnrecoverableError);
     expect((error as Error).message).toContain("Unknown Webhook");
   });
 
   it("rethrows transient failures so BullMQ retries with backoff", async () => {
-    const transient = new NotificationDeliveryError("Discord request to discord.com/… timed out after 10 s.", {
-      permanent: false,
-    });
+    const transient = new NotificationDeliveryError(
+      "Discord request to discord.com/… timed out after 10 s.",
+      {
+        permanent: false,
+      },
+    );
     const dispatch = vi.fn<typeof dispatchNotification>(async () => {
       throw transient;
     });
-    await expect(processNotification(job(), { prisma: fakePrisma({}) as never, dispatch })).rejects.toBe(transient);
+    await expect(
+      processNotification(job(), { prisma: fakePrisma({}) as never, dispatch }),
+    ).rejects.toBe(transient);
   });
 });

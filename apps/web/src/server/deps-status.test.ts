@@ -48,20 +48,22 @@ describe("deps-status", () => {
     it("treats a missing or malformed heartbeat as not running", () => {
       expect(parseDepsWorkerHeartbeat(null)).toStrictEqual({ state: "missing" });
       expect(parseDepsWorkerHeartbeat("not json")).toStrictEqual({ state: "missing" });
-      expect(parseDepsWorkerHeartbeat(JSON.stringify({ at: "yesterday", sandbox: null }))).toStrictEqual({
+      expect(
+        parseDepsWorkerHeartbeat(JSON.stringify({ at: "yesterday", sandbox: null })),
+      ).toStrictEqual({
         state: "missing",
       });
       expect(parseDepsWorkerHeartbeat("null")).toStrictEqual({ state: "missing" });
     });
 
     it("reports an unreachable sandbox", () => {
-      expect(parseDepsWorkerHeartbeat(JSON.stringify({ at: "2026-11-03T10:00:00.000Z", sandbox: null }))).toStrictEqual(
-        {
-          state: "running",
-          at: new Date("2026-11-03T10:00:00.000Z"),
-          sandbox: null,
-        },
-      );
+      expect(
+        parseDepsWorkerHeartbeat(JSON.stringify({ at: "2026-11-03T10:00:00.000Z", sandbox: null })),
+      ).toStrictEqual({
+        state: "running",
+        at: new Date("2026-11-03T10:00:00.000Z"),
+        sandbox: null,
+      });
     });
 
     it("keeps only string tool versions", () => {
@@ -113,7 +115,11 @@ describe("deps-status", () => {
     it("needs a running deps-worker whose last sandbox probe succeeded", () => {
       const at = new Date("2026-11-03T10:00:00.000Z");
       expect(
-        lockfileRegenerationAvailable({ state: "running", at, sandbox: { status: "ok", tools: { npm: "12.2.2" } } }),
+        lockfileRegenerationAvailable({
+          state: "running",
+          at,
+          sandbox: { status: "ok", tools: { npm: "12.2.2" } },
+        }),
       ).toBeTruthy();
       expect(lockfileRegenerationAvailable({ state: "running", at, sandbox: null })).toBeFalsy();
       expect(lockfileRegenerationAvailable({ state: "missing" })).toBeFalsy();
@@ -130,13 +136,19 @@ describe("deps-status", () => {
       });
 
       loadDepsEnabled.mockResolvedValueOnce(false);
-      await expect(getDepsSidebarInfo("u1")).resolves.toStrictEqual({ enabled: false, outdatedProjects: 0 });
+      await expect(getDepsSidebarInfo("u1")).resolves.toStrictEqual({
+        enabled: false,
+        outdatedProjects: 0,
+      });
     });
 
     it("caches the enabled flag until invalidated", async () => {
       loadDepsEnabled.mockResolvedValueOnce(true);
       prisma.dependencyProject.count.mockResolvedValueOnce(2);
-      await expect(getDepsSidebarInfo("u2")).resolves.toStrictEqual({ enabled: true, outdatedProjects: 2 });
+      await expect(getDepsSidebarInfo("u2")).resolves.toStrictEqual({
+        enabled: true,
+        outdatedProjects: 2,
+      });
       await expect(isDepsEnabled()).resolves.toBeTruthy();
       expect(loadDepsEnabled).toHaveBeenCalledOnce();
     });

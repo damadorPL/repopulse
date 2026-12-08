@@ -6,7 +6,10 @@ const { prisma } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@repopulse/db", async (importOriginal) => ({ ...(await importOriginal<object>()), prisma }));
+vi.mock("@repopulse/db", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  prisma,
+}));
 
 const { buildPollSettingsView } = await import("./poll-settings");
 

@@ -55,9 +55,9 @@ describe("branch and marker", () => {
 describe("commit message and targets", () => {
   it("names a single dependency, otherwise counts", () => {
     expect(buildCommitMessage("chore(deps):", [react])).toBe("chore(deps): update react to 19.3.0");
-    expect(buildCommitMessage("chore(deps):", [react, { ...react, manifestPath: "package.json" }])).toBe(
-      "chore(deps): update react to 19.3.0",
-    );
+    expect(
+      buildCommitMessage("chore(deps):", [react, { ...react, manifestPath: "package.json" }]),
+    ).toBe("chore(deps): update react to 19.3.0");
     expect(buildCommitMessage("chore(deps):", [react, { ...react, toVersion: "18.3.1" }])).toBe(
       "chore(deps): update react",
     );
@@ -67,7 +67,9 @@ describe("commit message and targets", () => {
   });
 
   it("keeps scoped package names verbatim", () => {
-    expect(buildCommitMessage("chore(deps):", [typesNode])).toBe("chore(deps): update @types/node to 24.1.0");
+    expect(buildCommitMessage("chore(deps):", [typesNode])).toBe(
+      "chore(deps): update @types/node to 24.1.0",
+    );
   });
 
   it("formats and parses targets", () => {
@@ -91,7 +93,11 @@ describe(buildPrBody, () => {
       groupKey: "all",
       updates: [react, typesNode],
       skipped: [
-        { name: "@babel/core", manifestPath: "package.json", reason: "8.0.0 is younger than 3 days (@someone)" },
+        {
+          name: "@babel/core",
+          manifestPath: "package.json",
+          reason: "8.0.0 is younger than 3 days (@someone)",
+        },
       ],
       projectUrl: "https://repopulse.example.com/dependencies/acme/web",
     });
@@ -102,7 +108,9 @@ describe(buildPrBody, () => {
     expect(body).toContain(
       "| `@types/node` | `package.json` | — → `24.1.0` | major | — | [npm](https://www.npmjs.com/package/@types/node/v/24.1.0) |",
     );
-    expect(body).toContain("Opened by RepoPulse · settings: https://repopulse.example.com/dependencies/acme/web");
+    expect(body).toContain(
+      "Opened by RepoPulse · settings: https://repopulse.example.com/dependencies/acme/web",
+    );
     expect(body.endsWith("<!-- repopulse:deps:all -->")).toBeTruthy();
   });
 
@@ -121,7 +129,11 @@ describe(buildPrBody, () => {
       groupKey: "all",
       updates: [react, typesNode],
       skipped: [
-        { name: "@babel/core", manifestPath: "package.json", reason: "8.0.0 is younger than 3 days (@someone)" },
+        {
+          name: "@babel/core",
+          manifestPath: "package.json",
+          reason: "8.0.0 is younger than 3 days (@someone)",
+        },
       ],
       projectUrl: "https://repopulse.example.com/dependencies/acme/web",
     });

@@ -21,12 +21,21 @@ const index = buildRepoPathIndex({
   ],
 });
 
-const paths = (query: string, limit?: number) => searchRepoPaths(index, query, limit).map((s) => s.path);
+const paths = (query: string, limit?: number) =>
+  searchRepoPaths(index, query, limit).map((s) => s.path);
 
 describe(buildRepoPathIndex, () => {
   it("lists children with folders first, then files by name", () => {
-    expect(index.children.get("")?.map((e) => e.path)).toStrictEqual(["docs", "packages", "CHANGELOG.md", "README.md"]);
-    expect(index.children.get("packages/cli")?.map((e) => e.name)).toStrictEqual(["src", "CHANGELOG.md"]);
+    expect(index.children.get("")?.map((e) => e.path)).toStrictEqual([
+      "docs",
+      "packages",
+      "CHANGELOG.md",
+      "README.md",
+    ]);
+    expect(index.children.get("packages/cli")?.map((e) => e.name)).toStrictEqual([
+      "src",
+      "CHANGELOG.md",
+    ]);
     expect(index.kinds.get("packages/core")).toBe("dir");
   });
 
@@ -42,7 +51,11 @@ describe(searchRepoPaths, () => {
   });
 
   it("ranks path prefixes, then name prefixes (shallower first), then substrings", () => {
-    expect(paths("changelog")).toStrictEqual(["CHANGELOG.md", "docs/changelog-guide.md", "packages/cli/CHANGELOG.md"]);
+    expect(paths("changelog")).toStrictEqual([
+      "CHANGELOG.md",
+      "docs/changelog-guide.md",
+      "packages/cli/CHANGELOG.md",
+    ]);
     expect(paths("guide")).toStrictEqual(["docs/changelog-guide.md"]);
     expect(paths("packages/c")).toStrictEqual([
       "packages/cli",
@@ -62,7 +75,10 @@ describe(searchRepoPaths, () => {
 
   it("returns match positions for highlighting", () => {
     const [first] = searchRepoPaths(index, "index");
-    expect(first).toMatchObject({ path: "packages/cli/src/index.ts", matchStart: "packages/cli/src/".length });
+    expect(first).toMatchObject({
+      path: "packages/cli/src/index.ts",
+      matchStart: "packages/cli/src/".length,
+    });
   });
 
   it("respects the limit and skips non-matches", () => {
@@ -79,18 +95,19 @@ describe("coveringPath / addCoveringPath", () => {
   });
 
   it("drops selected paths inside a newly added folder", () => {
-    expect(addCoveringPath(["README.md", "packages/cli/src", "packages/clix"], "packages/cli")).toStrictEqual([
-      "README.md",
-      "packages/clix",
-      "packages/cli",
-    ]);
+    expect(
+      addCoveringPath(["README.md", "packages/cli/src", "packages/clix"], "packages/cli"),
+    ).toStrictEqual(["README.md", "packages/clix", "packages/cli"]);
   });
 });
 
 describe(looksLikeRepository, () => {
-  it.each(["vercel/next.js", "https://github.com/vercel/next.js", "github.com/a-b/c_d"])("accepts %j", (input) => {
-    expect(looksLikeRepository(input)).toBeTruthy();
-  });
+  it.each(["vercel/next.js", "https://github.com/vercel/next.js", "github.com/a-b/c_d"])(
+    "accepts %j",
+    (input) => {
+      expect(looksLikeRepository(input)).toBeTruthy();
+    },
+  );
 
   it.each(["", "vercel", "vercel/", "/next.js"])("rejects %j", (input) => {
     expect(looksLikeRepository(input)).toBeFalsy();

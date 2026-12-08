@@ -11,9 +11,11 @@ export const GITHUB_APP_WEBHOOK_SECRET_MAX_LENGTH = 256;
 
 /** `?error=<code>` of `/admin/github-app` after the manifest callback. Only these codes are shown. */
 export const GITHUB_APP_CALLBACK_ERRORS = {
-  state: "The setup link expired or was opened in another browser. Start “Create GitHub App” again.",
+  state:
+    "The setup link expired or was opened in another browser. Start “Create GitHub App” again.",
   code: "GitHub did not return a setup code. Start “Create GitHub App” again.",
-  conversion: "GitHub did not accept the setup code. It can be used only once and expires after an hour: start again.",
+  conversion:
+    "GitHub did not accept the setup code. It can be used only once and expires after an hour: start again.",
   rate_limited: "GitHub's rate limit was reached. Wait a few minutes and start again.",
   unknown: "Creating the GitHub App failed. Check the server logs and try again.",
 } as const;
@@ -26,17 +28,24 @@ export const callbackErrorMessage = (code: string | undefined): string | null =>
   if (code === undefined || code.length === 0) {
     return null;
   }
-  return isCallbackError(code) ? GITHUB_APP_CALLBACK_ERRORS[code] : GITHUB_APP_CALLBACK_ERRORS.unknown;
+  return isCallbackError(code)
+    ? GITHUB_APP_CALLBACK_ERRORS[code]
+    : GITHUB_APP_CALLBACK_ERRORS.unknown;
 };
 
 /** Public page of an App (also where users install it). */
-export const githubAppPublicUrl = (slug: string): string => `https://github.com/apps/${encodeURIComponent(slug)}`;
+export const githubAppPublicUrl = (slug: string): string =>
+  `https://github.com/apps/${encodeURIComponent(slug)}`;
 
 /**
  * The App's settings page on GitHub. Apps owned by an organization live under the organization's
  * settings; a personal App under `/settings/apps`.
  */
-export const githubAppSettingsUrl = (slug: string, owner: string | null, ownedByOrganization: boolean): string => {
+export const githubAppSettingsUrl = (
+  slug: string,
+  owner: string | null,
+  ownedByOrganization: boolean,
+): string => {
   const app = encodeURIComponent(slug);
   return ownedByOrganization && owner !== null && owner.length > 0
     ? `https://github.com/organizations/${encodeURIComponent(owner)}/settings/apps/${app}`
@@ -116,7 +125,10 @@ export const githubAppWebhookTarget = (appBaseUrl: string): GitHubAppWebhookTarg
     !host.includes(".") ||
     PRIVATE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
   ) {
-    return { url: null, reason: `GitHub can't reach ${url.host}: APP_BASE_URL must be a public host name.` };
+    return {
+      url: null,
+      reason: `GitHub can't reach ${url.host}: APP_BASE_URL must be a public host name.`,
+    };
   }
   const base = `${url.origin}${url.pathname}`.replace(/\/+$/u, "");
   return { url: `${base}${GITHUB_APP_WEBHOOK_PATH}`, reason: null };
@@ -129,4 +141,8 @@ export const githubAppWebhookSettingsUrls = (
   general: string;
   events: string;
   advanced: string;
-} => ({ general: settingsUrl, events: `${settingsUrl}/permissions`, advanced: `${settingsUrl}/advanced` });
+} => ({
+  general: settingsUrl,
+  events: `${settingsUrl}/permissions`,
+  advanced: `${settingsUrl}/advanced`,
+});

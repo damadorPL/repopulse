@@ -2,7 +2,12 @@ import { createHmac, generateKeyPairSync } from "node:crypto";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { getAppWebhookConfig, signWebhookPayload, updateAppWebhookConfig, verifyWebhookSignature } from "./app-hook.js";
+import {
+  getAppWebhookConfig,
+  signWebhookPayload,
+  updateAppWebhookConfig,
+  verifyWebhookSignature,
+} from "./app-hook.js";
 import { GitHubAppAuthError } from "./app.js";
 import { GitHubRateLimitError } from "./poller.js";
 
@@ -66,7 +71,11 @@ describe(updateAppWebhookConfig, () => {
     );
     const config = await updateAppWebhookConfig(
       AUTH,
-      { url: "https://pulse.example.com/api/github-app/webhook", secret: SECRET, contentType: "json" },
+      {
+        url: "https://pulse.example.com/api/github-app/webhook",
+        secret: SECRET,
+        contentType: "json",
+      },
       { fetch },
     );
     expect(calls).toHaveLength(1);
@@ -107,14 +116,22 @@ describe(updateAppWebhookConfig, () => {
 
   it("rejects malformed or non-https URLs and short secrets before any request", async () => {
     const { fetch } = fakeFetch(() => json({}));
-    await expect(updateAppWebhookConfig(AUTH, { url: "not a url", contentType: "json" }, { fetch })).rejects.toThrow(
-      /valid URL/u,
-    );
     await expect(
-      updateAppWebhookConfig(AUTH, { url: "http://x.example/hook", contentType: "json" }, { fetch }),
+      updateAppWebhookConfig(AUTH, { url: "not a url", contentType: "json" }, { fetch }),
+    ).rejects.toThrow(/valid URL/u);
+    await expect(
+      updateAppWebhookConfig(
+        AUTH,
+        { url: "http://x.example/hook", contentType: "json" },
+        { fetch },
+      ),
     ).rejects.toThrow(/https/u);
     await expect(
-      updateAppWebhookConfig(AUTH, { url: "https://x.example/hook", secret: "short", contentType: "json" }, { fetch }),
+      updateAppWebhookConfig(
+        AUTH,
+        { url: "https://x.example/hook", secret: "short", contentType: "json" },
+        { fetch },
+      ),
     ).rejects.toThrow(/16/u);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -133,7 +150,9 @@ describe(updateAppWebhookConfig, () => {
 
 describe(getAppWebhookConfig, () => {
   it("maps an unconfigured hook, unknown content_type and insecure_ssl '1'", async () => {
-    const { fetch, calls } = fakeFetch(() => json({ url: "", content_type: "form", insecure_ssl: 0 }));
+    const { fetch, calls } = fakeFetch(() =>
+      json({ url: "", content_type: "form", insecure_ssl: 0 }),
+    );
     await expect(getAppWebhookConfig(AUTH, { fetch })).resolves.toStrictEqual({
       url: null,
       contentType: "form",
@@ -156,10 +175,14 @@ describe(getAppWebhookConfig, () => {
 
   it("maps 401 and rate-limit errors", async () => {
     const { fetch: unauthFetch } = fakeFetch(() => json({ message: "Bad credentials" }, 401));
-    await expect(getAppWebhookConfig(AUTH, { fetch: unauthFetch })).rejects.toBeInstanceOf(GitHubAppAuthError);
+    await expect(getAppWebhookConfig(AUTH, { fetch: unauthFetch })).rejects.toBeInstanceOf(
+      GitHubAppAuthError,
+    );
 
     const { fetch: rateFetch } = fakeFetch(() => json({ message: "rate limit" }, 429));
-    await expect(getAppWebhookConfig(AUTH, { fetch: rateFetch })).rejects.toBeInstanceOf(GitHubRateLimitError);
+    await expect(getAppWebhookConfig(AUTH, { fetch: rateFetch })).rejects.toBeInstanceOf(
+      GitHubRateLimitError,
+    );
   });
 });
 
@@ -171,7 +194,9 @@ describe(verifyWebhookSignature, () => {
     expect(verifyWebhookSignature(body, valid, SECRET)).toBeTruthy();
     expect(verifyWebhookSignature(body, `  ${valid} \n`, SECRET)).toBeTruthy();
     expect(verifyWebhookSignature(Buffer.from(body), valid, SECRET)).toBeTruthy();
-    expect(verifyWebhookSignature(body, valid.toUpperCase().replace("SHA256=", "sha256="), SECRET)).toBeTruthy();
+    expect(
+      verifyWebhookSignature(body, valid.toUpperCase().replace("SHA256=", "sha256="), SECRET),
+    ).toBeTruthy();
     expect(signWebhookPayload(body, SECRET)).toBe(valid);
   });
 

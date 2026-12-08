@@ -149,7 +149,9 @@ describe("realtime", () => {
         return conn;
       });
 
-      await expect(realtime.getReadyRedis()).rejects.toBeInstanceOf(realtime.RealtimeUnavailableError);
+      await expect(realtime.getReadyRedis()).rejects.toBeInstanceOf(
+        realtime.RealtimeUnavailableError,
+      );
     });
   });
 
@@ -215,7 +217,9 @@ describe("realtime", () => {
         return conn;
       });
 
-      await expect(realtime.subscribeUserEvents("u1", vi.fn<() => void>())).rejects.toThrow("redis down");
+      await expect(realtime.subscribeUserEvents("u1", vi.fn<() => void>())).rejects.toThrow(
+        "redis down",
+      );
 
       // Channel entry was removed on failure, so a subsequent subscriber triggers 0 -> 1 subscribe again.
       const unsub = await realtime.subscribeUserEvents("u1", vi.fn<() => void>());

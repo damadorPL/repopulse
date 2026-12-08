@@ -69,7 +69,10 @@ export const decryptToken = (cipherText: string): string => {
     });
     decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
     // decipher.final() throws "Unsupported state or unable to authenticate data" on tampering.
-    return Buffer.concat([decipher.update(Buffer.from(encryptedHex, "hex")), decipher.final()]).toString("utf-8");
+    return Buffer.concat([
+      decipher.update(Buffer.from(encryptedHex, "hex")),
+      decipher.final(),
+    ]).toString("utf-8");
   } finally {
     key.fill(0);
   }

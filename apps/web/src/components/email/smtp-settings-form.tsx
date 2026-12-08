@@ -11,7 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { SMTP_SECURITY, SMTP_SECURITY_HINTS, SMTP_SECURITY_LABELS } from "@/lib/smtp";
 import type { SmtpSecurity } from "@/lib/smtp";
 import { cn } from "@/lib/utils";
@@ -30,9 +36,16 @@ interface FormState {
   from: string;
 }
 
-const FORM_STATE_KEYS = ["host", "port", "security", "user", "from"] as const satisfies readonly (keyof FormState)[];
+const FORM_STATE_KEYS = [
+  "host",
+  "port",
+  "security",
+  "user",
+  "from",
+] as const satisfies readonly (keyof FormState)[];
 
-const isSmtpSecurity = (value: string): value is SmtpSecurity => (SMTP_SECURITY as readonly string[]).includes(value);
+const isSmtpSecurity = (value: string): value is SmtpSecurity =>
+  (SMTP_SECURITY as readonly string[]).includes(value);
 
 const toFormState = (view: SmtpSettingsView): FormState => ({
   host: view.host,
@@ -42,8 +55,15 @@ const toFormState = (view: SmtpSettingsView): FormState => ({
   from: view.from,
 });
 
-const isSmtpFormDirty = (form: FormState, savedForm: FormState, password: string, clearPassword: boolean): boolean =>
-  FORM_STATE_KEYS.some((key) => form[key].trim() !== savedForm[key].trim()) || password !== "" || clearPassword;
+const isSmtpFormDirty = (
+  form: FormState,
+  savedForm: FormState,
+  password: string,
+  clearPassword: boolean,
+): boolean =>
+  FORM_STATE_KEYS.some((key) => form[key].trim() !== savedForm[key].trim()) ||
+  password !== "" ||
+  clearPassword;
 
 const SmtpCredentialsFields = ({
   user,
@@ -108,7 +128,9 @@ const SmtpCredentialsFields = ({
         </Label>
       ) : (
         <p id="smtp-password-hint" className="text-xs text-muted-foreground">
-          {hasUser ? "Stored encrypted and never shown again." : "Enter a username to sign in to the server."}
+          {hasUser
+            ? "Stored encrypted and never shown again."
+            : "Enter a username to sign in to the server."}
         </p>
       )}
     </div>
@@ -225,10 +247,13 @@ const SmtpTestEmailSection = ({
       if (result.error.code === "UNAUTHORIZED") {
         router.push("/login");
       }
-      toast.error(result.error.code === "DELIVERY_FAILED" ? "Test email failed" : result.error.message, {
-        id,
-        description: result.error.code === "DELIVERY_FAILED" ? result.error.message : undefined,
-      });
+      toast.error(
+        result.error.code === "DELIVERY_FAILED" ? "Test email failed" : result.error.message,
+        {
+          id,
+          description: result.error.code === "DELIVERY_FAILED" ? result.error.message : undefined,
+        },
+      );
     });
   };
 
@@ -240,7 +265,10 @@ const SmtpTestEmailSection = ({
   }
 
   return (
-    <section aria-labelledby="smtp-test-heading" className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="smtp-test-heading"
+      className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
       <div>
         <h2 id="smtp-test-heading" className="font-medium">
           Send a test email
@@ -267,7 +295,12 @@ const SmtpTestEmailSection = ({
           disabled={!enabled}
           className="sm:max-w-sm"
         />
-        <Button type="button" variant="outline" disabled={!enabled || dirty || testing} onClick={sendTest}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!enabled || dirty || testing}
+          onClick={sendTest}
+        >
           {testing ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <SendIcon />}
           Send test email
         </Button>
@@ -280,7 +313,13 @@ const SmtpTestEmailSection = ({
   );
 };
 
-export const SmtpSettingsForm = ({ settings, adminEmail }: { settings: SmtpSettingsView; adminEmail: string }) => {
+export const SmtpSettingsForm = ({
+  settings,
+  adminEmail,
+}: {
+  settings: SmtpSettingsView;
+  adminEmail: string;
+}) => {
   const router = useRouter();
   const [saved, setSaved] = useState(settings);
   const [form, setForm] = useState<FormState>(() => toFormState(settings));
@@ -366,12 +405,16 @@ export const SmtpSettingsForm = ({ settings, adminEmail }: { settings: SmtpSetti
             <h2 id="smtp-heading" className="font-medium">
               SMTP server
             </h2>
-            <p className="mt-0.5 text-sm text-muted-foreground">Used for every email notification on this instance.</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Used for every email notification on this instance.
+            </p>
           </div>
           <Badge
             variant="secondary"
             className={cn(
-              saved.enabled ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "text-muted-foreground",
+              saved.enabled
+                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                : "text-muted-foreground",
             )}
           >
             {saved.enabled ? "Email on" : "Email off"}
@@ -423,7 +466,11 @@ export const SmtpSettingsForm = ({ settings, adminEmail }: { settings: SmtpSetti
               }
             }}
           >
-            <SelectTrigger id="smtp-security" className="w-full sm:w-64" aria-describedby="smtp-security-hint">
+            <SelectTrigger
+              id="smtp-security"
+              className="w-full sm:w-64"
+              aria-describedby="smtp-security-hint"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -474,8 +521,9 @@ export const SmtpSettingsForm = ({ settings, adminEmail }: { settings: SmtpSetti
             aria-describedby="smtp-from-hint"
           />
           <p id="smtp-from-hint" className="text-xs text-muted-foreground">
-            An address, optionally with a name. Empty: <span className="font-mono">RepoPulse &lt;username&gt;</span>{" "}
-            when the username is an address. Many providers only accept a sender they verified.
+            An address, optionally with a name. Empty:{" "}
+            <span className="font-mono">RepoPulse &lt;username&gt;</span> when the username is an
+            address. Many providers only accept a sender they verified.
           </p>
         </div>
 

@@ -54,8 +54,12 @@ import { createWorkerRedis } from "./redis.js";
  * before exiting with code 0.
  */
 
-const loadBackfillOverridesCached = createCachedLoader(async () => await loadBackfillOverrides(prisma));
-const loadPollIntervalOverrideCached = createCachedLoader(async () => await loadPollIntervalOverride(prisma));
+const loadBackfillOverridesCached = createCachedLoader(
+  async () => await loadBackfillOverrides(prisma),
+);
+const loadPollIntervalOverrideCached = createCachedLoader(
+  async () => await loadPollIntervalOverride(prisma),
+);
 const loadSmtpSettingsCached = createCachedLoader(async () => await loadSmtpSettings(prisma));
 
 /**
@@ -66,7 +70,9 @@ const currentBackfillConfig = async (base: BackfillConfig): Promise<BackfillConf
   try {
     return applyBackfillOverrides(base, await loadBackfillOverridesCached());
   } catch (error) {
-    log.warn(`could not read the release history settings, using the environment: ${errorMessage(error)}`);
+    log.warn(
+      `could not read the release history settings, using the environment: ${errorMessage(error)}`,
+    );
     return base;
   }
 };
@@ -75,7 +81,9 @@ const currentPollSchedule = async (): Promise<PollSchedule> => {
   try {
     return resolvePollSchedule(process.env, await loadPollIntervalOverrideCached());
   } catch (error) {
-    log.warn(`could not read the polling interval setting, using the environment: ${errorMessage(error)}`);
+    log.warn(
+      `could not read the polling interval setting, using the environment: ${errorMessage(error)}`,
+    );
     return resolvePollSchedule(process.env, null);
   }
 };
@@ -188,7 +196,11 @@ const registerWorker = <D, R, N extends string>(worker: Worker<D, R, N>): Manage
   return worker;
 };
 
-const startWorkers = (connection: Redis, q: Queues, backfillConfig: BackfillConfig): ManagedWorker[] => {
+const startWorkers = (
+  connection: Redis,
+  q: Queues,
+  backfillConfig: BackfillConfig,
+): ManagedWorker[] => {
   const schedulerWorker = new Worker<
     SchedulerJobData,
     unknown,
@@ -229,7 +241,12 @@ const startWorkers = (connection: Redis, q: Queues, backfillConfig: BackfillConf
     async (job, _token, signal) =>
       await processRepoPoll(
         job,
-        { prisma, redis: connection, repoPollQueue: q.repoPollQueue, notificationQueue: q.notificationQueue },
+        {
+          prisma,
+          redis: connection,
+          repoPollQueue: q.repoPollQueue,
+          notificationQueue: q.notificationQueue,
+        },
         signal,
       ),
     {
@@ -245,7 +262,11 @@ const startWorkers = (connection: Redis, q: Queues, backfillConfig: BackfillConf
   const notificationWorker = new Worker<NotificationJobData, unknown, typeof JOB_NAMES.notify>(
     QUEUE_NAMES.notification,
     async (job, _token, signal) =>
-      await processNotification(job, { prisma, loadSmtp: loadSmtpSettingsCached, ...(signal ? { signal } : {}) }),
+      await processNotification(job, {
+        prisma,
+        loadSmtp: loadSmtpSettingsCached,
+        ...(signal ? { signal } : {}),
+      }),
     {
       connection,
       name: `repopulse-worker:${QUEUE_NAMES.notification}`,
@@ -253,7 +274,11 @@ const startWorkers = (connection: Redis, q: Queues, backfillConfig: BackfillConf
     },
   );
 
-  const releaseBackfillWorker = new Worker<ReleaseBackfillJobData, unknown, typeof JOB_NAMES.backfill>(
+  const releaseBackfillWorker = new Worker<
+    ReleaseBackfillJobData,
+    unknown,
+    typeof JOB_NAMES.backfill
+  >(
     QUEUE_NAMES.releaseBackfill,
     async (job, token, signal) =>
       await processReleaseBackfill(

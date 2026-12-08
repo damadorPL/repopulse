@@ -10,11 +10,16 @@ const { prisma } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@repopulse/db", async (importOriginal) => ({ ...(await importOriginal<object>()), prisma }));
+vi.mock("@repopulse/db", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  prisma,
+}));
 
-const { buildBackfillSettingsView, getReapplyCandidates, reapplyCandidatesWhere } = await import("./backfill-settings");
+const { buildBackfillSettingsView, getReapplyCandidates, reapplyCandidatesWhere } =
+  await import("./backfill-settings");
 
-const byKey = (view: ReturnType<typeof buildBackfillSettingsView>) => Object.fromEntries(view.map((s) => [s.key, s]));
+const byKey = (view: ReturnType<typeof buildBackfillSettingsView>) =>
+  Object.fromEntries(view.map((s) => [s.key, s]));
 
 describe("buildBackfillSettingsView", () => {
   it("reports defaults, environment values and admin overrides with their source", () => {
@@ -38,12 +43,19 @@ describe("buildBackfillSettingsView", () => {
       fallbackSource: "env",
       source: "env",
     });
-    expect(view.hardCap).toMatchObject({ value: 1000, source: "default", envVar: "RELEASE_BACKFILL_HARD_CAP", min: 1 });
+    expect(view.hardCap).toMatchObject({
+      value: 1000,
+      source: "default",
+      envVar: "RELEASE_BACKFILL_HARD_CAP",
+      min: 1,
+    });
     expect(view.deepCooldownMinutes).toMatchObject({ value: 0, source: "admin", envVar: null });
   });
 
   it("shows the clamped value in effect when the target exceeds the hard cap", () => {
-    const view = byKey(buildBackfillSettingsView({}, { ...NO_BACKFILL_OVERRIDES, defaultTarget: 500, hardCap: 200 }));
+    const view = byKey(
+      buildBackfillSettingsView({}, { ...NO_BACKFILL_OVERRIDES, defaultTarget: 500, hardCap: 200 }),
+    );
     expect(view.defaultTarget?.value).toBe(200);
   });
 });

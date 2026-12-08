@@ -11,7 +11,8 @@ export const toGitHubRepoUrl = (raw: unknown): string | null => {
   if (value === "") {
     return null;
   }
-  const shorthand = /^(?:github:)?(?<owner>[A-Za-z0-9-]+)\/(?<repo>[A-Za-z0-9._-]+?)(?:\.git)?$/u.exec(value);
+  const shorthand =
+    /^(?:github:)?(?<owner>[A-Za-z0-9-]+)\/(?<repo>[A-Za-z0-9._-]+?)(?:\.git)?$/u.exec(value);
   if (shorthand?.groups) {
     return `https://github.com/${shorthand.groups.owner}/${shorthand.groups.repo}`;
   }

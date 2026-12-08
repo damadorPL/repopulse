@@ -19,7 +19,8 @@ const BATCH_WINDOW_MS = 500;
 const REFRESH_COALESCE_MS = 400;
 
 /** Only GitHub links from the event are opened (the payload comes from our worker, but stay strict). */
-const isGitHubUrl = (url: string | null): url is string => url?.startsWith("https://github.com/") ?? false;
+const isGitHubUrl = (url: string | null): url is string =>
+  url?.startsWith("https://github.com/") ?? false;
 
 const PR_LABEL = {
   OPEN: "opened",
@@ -118,7 +119,9 @@ export const SseListener = () => {
           break;
         }
         case "SYNC_STARTED": {
-          toast.loading(`Syncing ${event.repositoryName}…`, { id: syncToastId(event.repositoryId) });
+          toast.loading(`Syncing ${event.repositoryName}…`, {
+            id: syncToastId(event.repositoryId),
+          });
           break;
         }
         case "SYNC_COMPLETED": {

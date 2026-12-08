@@ -64,7 +64,11 @@ const extractScalarSpan = (
   text: string,
   bomOffset: number,
 ): { span: TextSpan; scalarStyle: YamlScalarQuote } | { span: null; scalarStyle: null } => {
-  if ((node.anchor !== undefined && node.anchor !== "") || (node.tag !== undefined && node.tag !== "") || !node.range) {
+  if (
+    (node.anchor !== undefined && node.anchor !== "") ||
+    (node.tag !== undefined && node.tag !== "") ||
+    !node.range
+  ) {
     return { span: null, scalarStyle: null };
   }
   const rawStart = node.range[0] + bomOffset;
@@ -181,7 +185,10 @@ const extractPackages = (root: YAMLMap): string[] => {
  * Unsupported specs inside catalogs are kept with `supported: false`. Throws {@link ManifestParseError} on
  * invalid YAML or when the document root is not a YAML mapping.
  */
-export const parsePnpmWorkspace = (text: string, path = "pnpm-workspace.yaml"): PnpmWorkspaceManifest => {
+export const parsePnpmWorkspace = (
+  text: string,
+  path = "pnpm-workspace.yaml",
+): PnpmWorkspaceManifest => {
   const bomOffset = text.codePointAt(0) === 0xfe_ff ? 1 : 0;
   const body = bomOffset === 0 ? text : text.slice(bomOffset);
   const doc = parseDocument(body, { uniqueKeys: true });

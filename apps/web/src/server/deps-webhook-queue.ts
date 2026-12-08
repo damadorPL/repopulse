@@ -7,7 +7,12 @@ import {
 } from "@repopulse/queue";
 import type { DepsScanQueue } from "@repopulse/queue";
 
-import { getRedis, isRealtimeConfigured, RealtimeUnavailableError, withRedisTimeout } from "@/server/realtime";
+import {
+  getRedis,
+  isRealtimeConfigured,
+  RealtimeUnavailableError,
+  withRedisTimeout,
+} from "@/server/realtime";
 
 /**
  * `deps-scan` producer of the GitHub App webhook route. Not a `"use server"` module.
@@ -36,7 +41,9 @@ const getDepsScanQueue = (): DepsScanQueue => {
  */
 export const enqueueWebhookScan = async (projectId: string): Promise<void> => {
   if (!isRealtimeConfigured()) {
-    throw new RealtimeUnavailableError("Background jobs are not configured (REDIS_URL is not set).");
+    throw new RealtimeUnavailableError(
+      "Background jobs are not configured (REDIS_URL is not set).",
+    );
   }
   const queue = getDepsScanQueue();
   await withRedisTimeout(

@@ -8,7 +8,18 @@
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 
-const OPERATORS = new Set(["in", "notIn", "not", "lt", "lte", "gt", "gte", "has", "equals", "isEmpty"]);
+const OPERATORS = new Set([
+  "in",
+  "notIn",
+  "not",
+  "lt",
+  "lte",
+  "gt",
+  "gte",
+  "has",
+  "equals",
+  "isEmpty",
+]);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Date);
@@ -74,7 +85,11 @@ const matches = (row: Row, where: Where | undefined): boolean => {
       if (!(condition as Where[]).some((w) => matches(row, w))) {
         return false;
       }
-    } else if (key.includes("_") && isPlainObject(condition) && !Object.keys(condition).some((k) => OPERATORS.has(k))) {
+    } else if (
+      key.includes("_") &&
+      isPlainObject(condition) &&
+      !Object.keys(condition).some((k) => OPERATORS.has(k))
+    ) {
       if (!matches(row, condition)) {
         return false;
       }
@@ -152,7 +167,9 @@ class FakeTable {
     const row = this.rows.find((r) => matches(r, args.where));
     return row ? clone(row) : null;
   };
-  findMany = async (args: { where?: Where; orderBy?: unknown; take?: number; cursor?: Where; skip?: number } = {}) => {
+  findMany = async (
+    args: { where?: Where; orderBy?: unknown; take?: number; cursor?: Where; skip?: number } = {},
+  ) => {
     let out = this.rows.filter((r) => matches(r, args.where));
     const orders = normalizeOrders(args.orderBy);
     for (const order of orders.toReversed()) {
@@ -190,12 +207,17 @@ class FakeTable {
     }
     return out.map(clone);
   };
-  count = async (args: { where?: Where } = {}) => this.rows.filter((r) => matches(r, args.where)).length;
+  count = async (args: { where?: Where } = {}) =>
+    this.rows.filter((r) => matches(r, args.where)).length;
   create = async ({ data }: { data: Row }) => clone(this.create1(data));
   createMany = async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
     let count = 0;
     for (const item of data) {
-      if (skipDuplicates === true && item.id !== undefined && this.rows.some((r) => r.id === item.id)) {
+      if (
+        skipDuplicates === true &&
+        item.id !== undefined &&
+        this.rows.some((r) => r.id === item.id)
+      ) {
         continue;
       }
       this.create1(item);
@@ -203,10 +225,20 @@ class FakeTable {
     }
     return { count };
   };
-  createManyAndReturn = async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
+  createManyAndReturn = async ({
+    data,
+    skipDuplicates,
+  }: {
+    data: Row[];
+    skipDuplicates?: boolean;
+  }) => {
     const created: Row[] = [];
     for (const item of data) {
-      if (skipDuplicates === true && item.id !== undefined && this.rows.some((r) => r.id === item.id)) {
+      if (
+        skipDuplicates === true &&
+        item.id !== undefined &&
+        this.rows.some((r) => r.id === item.id)
+      ) {
         continue;
       }
       created.push(clone(this.create1(item)));
@@ -290,7 +322,11 @@ export const PROJECT_DEFAULTS = {
 export const createFakePrisma = () => {
   const tables = {
     instanceSettings: new FakeTable(),
-    user: new FakeTable(() => ({ githubAccessTokenEncrypted: null, githubLogin: null, name: null })),
+    user: new FakeTable(() => ({
+      githubAccessTokenEncrypted: null,
+      githubLogin: null,
+      name: null,
+    })),
     notificationRule: new FakeTable(() => ({
       tagId: null,
       destinationUrl: null,
@@ -298,7 +334,10 @@ export const createFakePrisma = () => {
       onlyMajorReleases: false,
       events: ["RELEASES"],
     })),
-    dependencyProject: new FakeTable(() => ({ ...PROJECT_DEFAULTS, ignoreRules: [], manifestPaths: [] }), true),
+    dependencyProject: new FakeTable(
+      () => ({ ...PROJECT_DEFAULTS, ignoreRules: [], manifestPaths: [] }),
+      true,
+    ),
     dependencyManifest: new FakeTable(() => ({
       lockfilePath: null,
       workspaceRoot: null,
@@ -317,7 +356,12 @@ export const createFakePrisma = () => {
       firstSeenAt: new Date(),
       notifiedAt: null,
     })),
-    dependencyPullRequest: new FakeTable(() => ({ state: "OPEN", openedAt: new Date(), closedAt: null, targets: [] })),
+    dependencyPullRequest: new FakeTable(() => ({
+      state: "OPEN",
+      openedAt: new Date(),
+      closedAt: null,
+      targets: [],
+    })),
     dependencyPrOwner: new FakeTable(),
     dependencyBranchWriteIntent: new FakeTable(),
     dependencyNotificationOutbox: new FakeTable(),
@@ -337,7 +381,10 @@ export const createFakePrisma = () => {
 export type FakePrisma = ReturnType<typeof createFakePrisma>;
 
 /** Seeds the settings row (`depsEnabled`) plus one user and one project; returns their ids. */
-export const seed = (prisma: FakePrisma, options: { depsEnabled?: boolean; project?: Row; user?: Row } = {}) => {
+export const seed = (
+  prisma: FakePrisma,
+  options: { depsEnabled?: boolean; project?: Row; user?: Row } = {},
+) => {
   prisma.instanceSettings.rows.push({
     id: 1,
     depsEnabled: options.depsEnabled ?? true,

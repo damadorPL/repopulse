@@ -26,7 +26,8 @@ const row = {
   smtpFrom: null,
 };
 
-const client = (value: unknown) => ({ instanceSettings: { findUnique: vi.fn(async () => value) } }) as never;
+const client = (value: unknown) =>
+  ({ instanceSettings: { findUnique: vi.fn(async () => value) } }) as never;
 
 describe(loadSmtpSettings, () => {
   const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
@@ -42,16 +43,22 @@ describe(loadSmtpSettings, () => {
   });
 
   it("decrypts the stored password and never returns the ciphertext", async () => {
-    const settings = await loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: encryptToken("s3cret") }));
+    const settings = await loadSmtpSettings(
+      client({ ...row, smtpPasswordEncrypted: encryptToken("s3cret") }),
+    );
     expect(settings).toStrictEqual({ ...row, smtpPassword: "s3cret" });
     expect(settings).not.toHaveProperty("smtpPasswordEncrypted");
   });
 
   it("returns a null password when none is stored or empty string", async () => {
-    await expect(loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: null }))).resolves.toMatchObject({
+    await expect(
+      loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: null })),
+    ).resolves.toMatchObject({
       smtpPassword: null,
     });
-    await expect(loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: "" }))).resolves.toMatchObject({
+    await expect(
+      loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: "" })),
+    ).resolves.toMatchObject({
       smtpPassword: null,
     });
   });
@@ -59,9 +66,9 @@ describe(loadSmtpSettings, () => {
   it("throws SmtpPasswordUnreadableError after a key change", async () => {
     const encrypted = encryptToken("s3cret");
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
-    await expect(loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: encrypted }))).rejects.toBeInstanceOf(
-      SmtpPasswordUnreadableError,
-    );
+    await expect(
+      loadSmtpSettings(client({ ...row, smtpPasswordEncrypted: encrypted })),
+    ).rejects.toBeInstanceOf(SmtpPasswordUnreadableError);
   });
 });
 
@@ -95,7 +102,9 @@ describe(loadBackfillOverrides, () => {
 describe(loadPollIntervalOverride, () => {
   it("returns null without a settings row or when unset", async () => {
     await expect(loadPollIntervalOverride(client(null))).resolves.toBeNull();
-    await expect(loadPollIntervalOverride(client({ pollIntervalMinutes: null }))).resolves.toBeNull();
+    await expect(
+      loadPollIntervalOverride(client({ pollIntervalMinutes: null })),
+    ).resolves.toBeNull();
   });
 
   it("returns the configured minutes override", async () => {
@@ -158,12 +167,20 @@ describe(loadGitHubAppSettings, () => {
     ).resolves.toBeNull();
     await expect(
       loadGitHubAppSettings(
-        client({ ...baseAppRow, githubAppPrivateKeyEncrypted: null, githubAppWebhookSecretEncrypted: null }),
+        client({
+          ...baseAppRow,
+          githubAppPrivateKeyEncrypted: null,
+          githubAppWebhookSecretEncrypted: null,
+        }),
       ),
     ).resolves.toBeNull();
     await expect(
       loadGitHubAppSettings(
-        client({ ...baseAppRow, githubAppPrivateKeyEncrypted: "", githubAppWebhookSecretEncrypted: null }),
+        client({
+          ...baseAppRow,
+          githubAppPrivateKeyEncrypted: "",
+          githubAppWebhookSecretEncrypted: null,
+        }),
       ),
     ).resolves.toBeNull();
   });
@@ -245,8 +262,12 @@ describe(loadDepsEnabled, () => {
 describe(loadDepsDefaultScanIntervalHours, () => {
   it("returns null when the row or override is missing and the stored hours otherwise", async () => {
     await expect(loadDepsDefaultScanIntervalHours(client(null))).resolves.toBeNull();
-    await expect(loadDepsDefaultScanIntervalHours(client({ depsDefaultScanIntervalHours: null }))).resolves.toBeNull();
-    await expect(loadDepsDefaultScanIntervalHours(client({ depsDefaultScanIntervalHours: 12 }))).resolves.toBe(12);
+    await expect(
+      loadDepsDefaultScanIntervalHours(client({ depsDefaultScanIntervalHours: null })),
+    ).resolves.toBeNull();
+    await expect(
+      loadDepsDefaultScanIntervalHours(client({ depsDefaultScanIntervalHours: 12 })),
+    ).resolves.toBe(12);
   });
 });
 
@@ -260,7 +281,10 @@ describe(loadGitHubAppWebhookSettings, () => {
   });
 
   it("returns depsEnabled=false and app=null when row is null", async () => {
-    await expect(loadGitHubAppWebhookSettings(client(null))).resolves.toStrictEqual({ depsEnabled: false, app: null });
+    await expect(loadGitHubAppWebhookSettings(client(null))).resolves.toStrictEqual({
+      depsEnabled: false,
+      app: null,
+    });
   });
 
   it("returns depsEnabled and app=null without decrypting webhook secret when app is unconfigured", async () => {

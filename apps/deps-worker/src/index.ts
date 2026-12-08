@@ -1,6 +1,12 @@
 import { Worker } from "bullmq";
 
-import { createCachedLoader, loadDepsEnabled, loadGitHubAppSettings, loadSmtpSettings, prisma } from "@repopulse/db";
+import {
+  createCachedLoader,
+  loadDepsEnabled,
+  loadGitHubAppSettings,
+  loadSmtpSettings,
+  prisma,
+} from "@repopulse/db";
 import { fetchRegistryPackage } from "@repopulse/deps";
 import { closeSmtpTransports } from "@repopulse/notifications";
 import { attachWorkerListeners, DEPS_QUEUE_NAMES } from "@repopulse/queue";
@@ -153,14 +159,22 @@ const main = async (): Promise<void> => {
   const q = queues;
 
   // Health is unauthenticated: probe it even without a token, so Admin → Dependencies can show reachability.
-  const sandboxProbe = createSandboxClient({ baseUrl: config.sandboxUrl, token: config.sandboxToken ?? "" });
-  const sandbox = config.sandboxToken !== null && config.sandboxToken.length > 0 ? sandboxProbe : null;
+  const sandboxProbe = createSandboxClient({
+    baseUrl: config.sandboxUrl,
+    token: config.sandboxToken ?? "",
+  });
+  const sandbox =
+    config.sandboxToken !== null && config.sandboxToken.length > 0 ? sandboxProbe : null;
   if (!sandbox) {
-    log.warn("DEPS_SANDBOX_TOKEN is not set: update pull requests that need a regenerated lockfile are refused");
+    log.warn(
+      "DEPS_SANDBOX_TOKEN is not set: update pull requests that need a regenerated lockfile are refused",
+    );
   }
 
   const loadDepsEnabledCached = createCachedLoader(async () => await loadDepsEnabled(prisma));
-  const loadGitHubAppSettingsCached = createCachedLoader(async () => await loadGitHubAppSettings(prisma));
+  const loadGitHubAppSettingsCached = createCachedLoader(
+    async () => await loadGitHubAppSettings(prisma),
+  );
   const loadSmtpSettingsCached = createCachedLoader(async () => await loadSmtpSettings(prisma));
 
   const access = new GitHubAccess({ loadApp: loadGitHubAppSettingsCached });
@@ -169,7 +183,11 @@ const main = async (): Promise<void> => {
   const lockCache = createRedisLockfileCache(connection);
   const treeCache = createRedisTreeCache(connection);
   const registry: RegistryLookupFn = async (ecosystem, name, signal) =>
-    await fetchRegistryPackage(ecosystem, name, { fetch, cache: registryCache, ...(signal ? { signal } : {}) });
+    await fetchRegistryPackage(ecosystem, name, {
+      fetch,
+      cache: registryCache,
+      ...(signal ? { signal } : {}),
+    });
   // Updates revalidate every registry entry (ETag), so a PR never sets a version the policy rejects now.
   const freshRegistry: RegistryLookupFn = async (ecosystem, name, signal) =>
     await fetchRegistryPackage(ecosystem, name, {
@@ -182,7 +200,11 @@ const main = async (): Promise<void> => {
   const schedulerWorker = new Worker<DepsSchedulerJobData, unknown, typeof DEPS_JOB_NAMES.schedule>(
     DEPS_QUEUE_NAMES.scheduler,
     async () =>
-      await processDepsSchedulerTick({ prisma, scanQueue: q.scanQueue, loadDepsEnabled: loadDepsEnabledCached }),
+      await processDepsSchedulerTick({
+        prisma,
+        scanQueue: q.scanQueue,
+        loadDepsEnabled: loadDepsEnabledCached,
+      }),
     { connection, concurrency: 1, name: `repopulse-deps-worker:${DEPS_QUEUE_NAMES.scheduler}` },
   );
   const scanWorker = new Worker<DepsScanJobData, unknown, typeof DEPS_JOB_NAMES.scan>(

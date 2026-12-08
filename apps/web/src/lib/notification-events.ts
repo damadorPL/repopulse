@@ -3,7 +3,11 @@
  * can't import `@repopulse/db`, so the values are repeated here. `toNotificationRuleView` passes Prisma values
  * through `normalizeEvents` and back, so the build fails when the two lists diverge.
  */
-export const NOTIFICATION_EVENTS = ["RELEASES", "DEPENDENCY_UPDATES", "DEPENDENCY_PULL_REQUESTS"] as const;
+export const NOTIFICATION_EVENTS = [
+  "RELEASES",
+  "DEPENDENCY_UPDATES",
+  "DEPENDENCY_PULL_REQUESTS",
+] as const;
 export type NotificationEventValue = (typeof NOTIFICATION_EVENTS)[number];
 
 export const NOTIFICATION_EVENT_LABELS: Record<NotificationEventValue, string> = {
@@ -24,17 +28,25 @@ const TAG_SCOPED_EVENTS = new Set<NotificationEventValue>(["RELEASES"]);
 export const DEFAULT_NOTIFICATION_EVENTS: NotificationEventValue[] = ["RELEASES"];
 
 /** Whether an event can be chosen for a rule with (or without) a tag scope. */
-export const isEventAllowedForScope = (event: NotificationEventValue, tagScoped: boolean): boolean =>
-  !tagScoped || TAG_SCOPED_EVENTS.has(event);
+export const isEventAllowedForScope = (
+  event: NotificationEventValue,
+  tagScoped: boolean,
+): boolean => !tagScoped || TAG_SCOPED_EVENTS.has(event);
 
 /** Sorted, de-duplicated list in {@link NOTIFICATION_EVENTS} order. */
-export const normalizeEvents = (events: readonly NotificationEventValue[]): NotificationEventValue[] =>
-  NOTIFICATION_EVENTS.filter((event) => events.includes(event));
+export const normalizeEvents = (
+  events: readonly NotificationEventValue[],
+): NotificationEventValue[] => NOTIFICATION_EVENTS.filter((event) => events.includes(event));
 
 /** The message shown when a tag-scoped rule asks for dependency events. */
 const TAG_SCOPED_EVENTS_MESSAGE =
   "A rule limited to a tag can only notify about releases. Dependency projects have no tags.";
 
 /** Checks the tag-scope restriction; returns an error message or null. */
-export const validateEventsForScope = (events: readonly NotificationEventValue[], tagScoped: boolean): string | null =>
-  events.every((event) => isEventAllowedForScope(event, tagScoped)) ? null : TAG_SCOPED_EVENTS_MESSAGE;
+export const validateEventsForScope = (
+  events: readonly NotificationEventValue[],
+  tagScoped: boolean,
+): string | null =>
+  events.every((event) => isEventAllowedForScope(event, tagScoped))
+    ? null
+    : TAG_SCOPED_EVENTS_MESSAGE;

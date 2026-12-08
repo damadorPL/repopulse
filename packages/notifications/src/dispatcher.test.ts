@@ -4,7 +4,12 @@ import type { AddressInfo } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { buildTestRelease, dispatchNotification, releaseReaderUrl, resolveAppBaseUrl } from "./dispatcher.js";
+import {
+  buildTestRelease,
+  dispatchNotification,
+  releaseReaderUrl,
+  resolveAppBaseUrl,
+} from "./dispatcher.js";
 import type { NotificationDeliveryError } from "./errors.js";
 import { describeResponseBody, postWebhook } from "./http.js";
 import type { WebhookSender } from "./http.js";
@@ -77,43 +82,64 @@ describe(dispatchNotification, () => {
       from: "Releases <r@example.com>",
     };
     await dispatchNotification(input("EMAIL_INSTANT", null), { env: {}, smtp, sendMail });
-    await dispatchNotification(input("EMAIL_INSTANT", "team@example.com"), { env: {}, smtp, sendMail });
-    const sent = sendMail.mock.calls.map((call) => (call as unknown as [{ to: string; from: string }])[0]);
+    await dispatchNotification(input("EMAIL_INSTANT", "team@example.com"), {
+      env: {},
+      smtp,
+      sendMail,
+    });
+    const sent = sendMail.mock.calls.map(
+      (call) => (call as unknown as [{ to: string; from: string }])[0],
+    );
     expect(sent.map((m) => m.to)).toStrictEqual(["dev@example.com", "team@example.com"]);
     expect(sent.every((m) => m.from === "Releases <r@example.com>")).toBeTruthy();
   });
 
   it("fails permanently when SMTP is not configured or the channel is not deliverable", async () => {
-    await expect(dispatchNotification(input("EMAIL_INSTANT", null), { env: {} })).rejects.toMatchObject({
+    await expect(
+      dispatchNotification(input("EMAIL_INSTANT", null), { env: {} }),
+    ).rejects.toMatchObject({
       permanent: true,
     });
     // SMTP_* env vars are no longer read: email is set up in the UI only.
     await expect(
-      dispatchNotification(input("EMAIL_INSTANT", null), { env: { SMTP_HOST: "smtp.example.com" }, smtp: null }),
+      dispatchNotification(input("EMAIL_INSTANT", null), {
+        env: { SMTP_HOST: "smtp.example.com" },
+        smtp: null,
+      }),
     ).rejects.toMatchObject({ permanent: true, message: expect.stringContaining("Admin → Email") });
-    await expect(dispatchNotification(input("IN_APP", null), { env: {} })).rejects.toMatchObject({ permanent: true });
-    await expect(dispatchNotification(input("DISCORD_WEBHOOK", null), { env: {} })).rejects.toMatchObject({
+    await expect(dispatchNotification(input("IN_APP", null), { env: {} })).rejects.toMatchObject({
+      permanent: true,
+    });
+    await expect(
+      dispatchNotification(input("DISCORD_WEBHOOK", null), { env: {} }),
+    ).rejects.toMatchObject({
       permanent: true,
     });
   });
 
   it("blocks a private destination before sending anything (real transport)", async () => {
-    const error = await dispatchNotification(input("CUSTOM_WEBHOOK", "http://127.0.0.1:9/hook"), { env: {} }).catch(
-      (error_: unknown) => error_,
-    );
+    const error = await dispatchNotification(input("CUSTOM_WEBHOOK", "http://127.0.0.1:9/hook"), {
+      env: {},
+    }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(WebhookUrlError);
     expect((error as WebhookUrlError).permanent).toBeTruthy();
   });
 
   it("builds links from APP_BASE_URL / AUTH_URL", () => {
-    expect(resolveAppBaseUrl({ APP_BASE_URL: "pulse.example.com/" })).toBe("https://pulse.example.com");
+    expect(resolveAppBaseUrl({ APP_BASE_URL: "pulse.example.com/" })).toBe(
+      "https://pulse.example.com",
+    );
     expect(resolveAppBaseUrl({ AUTH_URL: "http://localhost:3000" })).toBe("http://localhost:3000");
     expect(releaseReaderUrl("https://p.example", "abc")).toBe("https://p.example/?release=abc");
   });
 
   it("buildTestRelease is a major v1.0.0 test release", () => {
     const { release } = buildTestRelease();
-    expect(release).toMatchObject({ tagName: "v1.0.0", title: "v1.0.0 - RepoPulse Test Release", semverType: "MAJOR" });
+    expect(release).toMatchObject({
+      tagName: "v1.0.0",
+      title: "v1.0.0 - RepoPulse Test Release",
+      semverType: "MAJOR",
+    });
   });
 });
 
@@ -145,7 +171,9 @@ describe("postWebhook against a local server", () => {
           return;
         }
         if (req.url === "/gone") {
-          res.writeHead(404, { "content-type": "application/json" }).end('{"message":"Unknown Webhook","code":10015}');
+          res
+            .writeHead(404, { "content-type": "application/json" })
+            .end('{"message":"Unknown Webhook","code":10015}');
           return;
         }
         if (req.url === "/bad") {
@@ -234,7 +262,9 @@ describe("postWebhook against a local server", () => {
       },
       { policy: allowAll, resolveAll: localDns },
     );
-    expect(lastReceived().headers.authorization).toBe(`Basic ${Buffer.from("alice:s@cret").toString("base64")}`);
+    expect(lastReceived().headers.authorization).toBe(
+      `Basic ${Buffer.from("alice:s@cret").toString("base64")}`,
+    );
 
     await postWebhook(
       {
@@ -250,7 +280,9 @@ describe("postWebhook against a local server", () => {
   });
 
   it("classifies 4xx responses as permanent and includes the JSON error detail", async () => {
-    const gone = (await send("/gone").catch((error: unknown) => error)) as NotificationDeliveryError;
+    const gone = (await send("/gone").catch(
+      (error: unknown) => error,
+    )) as NotificationDeliveryError;
     expect(gone).toMatchObject({ permanent: true, status: 404 });
     expect(gone.message).toBe("Test rejected the notification: HTTP 404 (Unknown Webhook).");
     await expect(send("/bad")).rejects.toMatchObject({ permanent: true, status: 400 });
@@ -283,7 +315,13 @@ describe("postWebhook against a local server", () => {
     controller.abort();
     await expect(
       postWebhook(
-        { url: new URL(`${base}/ok`), headers: {}, body: "x", service: "Test", destination: "hooks.test" },
+        {
+          url: new URL(`${base}/ok`),
+          headers: {},
+          body: "x",
+          service: "Test",
+          destination: "hooks.test",
+        },
         { policy: allowAll, resolveAll: localDns, signal: controller.signal },
       ),
     ).rejects.toMatchObject({ permanent: false });
@@ -316,7 +354,13 @@ describe("postWebhook against a local server", () => {
     const before = received.length;
     await expect(
       postWebhook(
-        { url: new URL(`${base}/ok`), headers: {}, body: "x", service: "Test", destination: "hooks.test" },
+        {
+          url: new URL(`${base}/ok`),
+          headers: {},
+          body: "x",
+          service: "Test",
+          destination: "hooks.test",
+        },
         { policy: { mode: "none" }, resolveAll: localDns },
       ),
     ).rejects.toBeInstanceOf(WebhookUrlError);
@@ -334,7 +378,13 @@ describe("postWebhook against a local server", () => {
     const before = received.length;
     await expect(
       postWebhook(
-        { url: new URL(`${base}/ok`), headers: {}, body: "x", service: "Test", destination: "hooks.test" },
+        {
+          url: new URL(`${base}/ok`),
+          headers: {},
+          body: "x",
+          service: "Test",
+          destination: "hooks.test",
+        },
         { policy: { mode: "none" }, resolveAll: rebinding },
       ),
     ).rejects.toBeInstanceOf(WebhookUrlError);
@@ -349,13 +399,25 @@ describe("postWebhook against a local server", () => {
     };
     await expect(
       postWebhook(
-        { url: new URL(`${base}/ok`), headers: {}, body: "x", service: "Test", destination: "hooks.test" },
+        {
+          url: new URL(`${base}/ok`),
+          headers: {},
+          body: "x",
+          service: "Test",
+          destination: "hooks.test",
+        },
         { policy: allowAll, resolveAll: allowThenBlock },
       ),
     ).resolves.toMatchObject({ status: 204 });
     await expect(
       postWebhook(
-        { url: new URL(`${base}/ok`), headers: {}, body: "x", service: "Test", destination: "hooks.test" },
+        {
+          url: new URL(`${base}/ok`),
+          headers: {},
+          body: "x",
+          service: "Test",
+          destination: "hooks.test",
+        },
         { policy: allowAll, resolveAll: allowThenBlock },
       ),
     ).rejects.toBeInstanceOf(WebhookUrlError);
@@ -367,7 +429,9 @@ describe(describeResponseBody, () => {
     expect(describeResponseBody("")).toBe("");
     expect(describeResponseBody("   ")).toBe("");
     expect(describeResponseBody(JSON.stringify({ error: "bad_token" }))).toBe("bad_token");
-    expect(describeResponseBody(JSON.stringify({ errorDescription: "invalid scope" }))).toBe("invalid scope");
+    expect(describeResponseBody(JSON.stringify({ errorDescription: "invalid scope" }))).toBe(
+      "invalid scope",
+    );
     expect(describeResponseBody(JSON.stringify({ error_description: "expired" }))).toBe("expired");
   });
 

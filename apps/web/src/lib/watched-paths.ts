@@ -6,7 +6,11 @@ import { MAX_WATCHED_PATHS, parseWatchedPaths } from "@repopulse/github/watched-
  * the action and the worker agree on what a valid path is.
  */
 
-export { commitMatchesAnyPath, MAX_WATCHED_PATHS, normalizeWatchedPath } from "@repopulse/github/watched-paths";
+export {
+  commitMatchesAnyPath,
+  MAX_WATCHED_PATHS,
+  normalizeWatchedPath,
+} from "@repopulse/github/watched-paths";
 
 export const WATCHED_PATHS_PLACEHOLDER = "CHANGELOG.md, packages/cli";
 

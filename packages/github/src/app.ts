@@ -89,9 +89,13 @@ const octokitOptions = (options: GitHubAppRequestOptions) => {
       enabled: retries > 0,
       retries,
       doNotRetry: DO_NOT_RETRY_STATUSES,
-      ...(options.retryAfterBaseValue === undefined ? {} : { retryAfterBaseValue: options.retryAfterBaseValue }),
+      ...(options.retryAfterBaseValue === undefined
+        ? {}
+        : { retryAfterBaseValue: options.retryAfterBaseValue }),
     },
-    ...(options.baseUrl !== undefined && options.baseUrl !== "" ? { baseUrl: options.baseUrl } : {}),
+    ...(options.baseUrl !== undefined && options.baseUrl !== ""
+      ? { baseUrl: options.baseUrl }
+      : {}),
     ...(fetchFn ? { request: { fetch: fetchFn } } : {}),
   };
 };
@@ -115,7 +119,11 @@ const assertAppId = (appId: number): void => {
   }
 };
 
-const appOctokitCacheKey = (appId: number, pem: string, options: GitHubAppRequestOptions): string => {
+const appOctokitCacheKey = (
+  appId: number,
+  pem: string,
+  options: GitHubAppRequestOptions,
+): string => {
   const retries = options.retries ?? DEFAULT_GITHUB_RETRIES;
   return createHash("sha256")
     .update(
@@ -141,7 +149,10 @@ const appOctokitCacheKey = (appId: number, pem: string, options: GitHubAppReques
  * App id, PEM and request options, reusing `@octokit/auth-app`'s internal token cache without
  * re-parsing the PEM on every call.
  */
-export const createAppOctokit = (auth: GitHubAppAuth, options: GitHubAppRequestOptions = {}): Octokit => {
+export const createAppOctokit = (
+  auth: GitHubAppAuth,
+  options: GitHubAppRequestOptions = {},
+): Octokit => {
   assertAppId(auth.appId);
   const canCache = options.fetch === undefined && options.signal === undefined;
   if (canCache) {
@@ -176,7 +187,8 @@ export const createAppOctokit = (auth: GitHubAppAuth, options: GitHubAppRequestO
   });
 };
 
-const SIGNING_ERROR_PATTERN = /universal-github-app-jwt|private\s*key|\bpem\b|pkcs|openssl|\bsign(?:er|ing)\b/iu;
+const SIGNING_ERROR_PATTERN =
+  /universal-github-app-jwt|private\s*key|\bpem\b|pkcs|openssl|\bsign(?:er|ing)\b/iu;
 const SIGNING_ERROR_NAMES = new Set(["DataError", "InvalidCharacterError", "NotSupportedError"]);
 
 const isKeyOrSigningError = (error: unknown): boolean => {
@@ -202,7 +214,10 @@ const isKeyOrSigningError = (error: unknown): boolean => {
  * the original error (it may describe the key). Other HTTP and transient network/timeout errors
  * are re-thrown as they are (Octokit redacts the `authorization` header).
  */
-export const rethrowAppError: (error: unknown, notFound?: () => never) => never = (error, notFound) => {
+export const rethrowAppError: (error: unknown, notFound?: () => never) => never = (
+  error,
+  notFound,
+) => {
   if (error instanceof GitHubAppAuthError || error instanceof GitHubAppInstallationError) {
     throw error;
   }
@@ -249,7 +264,8 @@ interface AppData {
   html_url: string;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 const parseAppData = (raw: unknown): AppData | null => {
   if (
@@ -260,7 +276,9 @@ const parseAppData = (raw: unknown): AppData | null => {
   ) {
     return null;
   }
-  const owner = isRecord(raw.owner) ? { login: typeof raw.owner.login === "string" ? raw.owner.login : null } : null;
+  const owner = isRecord(raw.owner)
+    ? { login: typeof raw.owner.login === "string" ? raw.owner.login : null }
+    : null;
   return {
     id: raw.id,
     ...(typeof raw.slug === "string" ? { slug: raw.slug } : {}),
@@ -341,14 +359,17 @@ export const convertAppManifest = async (
       typeof response.data.client_secret !== "string" ||
       typeof response.data.pem !== "string"
     ) {
-      throw new GitHubAppAuthError("GitHub returned an incomplete App manifest conversion payload.");
+      throw new GitHubAppAuthError(
+        "GitHub returned an incomplete App manifest conversion payload.",
+      );
     }
     return {
       ...mapApp(appData),
       clientId: response.data.client_id,
       clientSecret: response.data.client_secret,
       pem: response.data.pem,
-      webhookSecret: typeof response.data.webhook_secret === "string" ? response.data.webhook_secret : null,
+      webhookSecret:
+        typeof response.data.webhook_secret === "string" ? response.data.webhook_secret : null,
     };
   } catch (error) {
     if (isGitHubHttpError(error) && (error.status === 404 || error.status === 422)) {
@@ -379,7 +400,10 @@ export const getRepoInstallation = async (
       ...requestOptions(options.signal),
     });
     const account = response.data.account as { login?: string; slug?: string } | null;
-    return { installationId: response.data.id, accountLogin: account?.login ?? account?.slug ?? owner };
+    return {
+      installationId: response.data.id,
+      accountLogin: account?.login ?? account?.slug ?? owner,
+    };
   } catch (error) {
     if (isGitHubHttpError(error) && error.status === 404) {
       return null;
@@ -388,7 +412,9 @@ export const getRepoInstallation = async (
   }
 };
 
-export type InstallationPermissions = Partial<Record<"contents" | "pull_requests" | "metadata", "read" | "write">>;
+export type InstallationPermissions = Partial<
+  Record<"contents" | "pull_requests" | "metadata", "read" | "write">
+>;
 
 /**
  * `POST /app/installations/{id}/access_tokens`, narrowed to `repositoryIds` and `permissions`
@@ -403,12 +429,15 @@ export const createInstallationToken = async (
 ): Promise<{ token: string; expiresAt: Date }> => {
   const octokit = options.octokit ?? createAppOctokit(auth, options);
   try {
-    const response = await octokit.request("POST /app/installations/{installation_id}/access_tokens", {
-      installation_id: installationId,
-      repository_ids: opts.repositoryIds,
-      permissions: opts.permissions,
-      ...requestOptions(options.signal),
-    });
+    const response = await octokit.request(
+      "POST /app/installations/{installation_id}/access_tokens",
+      {
+        installation_id: installationId,
+        repository_ids: opts.repositoryIds,
+        permissions: opts.permissions,
+        ...requestOptions(options.signal),
+      },
+    );
     return { token: response.data.token, expiresAt: new Date(response.data.expires_at) };
   } catch (error) {
     if (isGitHubHttpError(error)) {
@@ -463,12 +492,15 @@ export const getCollaboratorPermission = async (
   options: { signal?: AbortSignal } = {},
 ): Promise<CollaboratorPermission | null> => {
   try {
-    const response = await octokit.request("GET /repos/{owner}/{repo}/collaborators/{username}/permission", {
-      owner,
-      repo,
-      username,
-      ...requestOptions(options.signal),
-    });
+    const response = await octokit.request(
+      "GET /repos/{owner}/{repo}/collaborators/{username}/permission",
+      {
+        owner,
+        repo,
+        username,
+        ...requestOptions(options.signal),
+      },
+    );
     const data = response.data as { permission?: string; role_name?: string };
     return asPermission(data.role_name) ?? asPermission(data.permission) ?? "none";
   } catch (error) {
@@ -479,11 +511,24 @@ export const getCollaboratorPermission = async (
   }
 };
 
-const WRITE_PERMISSIONS: ReadonlySet<CollaboratorPermission> = new Set(["write", "maintain", "admin"]);
-const READ_PERMISSIONS: ReadonlySet<CollaboratorPermission> = new Set(["read", "triage", "write", "maintain", "admin"]);
+const WRITE_PERMISSIONS: ReadonlySet<CollaboratorPermission> = new Set([
+  "write",
+  "maintain",
+  "admin",
+]);
+const READ_PERMISSIONS: ReadonlySet<CollaboratorPermission> = new Set([
+  "read",
+  "triage",
+  "write",
+  "maintain",
+  "admin",
+]);
 
 /** `write` = write | maintain | admin; `read` = read | triage | write | maintain | admin. */
-export const permissionAtLeast = (permission: CollaboratorPermission | null, min: "read" | "write"): boolean => {
+export const permissionAtLeast = (
+  permission: CollaboratorPermission | null,
+  min: "read" | "write",
+): boolean => {
   if (!permission) {
     return false;
   }
@@ -530,14 +575,20 @@ export const defaultAppName = (appBaseUrl: string): string => {
 };
 
 /** Builds the GitHub App creation manifest (`POST https://github.com/settings/apps/new`, form field `manifest`). */
-export const buildAppManifest = (opts: { appBaseUrl: string; name?: string }): Record<string, unknown> => {
+export const buildAppManifest = (opts: {
+  appBaseUrl: string;
+  name?: string;
+}): Record<string, unknown> => {
   const base = trimTrailingChar(opts.appBaseUrl.trim(), "/");
   const parsed = new URL(base);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error("APP_BASE_URL must be an http(s) URL.");
   }
   const trimmedName = opts.name?.trim();
-  const name = trimmedName !== undefined && trimmedName !== "" ? truncateName(trimmedName) : defaultAppName(base);
+  const name =
+    trimmedName !== undefined && trimmedName !== ""
+      ? truncateName(trimmedName)
+      : defaultAppName(base);
   return {
     name,
     url: base,

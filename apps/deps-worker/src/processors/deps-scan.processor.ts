@@ -13,7 +13,11 @@ import {
   parseTarget,
 } from "@repopulse/deps";
 import type { SemverType } from "@repopulse/deps";
-import { GitHubRateLimitError, GitHubRepositoryNotFoundError, isGitHubHttpError } from "@repopulse/github";
+import {
+  GitHubRateLimitError,
+  GitHubRepositoryNotFoundError,
+  isGitHubHttpError,
+} from "@repopulse/github";
 import type { GitTreeSnapshot } from "@repopulse/github";
 import {
   deduplicatedJobOptions,
@@ -65,7 +69,8 @@ const TRANSACTION_OPTIONS = { timeout: 60_000, maxWait: 10_000 };
 /** A private repository read with the App token whose owner no longer has read permission. */
 export const NO_ACCESS_MESSAGE = "You no longer have access to this private repository";
 
-const SCAN_FAILED_MESSAGE = "The dependency check failed. It will be retried on the next scheduled check.";
+const SCAN_FAILED_MESSAGE =
+  "The dependency check failed. It will be retried on the next scheduled check.";
 
 export interface DepsScanDeps {
   prisma: PrismaClient;
@@ -188,7 +193,8 @@ const rowData = (planned: PlannedDependency): RowData | null => {
   };
 };
 
-const sameDate = (a: Date | null, b: Date | null): boolean => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+const sameDate = (a: Date | null, b: Date | null): boolean =>
+  (a?.getTime() ?? null) === (b?.getTime() ?? null);
 
 const sameStringArray = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((value, index) => value === b[index]);
@@ -215,7 +221,10 @@ const manifestChanged = (existing: ManifestData, next: ManifestData): boolean =>
 const UPDATE_BATCH_SIZE = 50;
 const CREATE_BATCH_SIZE = 500;
 
-const rowChanged = (existing: RowData & { firstSeenAt: Date; notifiedAt: Date | null }, next: RowData): boolean =>
+const rowChanged = (
+  existing: RowData & { firstSeenAt: Date; notifiedAt: Date | null },
+  next: RowData,
+): boolean =>
   existing.declared !== next.declared ||
   existing.currentVersion !== next.currentVersion ||
   existing.wantedVersion !== next.wantedVersion ||
@@ -250,7 +259,9 @@ const syncManifests = async (
   const detectedPaths = analysis.manifests.map((m) => m.detected.path);
   const detectedPathSet = new Set(detectedPaths);
   if (storedManifests.some((m) => !detectedPathSet.has(m.path))) {
-    await tx.dependencyManifest.deleteMany({ where: { projectId, path: { notIn: detectedPaths } } });
+    await tx.dependencyManifest.deleteMany({
+      where: { projectId, path: { notIn: detectedPaths } },
+    });
   }
   const storedByPath = new Map(storedManifests.map((m) => [m.path, m]));
   const idsByPath = new Map<string, string>();
@@ -260,7 +271,8 @@ const syncManifests = async (
   for (const [index, manifest] of analysis.manifests.entries()) {
     const { detected } = manifest;
     // Project-level warnings (manifest / dependency caps) are shown with the first manifest.
-    const warnings = index === 0 ? [...new Set([...analysis.warnings, ...manifest.warnings])] : manifest.warnings;
+    const warnings =
+      index === 0 ? [...new Set([...analysis.warnings, ...manifest.warnings])] : manifest.warnings;
     const data: ManifestData = {
       ecosystem: detected.ecosystem,
       packageManager: detected.packageManager,
@@ -293,7 +305,11 @@ const syncManifests = async (
     await Promise.all(
       manifestsToUpdate.map(
         async (entry) =>
-          await tx.dependencyManifest.update({ where: { id: entry.id }, data: entry.data, select: { id: true } }),
+          await tx.dependencyManifest.update({
+            where: { id: entry.id },
+            data: entry.data,
+            select: { id: true },
+          }),
       ),
     );
   }
@@ -320,7 +336,9 @@ const flushUpdateRows = async (tx: TxClient, toUpdate: PendingUpdateRow[]): Prom
       latestVersion: entry.data.latestVersion,
       level: entry.data.level,
       status: entry.data.status,
-      targetReleasedAt: entry.data.targetReleasedAt ? entry.data.targetReleasedAt.toISOString() : null,
+      targetReleasedAt: entry.data.targetReleasedAt
+        ? entry.data.targetReleasedAt.toISOString()
+        : null,
       sourceRepoUrl: entry.data.sourceRepoUrl,
       firstSeenAt: entry.firstSeenAt.toISOString(),
       notifiedAt: entry.notifiedAt ? entry.notifiedAt.toISOString() : null,
@@ -426,7 +444,9 @@ const syncDependencyUpdates = async (
     }
   }
   await flushUpdateRows(tx, toUpdate);
-  const stale = [...params.existingByKey].filter(([key]) => !keep.has(key)).map(([, row]) => row.id);
+  const stale = [...params.existingByKey]
+    .filter(([key]) => !keep.has(key))
+    .map(([, row]) => row.id);
   if (stale.length > 0) {
     await tx.dependencyUpdate.deleteMany({ where: { id: { in: stale } } });
   }
@@ -528,7 +548,11 @@ const fetchSnapshotWithCache = async (params: {
   }
   if (snapshot.unchanged === true && cachedTree) {
     snapshot = { ...snapshot, entries: cachedTree.entries, truncated: cachedTree.truncated };
-  } else if (typeof snapshot.commitSha === "string" && snapshot.commitSha.length > 0 && deps.treeCache) {
+  } else if (
+    typeof snapshot.commitSha === "string" &&
+    snapshot.commitSha.length > 0 &&
+    deps.treeCache
+  ) {
     await deps.treeCache.set(BigInt(snapshot.repository.id), snapshot.commitSha, {
       entries: snapshot.entries,
       truncated: snapshot.truncated,
@@ -574,7 +598,10 @@ const handleScanCatch = async (params: {
       countIt: true,
       normalRescanMs: intervalMs,
     });
-    log.warn({ ...ctx, errorCount }, `${project.fullName}: not found (errorCount ${errorCount}/${MAX_ERROR_COUNT})`);
+    log.warn(
+      { ...ctx, errorCount },
+      `${project.fullName}: not found (errorCount ${errorCount}/${MAX_ERROR_COUNT})`,
+    );
     return { status: "NOT_FOUND", errorCount };
   }
 
@@ -705,7 +732,9 @@ export const processDepsScan = async (
   const { projectId, trigger } = job.data;
   const ctx = { queue: DEPS_QUEUE_NAMES.scan, jobId: job.id, projectId };
 
-  const enabled = deps.loadDepsEnabled ? await deps.loadDepsEnabled() : await loadDepsEnabled(prisma);
+  const enabled = deps.loadDepsEnabled
+    ? await deps.loadDepsEnabled()
+    : await loadDepsEnabled(prisma);
   if (!enabled) {
     log.info(ctx, `project ${projectId}: dependency checks are disabled; scan skipped`);
     return { status: "SKIPPED", reason: "DISABLED" };
@@ -722,9 +751,14 @@ export const processDepsScan = async (
     return { status: "SKIPPED", reason: "PROJECT_GONE" };
   }
 
-  const requester = job.data.requestedByUserId ?? (trigger === "manual" ? project.userId : undefined);
+  const requester =
+    job.data.requestedByUserId ?? (trigger === "manual" ? project.userId : undefined);
   const intervalMs = project.scanIntervalHours * 3_600_000;
-  const recordHandled = async (message: string, countIt: boolean, markPrivate = false): Promise<number> =>
+  const recordHandled = async (
+    message: string,
+    countIt: boolean,
+    markPrivate = false,
+  ): Promise<number> =>
     await persistScanFailure({
       prisma,
       redis: deps.redis,
@@ -784,7 +818,10 @@ export const processDepsScan = async (
     const reader = createSnapshotReader(
       snapshot.entries,
       async (refs, maxBytes) =>
-        await github.readBlobs(octokit, repo.owner, repo.name, refs, { maxBytes, ...(signal ? { signal } : {}) }),
+        await github.readBlobs(octokit, repo.owner, repo.name, refs, {
+          maxBytes,
+          ...(signal ? { signal } : {}),
+        }),
       deps.blobCache,
     );
     const analysis = capDependencies(
@@ -823,7 +860,14 @@ export const processDepsScan = async (
     // Step 6: SSE, digest, auto PRs.
     const outdatedRows = await prisma.dependencyUpdate.findMany({
       where: { projectId, status: "OUTDATED" },
-      select: { id: true, manifestId: true, name: true, targetVersion: true, level: true, notifiedAt: true },
+      select: {
+        id: true,
+        manifestId: true,
+        name: true,
+        targetVersion: true,
+        level: true,
+        notifiedAt: true,
+      },
     });
     const majors = outdatedRows.filter((row) => row.level === "MAJOR").length;
     await publish(deps.redis, project.userId, {
@@ -871,9 +915,15 @@ export const processDepsScan = async (
 type CurrentProject = ProjectRow;
 
 /** Whether an update job for the group is waiting or running (its push must not be mistaken for a human edit). */
-const updateInFlight = async (deps: DepsScanDeps, projectId: string, groupKey: string): Promise<boolean> => {
+const updateInFlight = async (
+  deps: DepsScanDeps,
+  projectId: string,
+  groupKey: string,
+): Promise<boolean> => {
   try {
-    const existingId = await deps.updateQueue.getDeduplicationJobId(depsUpdateJobId(projectId, groupKey));
+    const existingId = await deps.updateQueue.getDeduplicationJobId(
+      depsUpdateJobId(projectId, groupKey),
+    );
     return existingId !== null;
   } catch {
     return true;
@@ -905,7 +955,12 @@ const refreshPullRequests = async (
     open,
     async (pr) => {
       try {
-        const state = await github.getPullRequestState(octokit, project.owner, project.name, pr.number);
+        const state = await github.getPullRequestState(
+          octokit,
+          project.owner,
+          project.name,
+          pr.number,
+        );
         if (!state) {
           return null;
         }
@@ -1036,7 +1091,9 @@ const queueDigest = async (
   const silent = firstScan && !project.notifyOnFirstScan;
   const eligible = silent
     ? fresh
-    : fresh.filter((row) => passesDependencyNotificationLevel(project.notificationLevel, row.level));
+    : fresh.filter((row) =>
+        passesDependencyNotificationLevel(project.notificationLevel, row.level),
+      );
   if (eligible.length === 0) {
     return 0;
   }
@@ -1044,7 +1101,10 @@ const queueDigest = async (
 
   const jobs = await deps.prisma.$transaction(async (tx) => {
     const rules = silent ? [] : await rulesFor(tx, project.userId, "DEPENDENCY_UPDATES");
-    await tx.dependencyUpdate.updateMany({ where: { id: { in: ids }, notifiedAt: null }, data: { notifiedAt: at } });
+    await tx.dependencyUpdate.updateMany({
+      where: { id: { in: ids }, notifiedAt: null },
+      data: { notifiedAt: at },
+    });
     const scanId = digestScanId(project.id, eligible);
     const intents = rules.map((rule): DepsNotifyJobData => ({
       ruleId: rule.id,
@@ -1080,7 +1140,16 @@ const queueAutoUpdates = async (
     detected: {
       path: string;
       ecosystem: "NPM" | "PYPI";
-      packageManager: "NPM" | "PNPM" | "BUN" | "YARN" | "PIP" | "PIP_TOOLS" | "UV" | "POETRY" | "NONE";
+      packageManager:
+        | "NPM"
+        | "PNPM"
+        | "BUN"
+        | "YARN"
+        | "PIP"
+        | "PIP_TOOLS"
+        | "UV"
+        | "POETRY"
+        | "NONE";
       lockfilePath: string | null;
     };
   }[],
@@ -1120,7 +1189,14 @@ const queueAutoUpdates = async (
       return [];
     }
     return [
-      { ecosystem: manifest.ecosystem, name: row.name, manifestPath: manifest.path, level: row.level, row, manifest },
+      {
+        ecosystem: manifest.ecosystem,
+        name: row.name,
+        manifestPath: manifest.path,
+        level: row.level,
+        row,
+        manifest,
+      },
     ];
   });
   const groups = groupUpdates(items, project.groupMode, project.maxOpenPrs);
@@ -1150,7 +1226,13 @@ const queueAutoUpdates = async (
         group.updates.flatMap((u) =>
           u.row.targetVersion === null
             ? []
-            : [formatTarget({ manifestPath: u.manifestPath, name: u.name, toVersion: u.row.targetVersion })],
+            : [
+                formatTarget({
+                  manifestPath: u.manifestPath,
+                  name: u.name,
+                  toVersion: u.row.targetVersion,
+                }),
+              ],
         ),
       ),
     ].toSorted();
@@ -1176,7 +1258,10 @@ const queueAutoUpdates = async (
     keys.map((groupKey) => ({
       name: DEPS_JOB_NAMES.update,
       data: { projectId: project.id, groupKey, trigger: "auto" as const },
-      opts: deduplicatedJobOptions(depsUpdateJobId(project.id, groupKey), DEPS_UPDATE_PRIORITY.auto),
+      opts: deduplicatedJobOptions(
+        depsUpdateJobId(project.id, groupKey),
+        DEPS_UPDATE_PRIORITY.auto,
+      ),
     })),
   );
   return keys.length;

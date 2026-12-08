@@ -13,7 +13,10 @@ export const PACKAGE_LOCK_V3 = JSON.stringify(
         dependencies: { react: "^18.2.0" },
         devDependencies: { typescript: "^5.4.0" },
       },
-      "apps/web": { name: "web", dependencies: { react: "^17.0.0", lodash: "^4.17.0", "root-lib": "*" } },
+      "apps/web": {
+        name: "web",
+        dependencies: { react: "^17.0.0", lodash: "^4.17.0", "root-lib": "*" },
+      },
       "node_modules/react": { version: "18.2.0" },
       "node_modules/typescript": { version: "5.4.5", dev: true },
       "node_modules/lodash": { version: "4.17.21" },

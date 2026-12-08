@@ -65,10 +65,17 @@ const SheetContent = ({
 );
 
 const SheetTitle = ({ className, ...props }: ComponentProps<typeof SheetPrimitive.Title>) => (
-  <SheetPrimitive.Title data-slot="sheet-title" className={cn("font-semibold text-foreground", className)} {...props} />
+  <SheetPrimitive.Title
+    data-slot="sheet-title"
+    className={cn("font-semibold text-foreground", className)}
+    {...props}
+  />
 );
 
-const SheetDescription = ({ className, ...props }: ComponentProps<typeof SheetPrimitive.Description>) => (
+const SheetDescription = ({
+  className,
+  ...props
+}: ComponentProps<typeof SheetPrimitive.Description>) => (
   <SheetPrimitive.Description
     data-slot="sheet-description"
     className={cn("text-sm text-muted-foreground", className)}

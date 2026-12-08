@@ -9,7 +9,13 @@ import { toast } from "sonner";
 
 import { useReaderList } from "@/components/reader/reader-context";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { feedHref, SEMVER_TYPES } from "@/lib/feed-filters";
 import type { FeedFilters, FeedSort, SemverTypeValue } from "@/lib/feed-filters";
 import { SEMVER_META } from "@/lib/semver-meta";
@@ -63,10 +69,18 @@ const buildFilterChips = (
     });
   }
   if (filters.repositoryId !== undefined && filters.repositoryId !== "") {
-    chips.push({ key: "repo", label: <>Repo: {repositoryName ?? "unknown"}</>, clear: { repositoryId: undefined } });
+    chips.push({
+      key: "repo",
+      label: <>Repo: {repositoryName ?? "unknown"}</>,
+      clear: { repositoryId: undefined },
+    });
   }
   if (filters.searchQuery !== undefined && filters.searchQuery !== "") {
-    chips.push({ key: "q", label: <>Search: “{filters.searchQuery}”</>, clear: { searchQuery: undefined } });
+    chips.push({
+      key: "q",
+      label: <>Search: “{filters.searchQuery}”</>,
+      clear: { searchQuery: undefined },
+    });
   }
   return chips;
 };
@@ -162,7 +176,11 @@ export const FeedFilterBar = ({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2" aria-busy={navigating || undefined}>
-        <div role="group" aria-label="Read status" className="inline-flex h-8 rounded-md border p-0.5">
+        <div
+          role="group"
+          aria-label="Read status"
+          className="inline-flex h-8 rounded-md border p-0.5"
+        >
           {[
             { label: "All", unread: false },
             { label: "Unread", unread: true },
@@ -175,7 +193,8 @@ export const FeedFilterBar = ({
               aria-current={filters.onlyUnread === option.unread ? "true" : undefined}
               className={cn(
                 "inline-flex items-center rounded-sm px-3 text-sm text-muted-foreground transition-colors hover:text-foreground",
-                filters.onlyUnread === option.unread && "bg-secondary font-medium text-foreground shadow-xs",
+                filters.onlyUnread === option.unread &&
+                  "bg-secondary font-medium text-foreground shadow-xs",
               )}
             >
               {option.label}
@@ -189,7 +208,10 @@ export const FeedFilterBar = ({
             go({ semverType: value === ALL ? undefined : toSemverType(value) });
           }}
         >
-          <SelectTrigger aria-label="Release type" className={cn("min-w-36", navigating && "opacity-70")}>
+          <SelectTrigger
+            aria-label="Release type"
+            className={cn("min-w-36", navigating && "opacity-70")}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -211,7 +233,10 @@ export const FeedFilterBar = ({
             }
           }}
         >
-          <SelectTrigger aria-label="Sort order" className={cn("min-w-32", navigating && "opacity-70")}>
+          <SelectTrigger
+            aria-label="Sort order"
+            className={cn("min-w-32", navigating && "opacity-70")}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -220,7 +245,13 @@ export const FeedFilterBar = ({
           </SelectContent>
         </Select>
 
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={markAllRead} disabled={marking || !unreadInView}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto"
+          onClick={markAllRead}
+          disabled={marking || !unreadInView}
+        >
           <CheckCheckIcon />
           {marking ? "Marking…" : "Mark all as read"}
         </Button>

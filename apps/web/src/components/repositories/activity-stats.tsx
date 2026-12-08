@@ -49,12 +49,18 @@ export const ActivityStats = ({ items }: { items: ActivityItem[] }) => {
       <Stat label="Last 12 months">
         {stats.lastYear.toLocaleString("en")} update{stats.lastYear === 1 ? "" : "s"}
       </Stat>
-      <Stat label="Last update">{stats.lastUpdateAt ? <RelativeTime date={stats.lastUpdateAt} /> : "—"}</Stat>
+      <Stat label="Last update">
+        {stats.lastUpdateAt ? <RelativeTime date={stats.lastUpdateAt} /> : "—"}
+      </Stat>
       <Stat label="Typical gap between releases">
-        {stats.medianDaysBetweenReleases === null ? "—" : formatDays(stats.medianDaysBetweenReleases)}
+        {stats.medianDaysBetweenReleases === null
+          ? "—"
+          : formatDays(stats.medianDaysBetweenReleases)}
       </Stat>
       <Stat label="Busiest month">
-        {stats.busiestMonth ? `${format(stats.busiestMonth.date, "MMM yyyy")} (${stats.busiestMonth.count})` : "—"}
+        {stats.busiestMonth
+          ? `${format(stats.busiestMonth.date, "MMM yyyy")} (${stats.busiestMonth.count})`
+          : "—"}
       </Stat>
       <Stat label="Weekly streak">
         {stats.currentStreakWeeks > 0

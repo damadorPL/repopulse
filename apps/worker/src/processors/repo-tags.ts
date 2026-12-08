@@ -1,5 +1,11 @@
 import type { NotificationLevel, Prisma, PrismaClient, TrackMode } from "@repopulse/db";
-import { buildTagChangelog, compareCommits, fetchRecentTags, isGitHubHttpError, mapTag } from "@repopulse/github";
+import {
+  buildTagChangelog,
+  compareCommits,
+  fetchRecentTags,
+  isGitHubHttpError,
+  mapTag,
+} from "@repopulse/github";
 import type { CompareResult, GitTag, MappedTag } from "@repopulse/github";
 
 import { createLogger } from "../logger.js";
@@ -34,7 +40,10 @@ export type SubscriberWithMode = FanOutSubscriber & {
 type Tx = Prisma.TransactionClient | PrismaClient;
 
 /** Every subscriber of a repository with what the fan-out needs, plus their tracking mode. */
-export const loadSubscribers = async (tx: Tx, repositoryId: string): Promise<SubscriberWithMode[]> => {
+export const loadSubscribers = async (
+  tx: Tx,
+  repositoryId: string,
+): Promise<SubscriberWithMode[]> => {
   const subscriptions = await tx.userSubscription.findMany({
     where: { repositoryId },
     select: {
@@ -76,10 +85,12 @@ export const loadSubscribers = async (tx: Tx, repositoryId: string): Promise<Sub
   });
 };
 
-export const tracksTags = (subscriber: SubscriberWithMode): boolean => subscriber.trackMode === "TAGS_AND_COMMITS";
+export const tracksTags = (subscriber: SubscriberWithMode): boolean =>
+  subscriber.trackMode === "TAGS_AND_COMMITS";
 
 /** GitHub Releases are shown in "Releases only" and "Releases + tags", not to a paths-only (`NONE`) subscription. */
-export const tracksReleases = (subscriber: SubscriberWithMode): boolean => subscriber.trackMode !== "NONE";
+export const tracksReleases = (subscriber: SubscriberWithMode): boolean =>
+  subscriber.trackMode !== "NONE";
 
 export interface TagPollTarget {
   id: string;
@@ -116,7 +127,9 @@ const fetchTagsWithFallback = async (
   candidates: TokenCandidate[],
   jobSignal: AbortSignal | undefined,
 ): Promise<{ tags: GitTag[]; token: string } | null> => {
-  const tokens = candidates.filter((c): c is TokenCandidate & { token: string } => Boolean(c.token));
+  const tokens = candidates.filter((c): c is TokenCandidate & { token: string } =>
+    Boolean(c.token),
+  );
   const fetchTags = deps.fetchTags ?? fetchRecentTags;
   for (const [index, candidate] of tokens.entries()) {
     try {
@@ -159,7 +172,9 @@ export const pollRepoTags = async (
   try {
     const fetched = await fetchTagsWithFallback(deps, repo, candidates, jobSignal);
     if (!fetched) {
-      log.warn(`${repo.fullName}: no subscriber token available; tags need an authenticated GraphQL request, skipping`);
+      log.warn(
+        `${repo.fullName}: no subscriber token available; tags need an authenticated GraphQL request, skipping`,
+      );
       return null;
     }
     const { tags, token } = fetched;
@@ -214,12 +229,21 @@ export const pollRepoTags = async (
 
     let result: TagStepResult;
     if (rows.length === 0) {
-      result = { received: tags.length, stored: 0, fresh: 0, polledAt: now(), plan: EMPTY_FAN_OUT_PLAN };
+      result = {
+        received: tags.length,
+        stored: 0,
+        fresh: 0,
+        polledAt: now(),
+        plan: EMPTY_FAN_OUT_PLAN,
+      };
     } else {
       // Pre-resolve shared outer subscribers before opening `$transaction` so we never hold one pool
       // connection while awaiting another.
-      const mayHaveFresh = rows.some((row) => newestKnownAt === null || row.publishedAt > newestKnownAt);
-      const resolvedSubscribers = mayHaveFresh && preloadedSubscribers ? await preloadedSubscribers() : undefined;
+      const mayHaveFresh = rows.some(
+        (row) => newestKnownAt === null || row.publishedAt > newestKnownAt,
+      );
+      const resolvedSubscribers =
+        mayHaveFresh && preloadedSubscribers ? await preloadedSubscribers() : undefined;
 
       result = await prisma.$transaction(async (tx) => {
         const createData = [];
@@ -246,7 +270,13 @@ export const pollRepoTags = async (
             );
           }
         }
-        return { received: tags.length, stored: created.length, fresh: fresh.length, polledAt: now(), plan };
+        return {
+          received: tags.length,
+          stored: created.length,
+          fresh: fresh.length,
+          polledAt: now(),
+          plan,
+        };
       });
     }
 

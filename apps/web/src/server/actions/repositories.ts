@@ -6,7 +6,12 @@ import { z } from "zod";
 
 import { prisma } from "@repopulse/db";
 import type { BackfillStatus, NotificationLevel, TrackMode } from "@repopulse/db";
-import { fetchRepoTree, INITIAL_RELEASES_LIMIT, parseRepoInput, validateAndFetchRepo } from "@repopulse/github";
+import {
+  fetchRepoTree,
+  INITIAL_RELEASES_LIMIT,
+  parseRepoInput,
+  validateAndFetchRepo,
+} from "@repopulse/github";
 import type { RepoTree } from "@repopulse/github";
 import { RELEASE_BACKFILL_PRIORITY } from "@repopulse/queue";
 
@@ -84,7 +89,9 @@ const trackModeInput = z.object({
 
 /** Release rows a subscription in "Releases only" or "Releases + tags" can see. */
 const sourceFilter = (trackMode: Exclude<TrackMode, "NONE">) =>
-  trackMode === "RELEASES" ? { source: "RELEASE" as const } : { source: { in: ["RELEASE" as const, "TAG" as const] } };
+  trackMode === "RELEASES"
+    ? { source: "RELEASE" as const }
+    : { source: { in: ["RELEASE" as const, "TAG" as const] } };
 
 /**
  * Queues the background import of older releases. Best effort: the repository is already added,
@@ -92,12 +99,18 @@ const sourceFilter = (trackMode: Exclude<TrackMode, "NONE">) =>
  * here too, because an add is a natural moment to try again. History is shared, so a second user
  * adding a repository whose history is `DONE` queues nothing.
  */
-const queueHistoryBackfill = async (repositoryId: string, status: BackfillStatus): Promise<void> => {
+const queueHistoryBackfill = async (
+  repositoryId: string,
+  status: BackfillStatus,
+): Promise<void> => {
   if ((status !== "NONE" && status !== "ERROR") || !isRealtimeConfigured()) {
     return;
   }
   try {
-    await enqueueReleaseBackfill({ repositoryId, trigger: "add" }, RELEASE_BACKFILL_PRIORITY.automatic);
+    await enqueueReleaseBackfill(
+      { repositoryId, trigger: "add" },
+      RELEASE_BACKFILL_PRIORITY.automatic,
+    );
     // Only from the state we saw: a job that already started has moved the row on.
     await prisma.repository.updateMany({
       where: { id: repositoryId, backfillStatus: status },
@@ -105,7 +118,10 @@ const queueHistoryBackfill = async (repositoryId: string, status: BackfillStatus
     });
   } catch (error) {
     after(() => {
-      console.warn(`[addRepositoryAction] could not queue the history backfill of ${repositoryId}`, error);
+      console.warn(
+        `[addRepositoryAction] could not queue the history backfill of ${repositoryId}`,
+        error,
+      );
     });
   }
 };
@@ -183,12 +199,17 @@ export const addRepositoryAction = async (input: {
       take: 5,
       select: { ...REPOSITORY_IMPORT_SELECT, releases: { take: 1, select: { id: true } } },
     });
-    const existing = existingCandidates.find((r) => r.fullName.toLowerCase() === targetFullNameLower) ?? null;
+    const existing =
+      existingCandidates.find((r) => r.fullName.toLowerCase() === targetFullNameLower) ?? null;
 
     // Fetch from GitHub before opening the transaction so no DB connection is held during network I/O.
     const fetched =
       !existing || existing.releases.length === 0
-        ? await validateAndFetchRepo(owner, name, await loadGitHubToken(user, "addRepositoryAction"))
+        ? await validateAndFetchRepo(
+            owner,
+            name,
+            await loadGitHubToken(user, "addRepositoryAction"),
+          )
         : null;
 
     const { result, repository: imported } = await prisma.$transaction(async (tx) => {
@@ -243,7 +264,12 @@ export const addRepositoryAction = async (input: {
           watchedPaths,
         },
         // Watched paths are kept when re-adding without "Files / folders", so turning it back on restores them.
-        update: { includePrereleases, trackMode, trackPaths, ...(trackPaths ? { watchedPaths } : {}) },
+        update: {
+          includePrereleases,
+          trackMode,
+          trackPaths,
+          ...(trackPaths ? { watchedPaths } : {}),
+        },
         select: { id: true },
       });
 
@@ -347,7 +373,12 @@ export const updateTrackModeAction = async (input: {
 
     const subscription = await prisma.userSubscription.findFirst({
       where: { id: subscriptionId, userId: user.id },
-      select: { id: true, repositoryId: true, watchedPaths: true, repository: { select: REPOSITORY_IMPORT_SELECT } },
+      select: {
+        id: true,
+        repositoryId: true,
+        watchedPaths: true,
+        repository: { select: REPOSITORY_IMPORT_SELECT },
+      },
     });
     if (!subscription) {
       return fail("NOT_FOUND", "Subscription not found.");
@@ -378,7 +409,10 @@ export const updateTrackModeAction = async (input: {
     }
 
     revalidatePath("/", "layout");
-    return { ok: true, data: { subscriptionId: subscription.id, trackMode, trackPaths, watchedPaths, ...imports } };
+    return {
+      ok: true,
+      data: { subscriptionId: subscription.id, trackMode, trackPaths, watchedPaths, ...imports },
+    };
   } catch (error) {
     return toActionError(error, "updateTrackModeAction");
   }
@@ -430,7 +464,9 @@ const listRepositoryPathsInput = z.object({
  * Read only, nothing is stored. Very large trees are capped (`REPO_TREE_MAX_ENTRIES`,
  * folders first) and flagged `truncated`; any path can still be typed by hand.
  */
-export const listRepositoryPathsAction = async (input: { repoUrlOrSlug: string }): Promise<ActionResult<RepoTree>> => {
+export const listRepositoryPathsAction = async (input: {
+  repoUrlOrSlug: string;
+}): Promise<ActionResult<RepoTree>> => {
   try {
     const user = await getCurrentUserOrThrow();
     const parsed = listRepositoryPathsInput.safeParse(input);
@@ -470,8 +506,15 @@ export const updateSubscriptionSettingsAction = async (
     if (!parsed.success) {
       return invalidInput(parsed.error);
     }
-    const { subscriptionId, includePrereleases, isPinned, note, notificationLevel, snoozedUntil, currentVersion } =
-      parsed.data;
+    const {
+      subscriptionId,
+      includePrereleases,
+      isPinned,
+      note,
+      notificationLevel,
+      snoozedUntil,
+      currentVersion,
+    } = parsed.data;
     if (snoozedUntil) {
       const message = validateSnooze(snoozedUntil);
       if (message !== null && message !== "") {
@@ -514,7 +557,11 @@ export const updateSubscriptionSettingsAction = async (
       if (prereleasesChanged && subscription.trackMode !== "NONE") {
         if (includePrereleases) {
           const newest = await tx.release.findMany({
-            where: { repositoryId: subscription.repositoryId, isDraft: false, ...sourceFilter(subscription.trackMode) },
+            where: {
+              repositoryId: subscription.repositoryId,
+              isDraft: false,
+              ...sourceFilter(subscription.trackMode),
+            },
             orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
             take: INITIAL_RELEASES_LIMIT,
             select: { id: true, isPrerelease: true },

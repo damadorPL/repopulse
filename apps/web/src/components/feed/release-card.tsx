@@ -21,7 +21,13 @@ const sourceNoun = (source: FeedItem["source"]): string => {
   return "release";
 };
 
-const VersionComparisonBadge = ({ newerThanMine, isMyVersion }: { newerThanMine: boolean; isMyVersion: boolean }) => {
+const VersionComparisonBadge = ({
+  newerThanMine,
+  isMyVersion,
+}: {
+  newerThanMine: boolean;
+  isMyVersion: boolean;
+}) => {
   if (newerThanMine) {
     return (
       <span
@@ -87,7 +93,11 @@ export const ReleaseCard = ({
       aria-label={`Read ${sourceNoun(item.source)} notes for ${item.repository.fullName} ${item.tagName}${isRead ? "" : " (unread)"}`}
     />
 
-    <RepoAvatar src={item.repository.avatarUrl} name={item.repository.name} className="pointer-events-none relative" />
+    <RepoAvatar
+      src={item.repository.avatarUrl}
+      name={item.repository.name}
+      className="pointer-events-none relative"
+    />
 
     <div className="pointer-events-none relative min-w-0 flex-1">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">

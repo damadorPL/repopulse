@@ -19,7 +19,12 @@ export const SubmitButton = ({
 }) => {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={(disabled ?? false) || pending} aria-busy={pending ? true : undefined} {...props}>
+    <Button
+      type="submit"
+      disabled={(disabled ?? false) || pending}
+      aria-busy={pending ? true : undefined}
+      {...props}
+    >
       {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" aria-hidden /> : idleIcon}
       {pending && pendingLabel !== undefined && pendingLabel !== "" ? pendingLabel : children}
     </Button>

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { ManifestParseError } from "./errors.js";
-import { JsonScanError, jsonPathKey, locateJsonStrings, parseJsonWithTrailingCommas } from "./json-locate.js";
+import {
+  JsonScanError,
+  jsonPathKey,
+  locateJsonStrings,
+  parseJsonWithTrailingCommas,
+} from "./json-locate.js";
 import { parsePackageJson } from "./package-json.js";
 
 const TEXT = `{
@@ -66,7 +71,10 @@ describe(parsePackageJson, () => {
 
   it("lists overrides as unsupported with their table as group", () => {
     const overrides = manifest.dependencies.filter((d) => d.group !== "");
-    expect(overrides.map((d) => `${d.group}:${d.name}`)).toStrictEqual(["overrides:minimist", "pnpm.overrides:semver"]);
+    expect(overrides.map((d) => `${d.group}:${d.name}`)).toStrictEqual([
+      "overrides:minimist",
+      "pnpm.overrides:semver",
+    ]);
     expect(overrides.every((d) => !d.supported && d.span === null)).toBeTruthy();
   });
 
@@ -78,7 +86,9 @@ describe(parsePackageJson, () => {
   it("handles a BOM and CRLF", () => {
     const text = `\uFEFF{\r\n  "dependencies": {\r\n    "a": "1.0.0"\r\n  }\r\n}\r\n`;
     const [dependency] = parsePackageJson(text).dependencies;
-    expect(dependency?.span ? text.slice(dependency.span.start, dependency.span.end) : null).toBe("1.0.0");
+    expect(dependency?.span ? text.slice(dependency.span.start, dependency.span.end) : null).toBe(
+      "1.0.0",
+    );
   });
 
   it("throws ManifestParseError on invalid JSON", () => {
@@ -87,7 +97,9 @@ describe(parsePackageJson, () => {
   });
 
   it("reads the object form of workspaces", () => {
-    expect(parsePackageJson(`{"workspaces":{"packages":["libs/*"]}}`).workspaces).toStrictEqual(["libs/*"]);
+    expect(parsePackageJson(`{"workspaces":{"packages":["libs/*"]}}`).workspaces).toStrictEqual([
+      "libs/*",
+    ]);
   });
 });
 
@@ -98,13 +110,19 @@ describe("locateJsonStrings / parseJsonWithTrailingCommas", () => {
     const entry = located.locations.get(jsonPathKey(["a", 1]));
     expect(entry ? jsonc.slice(entry.span.start, entry.span.end) : null).toBe("two");
     expect(parseJsonWithTrailingCommas(jsonc)).toStrictEqual({ a: [1, "two"], b: true });
-    expect(() => locateJsonStrings("/* unterminated", { allowComments: true })).toThrow(JsonScanError);
-    expect(() => locateJsonStrings("// comment\n{}", { allowComments: false })).toThrow(JsonScanError);
+    expect(() => locateJsonStrings("/* unterminated", { allowComments: true })).toThrow(
+      JsonScanError,
+    );
+    expect(() => locateJsonStrings("// comment\n{}", { allowComments: false })).toThrow(
+      JsonScanError,
+    );
   });
 
   it("enforces trailing comma option and rejects malformed strings or trailing tokens", () => {
     expect(
-      locateJsonStrings(`{"a": "ok",}`, { allowTrailingCommas: true }).locations.has(jsonPathKey(["a"])),
+      locateJsonStrings(`{"a": "ok",}`, { allowTrailingCommas: true }).locations.has(
+        jsonPathKey(["a"]),
+      ),
     ).toBeTruthy();
     for (const invalid of [
       `{"a": 1,}`,

@@ -56,14 +56,18 @@ export const defaultSmtpFrom = (host: string, user: string | null | undefined): 
   user?.includes("@") === true ? `RepoPulse <${user}>` : `RepoPulse <repopulse@${host}>`;
 
 /** Transport settings, or `null` while no host is set (email is off). */
-export const toSmtpConfig = (settings: StoredSmtpSettings | null | undefined): SmtpConfig | null => {
+export const toSmtpConfig = (
+  settings: StoredSmtpSettings | null | undefined,
+): SmtpConfig | null => {
   const host = settings?.smtpHost?.trim();
   if (settings === null || settings === undefined || host === undefined || host === "") {
     return null;
   }
   const port = settings.smtpPort;
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new NotificationDeliveryError(`SMTP port "${port}" is not a valid port.`, { permanent: true });
+    throw new NotificationDeliveryError(`SMTP port "${port}" is not a valid port.`, {
+      permanent: true,
+    });
   }
   const secure = settings.smtpSecure ?? port === 465;
   const trimmedUser = settings.smtpUser?.trim();
@@ -73,7 +77,8 @@ export const toSmtpConfig = (settings: StoredSmtpSettings | null | undefined): S
       ? settings.smtpPassword
       : undefined;
   const trimmedFrom = settings.smtpFrom?.trim();
-  const from = trimmedFrom !== undefined && trimmedFrom.length > 0 ? trimmedFrom : defaultSmtpFrom(host, user);
+  const from =
+    trimmedFrom !== undefined && trimmedFrom.length > 0 ? trimmedFrom : defaultSmtpFrom(host, user);
   return { host, port, secure, user, pass, from };
 };
 
@@ -109,7 +114,9 @@ const smtpTransportOptions = (config: SmtpConfig) => ({
   host: config.host,
   port: config.port,
   secure: config.secure,
-  ...(config.user !== undefined && config.user !== "" ? { auth: { user: config.user, pass: config.pass ?? "" } } : {}),
+  ...(config.user !== undefined && config.user !== ""
+    ? { auth: { user: config.user, pass: config.pass ?? "" } }
+    : {}),
   connectionTimeout: 15_000,
   greetingTimeout: 15_000,
   socketTimeout: 30_000,
@@ -179,18 +186,24 @@ export const createSmtpSender = (config: SmtpConfig): MailSender => {
   };
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 /** SMTP 5xx replies and authentication failures are permanent; 4xx and connection errors are retried. */
-const smtpError = (error: unknown, fallbackLabel = "Sending the email failed"): NotificationDeliveryError => {
+const smtpError = (
+  error: unknown,
+  fallbackLabel = "Sending the email failed",
+): NotificationDeliveryError => {
   const err = isRecord(error) ? error : {};
   const code = typeof err.code === "string" ? err.code : undefined;
   const responseCode = typeof err.responseCode === "number" ? err.responseCode : undefined;
   const response = typeof err.response === "string" ? err.response : undefined;
   const message = typeof err.message === "string" ? err.message : undefined;
-  const permanent = code === "EAUTH" || code === "EENVELOPE" || (responseCode !== undefined && responseCode >= 500);
+  const permanent =
+    code === "EAUTH" || code === "EENVELOPE" || (responseCode !== undefined && responseCode >= 500);
   const detail = (response ?? message ?? "unknown error").split(/\r?\n/u, 1)[0]?.slice(0, 200);
-  const label = code === "EAUTH" ? "SMTP authentication failed" : "The SMTP server rejected the email";
+  const label =
+    code === "EAUTH" ? "SMTP authentication failed" : "The SMTP server rejected the email";
   return new NotificationDeliveryError(`${permanent ? label : fallbackLabel}: ${detail}`, {
     permanent,
     cause: error,

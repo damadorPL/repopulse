@@ -36,7 +36,9 @@ const formatDuration = (minutes: number): string => {
 export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) => {
   const router = useRouter();
   const [saved, setSaved] = useState(settings);
-  const [draft, setDraft] = useState(() => (settings.overrideMinutes === null ? "" : String(settings.overrideMinutes)));
+  const [draft, setDraft] = useState(() =>
+    settings.overrideMinutes === null ? "" : String(settings.overrideMinutes),
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
@@ -90,7 +92,10 @@ export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) =
   };
 
   return (
-    <section aria-labelledby="poll-interval-heading" className="rounded-lg border bg-card p-4 sm:p-5">
+    <section
+      aria-labelledby="poll-interval-heading"
+      className="rounded-lg border bg-card p-4 sm:p-5"
+    >
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -113,14 +118,18 @@ export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) =
         </div>
 
         <p className="text-sm text-muted-foreground">
-          How often RepoPulse checks tracked repositories for new releases, tags, and watched paths. Changes take effect
-          right away without restarting the worker.
+          How often RepoPulse checks tracked repositories for new releases, tags, and watched paths.
+          Changes take effect right away without restarting the worker.
         </p>
 
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_16rem] sm:items-start sm:gap-4">
           <div className="space-y-2">
             <Label htmlFor="poll-interval-minutes">Recheck interval</Label>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick interval presets">
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Quick interval presets"
+            >
               {PRESETS.map((preset) => {
                 const selected = draft.trim() === String(preset.minutes);
                 return (

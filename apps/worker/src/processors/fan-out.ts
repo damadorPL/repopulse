@@ -1,4 +1,9 @@
-import type { NotificationChannel, NotificationEvent, NotificationLevel, SemverType } from "@repopulse/db";
+import type {
+  NotificationChannel,
+  NotificationEvent,
+  NotificationLevel,
+  SemverType,
+} from "@repopulse/db";
 import { INITIAL_RELEASES_LIMIT } from "@repopulse/github";
 import type { NotificationJobData } from "@repopulse/queue";
 
@@ -55,7 +60,10 @@ export interface FanOutPlan {
  * the first poll of a repository also backfills older releases; those are kept for history but
  * never surface as unread or trigger notifications. With nothing stored yet, every insert is new.
  */
-export const selectFreshReleases = (created: StoredRelease[], newestKnownAt: Date | null): StoredRelease[] =>
+export const selectFreshReleases = (
+  created: StoredRelease[],
+  newestKnownAt: Date | null,
+): StoredRelease[] =>
   created
     .filter((release) => newestKnownAt === null || release.publishedAt > newestKnownAt)
     .toSorted((a, b) => b.publishedAt.getTime() - a.publishedAt.getTime());
@@ -66,7 +74,11 @@ export const selectFreshReleases = (created: StoredRelease[], newestKnownAt: Dat
  * neither do `EMAIL_DIGEST` rules, which have no sender yet. A rule that only covers dependency
  * events never fires for releases.
  */
-export const ruleMatches = (rule: FanOutRule, tagIds: readonly string[], release: StoredRelease): boolean => {
+export const ruleMatches = (
+  rule: FanOutRule,
+  tagIds: readonly string[],
+  release: StoredRelease,
+): boolean => {
   if (rule.channel === "IN_APP" || rule.channel === "EMAIL_DIGEST") {
     return false;
   }
@@ -86,7 +98,10 @@ export const ruleMatches = (rule: FanOutRule, tagIds: readonly string[], release
  * Whether a release clears a subscription's notification level. Commits are stored as `OTHER`, so
  * `MINOR_AND_UP` and `MAJOR_ONLY` silence them; pre-releases count as below a minor release.
  */
-export const passesNotificationLevel = (level: NotificationLevel | undefined, release: StoredRelease): boolean => {
+export const passesNotificationLevel = (
+  level: NotificationLevel | undefined,
+  release: StoredRelease,
+): boolean => {
   switch (level ?? "ALL") {
     case "ALL": {
       return true;
@@ -98,7 +113,9 @@ export const passesNotificationLevel = (level: NotificationLevel | undefined, re
       return !release.isPrerelease && release.semverType === "MAJOR";
     }
     case "MINOR_AND_UP": {
-      return !release.isPrerelease && (release.semverType === "MAJOR" || release.semverType === "MINOR");
+      return (
+        !release.isPrerelease && (release.semverType === "MAJOR" || release.semverType === "MINOR")
+      );
     }
     default: {
       return false;
@@ -111,8 +128,13 @@ export const isSnoozed = (snoozedUntil: Date | null | undefined, now: Date): boo
   snoozedUntil !== null && snoozedUntil !== undefined && snoozedUntil.getTime() > now.getTime();
 
 /** Whether the subscription may send external notifications for a release at all (before its rules run). */
-export const mayNotify = (subscriber: FanOutSubscriber, release: StoredRelease, now: Date): boolean =>
-  !isSnoozed(subscriber.snoozedUntil, now) && passesNotificationLevel(subscriber.notificationLevel, release);
+export const mayNotify = (
+  subscriber: FanOutSubscriber,
+  release: StoredRelease,
+  now: Date,
+): boolean =>
+  !isSnoozed(subscriber.snoozedUntil, now) &&
+  passesNotificationLevel(subscriber.notificationLevel, release);
 
 /**
  * Per subscriber: drop pre-releases unless the subscription opts in, cap at `limit` newest (a burst
@@ -129,7 +151,9 @@ export const planFanOut = (
   const plan: FanOutPlan = { states: [], deliveries: [], notifications: [] };
 
   for (const subscriber of subscribers) {
-    const visible = fresh.filter((release) => subscriber.includePrereleases || !release.isPrerelease).slice(0, limit);
+    const visible = fresh
+      .filter((release) => subscriber.includePrereleases || !release.isPrerelease)
+      .slice(0, limit);
     if (visible.length === 0) {
       continue;
     }
@@ -142,7 +166,11 @@ export const planFanOut = (
       }
       for (const rule of subscriber.rules) {
         if (ruleMatches(rule, subscriber.tagIds, release)) {
-          plan.notifications.push({ ruleId: rule.id, releaseId: release.id, userId: subscriber.userId });
+          plan.notifications.push({
+            ruleId: rule.id,
+            releaseId: release.id,
+            userId: subscriber.userId,
+          });
         }
       }
     }

@@ -30,7 +30,10 @@ export const assertDeliverableChannel = (channel: NotificationChannel): Delivera
   return channel;
 };
 
-export const requireWebhookUrl = (channel: WebhookChannel, destinationUrl: string | null): string => {
+export const requireWebhookUrl = (
+  channel: WebhookChannel,
+  destinationUrl: string | null,
+): string => {
   const url = destinationUrl?.trim();
   if (url === undefined || url === "") {
     throw new NotificationDeliveryError(
@@ -51,7 +54,10 @@ export const buildPreparedWebhookRequest = (
     if (error instanceof NotificationDeliveryError) {
       throw error;
     }
-    throw new NotificationDeliveryError("The destination URL is not valid.", { permanent: true, cause: error });
+    throw new NotificationDeliveryError("The destination URL is not valid.", {
+      permanent: true,
+      cause: error,
+    });
   }
 };
 

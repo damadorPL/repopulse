@@ -29,7 +29,11 @@ import {
 } from "@/lib/repo-paths";
 import type { PathSuggestion, RepoPathEntry, RepoPathIndex, RepoPathKind } from "@/lib/repo-paths";
 import { cn } from "@/lib/utils";
-import { MAX_WATCHED_PATHS, normalizeWatchedPath, WATCHED_PATHS_PLACEHOLDER } from "@/lib/watched-paths";
+import {
+  MAX_WATCHED_PATHS,
+  normalizeWatchedPath,
+  WATCHED_PATHS_PLACEHOLDER,
+} from "@/lib/watched-paths";
 import { listRepositoryPathsAction } from "@/server/actions/repositories";
 import type { ActionResult } from "@/server/actions/repositories";
 
@@ -149,10 +153,15 @@ const Highlighted = ({ text, start, length }: { text: string; start: number; len
   );
 };
 
-type Option = { type: "entry"; suggestion: PathSuggestion; covered: string | null } | { type: "raw"; path: string };
+type Option =
+  | { type: "entry"; suggestion: PathSuggestion; covered: string | null }
+  | { type: "raw"; path: string };
 
 /** Adds one path; returns an error message instead when it can't be added. */
-const addWatchedPath = (current: string[], raw: string): { paths: string[] } | { error: string } => {
+const addWatchedPath = (
+  current: string[],
+  raw: string,
+): { paths: string[] } | { error: string } => {
   const path = normalizeWatchedPath(raw);
   if (path === null || path === "") {
     return {
@@ -185,8 +194,15 @@ const buildPathOptions = (
     covered: coveringPath(suggestion.path, paths),
   }));
   // Offer the typed text as-is when it isn't an exact match: a path not on the default branch yet.
-  const exact = entries.some((option) => option.type === "entry" && option.suggestion.path === normalizedDraft);
-  if (normalizedDraft !== null && normalizedDraft !== "" && !exact && coveringPath(normalizedDraft, paths) === null) {
+  const exact = entries.some(
+    (option) => option.type === "entry" && option.suggestion.path === normalizedDraft,
+  );
+  if (
+    normalizedDraft !== null &&
+    normalizedDraft !== "" &&
+    !exact &&
+    coveringPath(normalizedDraft, paths) === null
+  ) {
     entries.push({ type: "raw", path: normalizedDraft });
   }
   return entries;
@@ -266,7 +282,11 @@ const handleComboboxKeyDown = (
       return;
     }
     case "Tab": {
-      if (!event.shiftKey && ctx.activeOption?.type === "entry" && ctx.activeOption.suggestion.kind === "dir") {
+      if (
+        !event.shiftKey &&
+        ctx.activeOption?.type === "entry" &&
+        ctx.activeOption.suggestion.kind === "dir"
+      ) {
         const next = `${ctx.activeOption.suggestion.path}/`;
         if (ctx.draft !== next) {
           event.preventDefault();
@@ -327,7 +347,9 @@ const WatchedPathChips = ({
                 "inline-flex max-w-full items-center gap-1 rounded-md border bg-secondary py-0.5 pr-0.5 pl-1.5 font-mono text-xs",
                 missing && "border-amber-500/40 bg-amber-500/10",
               )}
-              title={missing ? `${path} is not on the default branch yet. It is still watched.` : path}
+              title={
+                missing ? `${path} is not on the default branch yet. It is still watched.` : path
+              }
             >
               <KindIcon kind={kind} />
               <span className="truncate">{path}</span>
@@ -405,13 +427,18 @@ const PathSuggestionsList = ({
             role="option"
             aria-selected={highlighted}
             {...common}
-            className={cn("flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5", highlighted && "bg-accent")}
+            className={cn(
+              "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5",
+              highlighted && "bg-accent",
+            )}
           >
             <PlusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 truncate">
               Watch <span className="font-mono">{option.path}</span>
             </span>
-            <span className="ml-auto shrink-0 text-muted-foreground">not on the default branch</span>
+            <span className="ml-auto shrink-0 text-muted-foreground">
+              not on the default branch
+            </span>
           </li>
         );
       }
@@ -432,7 +459,11 @@ const PathSuggestionsList = ({
         >
           <KindIcon kind={suggestion.kind} />
           <span className="min-w-0 truncate font-mono">
-            <Highlighted text={suggestion.path} start={suggestion.matchStart} length={query.length} />
+            <Highlighted
+              text={suggestion.path}
+              start={suggestion.matchStart}
+              length={query.length}
+            />
             {suggestion.kind === "dir" ? "/" : null}
           </span>
           <span className="ml-auto shrink-0 text-muted-foreground">
@@ -482,7 +513,10 @@ const FolderEntryRow = ({
         >
           <KindIcon kind="dir" />
           <span className="truncate font-mono">{entry.name}</span>
-          <ChevronRightIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <ChevronRightIcon
+            className="ml-auto size-3.5 shrink-0 text-muted-foreground"
+            aria-hidden
+          />
         </button>
       ) : (
         <button
@@ -548,7 +582,10 @@ const RepoFolderBrowser = ({
                 onClick={() => {
                   onSetFolder(path);
                 }}
-                className={cn("rounded-sm px-1 font-mono hover:bg-accent", path === folder && "font-medium")}
+                className={cn(
+                  "rounded-sm px-1 font-mono hover:bg-accent",
+                  path === folder && "font-medium",
+                )}
                 aria-current={path === folder ? "location" : undefined}
               >
                 {segment}
@@ -592,7 +629,9 @@ const RepoFolderBrowser = ({
             …and {children.length - BROWSER_ROW_LIMIT} more. Type a name above to find them.
           </li>
         ) : null}
-        {children.length === 0 ? <li className="px-1.5 py-1 text-muted-foreground">Empty folder.</li> : null}
+        {children.length === 0 ? (
+          <li className="px-1.5 py-1 text-muted-foreground">Empty folder.</li>
+        ) : null}
       </ul>
     </div>
   );
@@ -639,7 +678,11 @@ const PickerStatusBar = ({
   </p>
 );
 
-const getActiveOption = (showList: boolean, active: number, options: readonly Option[]): Option | undefined =>
+const getActiveOption = (
+  showList: boolean,
+  active: number,
+  options: readonly Option[],
+): Option | undefined =>
   showList && active >= 0 && active < options.length ? options[active] : undefined;
 
 const resolveShownError = (
@@ -707,7 +750,9 @@ const PathComboboxRow = ({
         aria-controls={listId}
         aria-activedescendant={activeOption ? `${listId}-${active}` : undefined}
         aria-invalid={hasError ? true : undefined}
-        aria-describedby={[statusId, hasError ? errorId : null, describedBy].filter(Boolean).join(" ")}
+        aria-describedby={[statusId, hasError ? errorId : null, describedBy]
+          .filter(Boolean)
+          .join(" ")}
         value={draft}
         onChange={(event) => {
           onChangeDraft(event.target.value);

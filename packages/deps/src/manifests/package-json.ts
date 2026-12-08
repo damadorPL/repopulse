@@ -45,7 +45,10 @@ const parsePackageJsonObject = (
     ({ locations } = locateJsonStrings(text, { maxDepth: 3 }));
     data = JSON.parse(text.codePointAt(0) === 0xfe_ff ? text.slice(1) : text);
   } catch (error) {
-    throw new ManifestParseError(path, `invalid JSON (${error instanceof Error ? error.message : String(error)})`);
+    throw new ManifestParseError(
+      path,
+      `invalid JSON (${error instanceof Error ? error.message : String(error)})`,
+    );
   }
   if (!isRecord(data)) {
     throw new ManifestParseError(path, "not a JSON object");
@@ -67,7 +70,8 @@ const collectSectionDependencies = (
     for (const [name, value] of Object.entries(section)) {
       const located = locations.get(jsonPathKey([key, name]));
       const declared = typeof value === "string" ? value : "";
-      const reason = typeof value === "string" ? npmUnsupportedReason(value) : "Not a version string";
+      const reason =
+        typeof value === "string" ? npmUnsupportedReason(value) : "Not a version string";
       dependencies.push({
         name,
         rawName: name,
@@ -85,7 +89,10 @@ const collectSectionDependencies = (
   return dependencies;
 };
 
-const collectOverrideDependencies = (data: Record<string, unknown>, path: string): ParsedDependency[] => {
+const collectOverrideDependencies = (
+  data: Record<string, unknown>,
+  path: string,
+): ParsedDependency[] => {
   const dependencies: ParsedDependency[] = [];
   for (const table of OVERRIDE_TABLES) {
     let section: unknown = data;

@@ -1,4 +1,9 @@
-import { INSTANCE_SETTINGS_ID, loadSmtpSettings, prisma, SMTP_SETTINGS_SELECT } from "@repopulse/db";
+import {
+  INSTANCE_SETTINGS_ID,
+  loadSmtpSettings,
+  prisma,
+  SMTP_SETTINGS_SELECT,
+} from "@repopulse/db";
 import { defaultSmtpFrom, toSmtpConfig } from "@repopulse/notifications";
 import type { SmtpConfig } from "@repopulse/notifications";
 
@@ -10,7 +15,8 @@ import type { SmtpSecurity } from "@/lib/smtp";
  */
 
 /** Transport settings for sending, or `null` while email is off. */
-export const getSmtpConfig = async (): Promise<SmtpConfig | null> => toSmtpConfig(await loadSmtpSettings(prisma));
+export const getSmtpConfig = async (): Promise<SmtpConfig | null> =>
+  toSmtpConfig(await loadSmtpSettings(prisma));
 
 /** Whether a host is saved; cheap (no decryption), for showing or hiding the email channel. */
 export const isSmtpConfigured = async (): Promise<boolean> => {

@@ -2,7 +2,11 @@
  * In-memory GitHub repository implementing the `GitHubApi` subset the processors use (tests only). Commits are
  * full file maps; blob SHAs are real Git blob ids, so `readBlobs` / `treeHasContent` behave like GitHub.
  */
-import { gitBlobSha, GitHubRepositoryNotFoundError, RefUpdateConflictError } from "@repopulse/github";
+import {
+  gitBlobSha,
+  GitHubRepositoryNotFoundError,
+  RefUpdateConflictError,
+} from "@repopulse/github";
 import type { CollaboratorPermission, GitTreeSnapshot } from "@repopulse/github";
 
 interface Commit {
@@ -48,7 +52,11 @@ export const createFakeGitHub = (init: {
     tokensSeen: new Set<string | undefined>(),
   };
 
-  const makeCommit = (files: Map<string, string>, parent: string | null, message: string): string => {
+  const makeCommit = (
+    files: Map<string, string>,
+    parent: string | null,
+    message: string,
+  ): string => {
     commitCounter += 1;
     const sha = `c${commitCounter}`.padEnd(40, "0");
     for (const content of files.values()) {
@@ -80,9 +88,16 @@ export const createFakeGitHub = (init: {
       ({ token: accessToken ?? undefined }) as never,
     createAppOctokit: () => ({}) as never,
     getRepoInstallation: async () => null,
-    createInstallationToken: async () => ({ token: "inst-token", expiresAt: new Date(Date.now() + 3_600_000) }),
+    createInstallationToken: async () => ({
+      token: "inst-token",
+      expiresAt: new Date(Date.now() + 3_600_000),
+    }),
 
-    fetchGitTree: async (params: { octokit?: unknown; owner: string; name: string }): Promise<GitTreeSnapshot> => {
+    fetchGitTree: async (params: {
+      octokit?: unknown;
+      owner: string;
+      name: string;
+    }): Promise<GitTreeSnapshot> => {
       const token = (params.octokit as { token?: string } | undefined)?.token;
       state.tokensSeen.add(token);
       state.calls.push("fetchGitTree");
@@ -131,7 +146,12 @@ export const createFakeGitHub = (init: {
       if (!pr) {
         return null;
       }
-      return { state: pr.state, merged: pr.merged, headSha: branches.get(pr.head) ?? "", headRef: pr.head };
+      return {
+        state: pr.state,
+        merged: pr.merged,
+        headSha: branches.get(pr.head) ?? "",
+        headRef: pr.head,
+      };
     },
     inspectBranch: async (
       _o: unknown,
@@ -184,7 +204,13 @@ export const createFakeGitHub = (init: {
     },
     upsertPullRequest: async (
       _o: unknown,
-      params: { head: string; base: string; title: string; body: string; existingNumber?: number | null },
+      params: {
+        head: string;
+        base: string;
+        title: string;
+        body: string;
+        existingNumber?: number | null;
+      },
     ) => {
       const existing = prs.find((p) => p.state === "open" && p.head === params.head);
       if (existing) {
@@ -227,7 +253,8 @@ export const createFakeGitHub = (init: {
     },
     getCollaboratorPermission: async (_o: unknown, _owner: string, _repo: string, login: string) =>
       state.permissions.get(login) ?? null,
-    getUserLoginById: async (_o: unknown, id: string | number) => state.logins.get(String(id)) ?? null,
+    getUserLoginById: async (_o: unknown, id: string | number) =>
+      state.logins.get(String(id)) ?? null,
   };
 
   return {

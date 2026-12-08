@@ -97,8 +97,12 @@ const enqueueDuePass = async (
  * `keepLastIfActive: true`) prevents stacking scans when a scan is already queued or active. Nothing happens while
  * the module is disabled (Admin → Dependencies).
  */
-export const processDepsSchedulerTick = async (deps: DepsSchedulerDeps): Promise<DepsSchedulerOutcome> => {
-  const enabled = deps.loadDepsEnabled ? await deps.loadDepsEnabled() : await loadDepsEnabled(deps.prisma);
+export const processDepsSchedulerTick = async (
+  deps: DepsSchedulerDeps,
+): Promise<DepsSchedulerOutcome> => {
+  const enabled = deps.loadDepsEnabled
+    ? await deps.loadDepsEnabled()
+    : await loadDepsEnabled(deps.prisma);
   if (!enabled) {
     log.info(
       { queue: DEPS_QUEUE_NAMES.scheduler },
@@ -114,7 +118,13 @@ export const processDepsSchedulerTick = async (deps: DepsSchedulerDeps): Promise
       dueNonScanningProjectsWhere(now),
       [{ nextScanAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
       seen,
-    )) + (await enqueueDuePass(deps, dueStaleScanningProjectsWhere(now), [{ updatedAt: "asc" }, { id: "asc" }], seen));
+    )) +
+    (await enqueueDuePass(
+      deps,
+      dueStaleScanningProjectsWhere(now),
+      [{ updatedAt: "asc" }, { id: "asc" }],
+      seen,
+    ));
   log.info(
     { queue: DEPS_QUEUE_NAMES.scheduler, due },
     `${due} due dependency ${due === 1 ? "project" : "projects"} enqueued`,

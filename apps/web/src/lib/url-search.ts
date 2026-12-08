@@ -23,7 +23,10 @@ export const createUrlSearchSyncState = (initialUrlQuery: string): UrlSearchSync
  * local input should reset to `nextUrlQuery`, or `false` if it was our own
  * in-flight navigation resolving.
  */
-export const reconcileUrlSearchQuery = (state: UrlSearchSyncState, nextUrlQuery: string): boolean => {
+export const reconcileUrlSearchQuery = (
+  state: UrlSearchSyncState,
+  nextUrlQuery: string,
+): boolean => {
   if (nextUrlQuery === state.lastUrlQuery) {
     return false;
   }

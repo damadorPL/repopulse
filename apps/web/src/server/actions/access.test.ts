@@ -32,7 +32,8 @@ vi.mock("@repopulse/github", () => ({
 }));
 
 const { getCurrentUserOrThrow } = await import("@/lib/auth");
-const { createInviteAction, deleteInviteAction, setPublicRegistrationAction } = await import("./access");
+const { createInviteAction, deleteInviteAction, setPublicRegistrationAction } =
+  await import("./access");
 
 describe("access actions", () => {
   beforeEach(() => {
@@ -144,7 +145,10 @@ describe("access actions", () => {
       });
 
       prisma.invite.deleteMany.mockResolvedValueOnce({ count: 1 });
-      await expect(deleteInviteAction({ inviteId: "inv1" })).resolves.toStrictEqual({ ok: true, data: null });
+      await expect(deleteInviteAction({ inviteId: "inv1" })).resolves.toStrictEqual({
+        ok: true,
+        data: null,
+      });
     });
   });
 });

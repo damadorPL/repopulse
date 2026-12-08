@@ -9,7 +9,13 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { INVITE_EXPIRY_DAYS, INVITE_NOTE_MAX_LENGTH } from "@/lib/invites";
 import { createInviteAction } from "@/server/actions/access";
 
@@ -67,7 +73,9 @@ export const CreateInviteForm = () => {
         <h2 id="create-invite-heading" className="font-medium">
           Create invite link
         </h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">Each link creates one account, then stops working.</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Each link creates one account, then stops working.
+        </p>
       </div>
 
       <div className="grid items-start gap-4 sm:grid-cols-[1fr_12rem]">

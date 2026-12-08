@@ -122,7 +122,9 @@ describe("getGitHubQuotaView", () => {
       githubAccessTokenEncrypted: "token",
     };
 
-    const mockFetch = vi.fn(async () => Response.json({ message: "Bad credentials" }, { status: 401 }));
+    const mockFetch = vi.fn(async () =>
+      Response.json({ message: "Bad credentials" }, { status: 401 }),
+    );
 
     const result = await getGitHubQuotaView(adminUser as never, { fetch: mockFetch });
 

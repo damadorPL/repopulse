@@ -63,7 +63,12 @@ const parsePoetryTableValue = (
   value: unknown,
   basePath: string[],
   rawName: string,
-): { valuePath: (string | number)[]; declared: string | null; reason: string | null; extras: string[] } => {
+): {
+  valuePath: (string | number)[];
+  declared: string | null;
+  reason: string | null;
+  extras: string[];
+} => {
   const baseValuePath: (string | number)[] = [...basePath, rawName];
   if (typeof value === "string") {
     return { valuePath: baseValuePath, declared: value, reason: null, extras: [] };
@@ -76,7 +81,8 @@ const parsePoetryTableValue = (
       extras: [],
     };
   }
-  let reason: string | null = POETRY_SOURCE_KEYS.find(({ key }) => typeof value[key] === "string")?.reason ?? null;
+  let reason: string | null =
+    POETRY_SOURCE_KEYS.find(({ key }) => typeof value[key] === "string")?.reason ?? null;
   let declared: string | null = null;
   let valuePath = baseValuePath;
   if (typeof value.version === "string") {
@@ -85,7 +91,9 @@ const parsePoetryTableValue = (
   } else {
     reason ??= "No version constraint";
   }
-  const extras = Array.isArray(value.extras) ? value.extras.filter((e): e is string => typeof e === "string") : [];
+  const extras = Array.isArray(value.extras)
+    ? value.extras.filter((e): e is string => typeof e === "string")
+    : [];
   return { valuePath, declared, reason, extras };
 };
 
@@ -116,7 +124,10 @@ const parsePoetryEntry = (
     marker: null,
     extras,
     declared: declared ?? "",
-    span: declared !== null && location?.plain === true ? { start: location.span.start, end: location.span.end } : null,
+    span:
+      declared !== null && location?.plain === true
+        ? { start: location.span.start, end: location.span.end }
+        : null,
     valuePath,
     valueOffset: { start: 0, end: (declared ?? "").length },
     supported: reason === null,
@@ -145,7 +156,10 @@ const buildPep508Dependency = (
   const hasUrl = requirement.url !== null && requirement.url !== "";
   const span =
     location?.plain === true
-      ? { start: location.span.start + requirement.specStart, end: location.span.start + requirement.specEnd }
+      ? {
+          start: location.span.start + requirement.specStart,
+          end: location.span.start + requirement.specEnd,
+        }
       : null;
   const base = {
     name: normalizePypiName(requirement.name),
@@ -179,12 +193,25 @@ const collectPep621AndUvDependencies = (
   dependencies: PyprojectDependency[],
   warnings: string[],
 ): void => {
-  const addPep508List = (list: unknown, basePath: (string | number)[], kind: DependencyKind, group: string): void => {
+  const addPep508List = (
+    list: unknown,
+    basePath: (string | number)[],
+    kind: DependencyKind,
+    group: string,
+  ): void => {
     if (!Array.isArray(list)) {
       return;
     }
     for (const [index, value] of list.entries()) {
-      const dep = buildPep508Dependency(value, [...basePath, index], kind, group, path, located, warnings);
+      const dep = buildPep508Dependency(
+        value,
+        [...basePath, index],
+        kind,
+        group,
+        path,
+        located,
+        warnings,
+      );
       if (dep) {
         dependencies.push(dep);
       }
@@ -219,7 +246,12 @@ const collectPoetryDependencies = (
   if (!poetry) {
     return null;
   }
-  const addPoetryTable = (table: unknown, basePath: string[], kind: DependencyKind, group: string): string | null => {
+  const addPoetryTable = (
+    table: unknown,
+    basePath: string[],
+    kind: DependencyKind,
+    group: string,
+  ): string | null => {
     if (!isRecord(table)) {
       return null;
     }
@@ -236,12 +268,22 @@ const collectPoetryDependencies = (
     return foundPython;
   };
 
-  const poetryPython = addPoetryTable(poetry.dependencies, ["tool", "poetry", "dependencies"], "PROD", "");
+  const poetryPython = addPoetryTable(
+    poetry.dependencies,
+    ["tool", "poetry", "dependencies"],
+    "PROD",
+    "",
+  );
   addPoetryTable(poetry["dev-dependencies"], ["tool", "poetry", "dev-dependencies"], "DEV", "");
   if (isRecord(poetry.group)) {
     for (const [group, definition] of Object.entries(poetry.group)) {
       if (isRecord(definition)) {
-        addPoetryTable(definition.dependencies, ["tool", "poetry", "group", group, "dependencies"], "GROUP", group);
+        addPoetryTable(
+          definition.dependencies,
+          ["tool", "poetry", "group", group, "dependencies"],
+          "GROUP",
+          group,
+        );
       }
     }
   }
@@ -266,7 +308,9 @@ export const parsePyproject = (text: string, path = "pyproject.toml"): Pyproject
   } catch {
     // Valid TOML our tokenizer does not follow: values are still reported, but nothing is rewritable.
     located = new Map();
-    warnings.push(`${path}: layout not understood, dependencies are reported but cannot be updated`);
+    warnings.push(
+      `${path}: layout not understood, dependencies are reported but cannot be updated`,
+    );
   }
 
   const dependencies: PyprojectDependency[] = [];
@@ -284,11 +328,15 @@ export const parsePyproject = (text: string, path = "pyproject.toml"): Pyproject
   return {
     projectName: resolveProjectName(project, poetry),
     requiresPython: projectRequiresPython ?? poetryPython,
-    requiresPythonSyntax: projectRequiresPython !== null || poetryPython === null ? "pep440" : "poetry",
+    requiresPythonSyntax:
+      projectRequiresPython !== null || poetryPython === null ? "pep440" : "poetry",
     hasToolPoetry: poetry !== null,
     hasToolUv: uv !== null,
     uvWorkspace: uvWorkspaceTable
-      ? { members: stringArray(uvWorkspaceTable.members), exclude: stringArray(uvWorkspaceTable.exclude) }
+      ? {
+          members: stringArray(uvWorkspaceTable.members),
+          exclude: stringArray(uvWorkspaceTable.exclude),
+        }
       : null,
     dependencies,
     warnings,

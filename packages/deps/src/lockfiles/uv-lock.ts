@@ -54,7 +54,11 @@ export const prepareUvLock = (text: string, path = "uv.lock"): PreparedLockfile 
  *
  * @internal
  */
-export const readUvLock = (text: string, names?: Iterable<string>, path = "uv.lock"): LockfileVersions => {
+export const readUvLock = (
+  text: string,
+  names?: Iterable<string>,
+  path = "uv.lock",
+): LockfileVersions => {
   const prepared = prepareUvLock(text, path);
   if (names) {
     return prepared.readFor(

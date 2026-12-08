@@ -17,9 +17,13 @@ const scanIntervalInput = z.strictObject({
   scanIntervalHours: z
     .number({ error: "Choose a check interval" })
     .int()
-    .refine((value): value is ScanIntervalHours => (SCAN_INTERVAL_HOURS as readonly number[]).includes(value), {
-      message: "Choose a check interval",
-    }),
+    .refine(
+      (value): value is ScanIntervalHours =>
+        (SCAN_INTERVAL_HOURS as readonly number[]).includes(value),
+      {
+        message: "Choose a check interval",
+      },
+    ),
 });
 
 /**

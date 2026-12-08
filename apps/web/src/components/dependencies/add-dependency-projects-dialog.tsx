@@ -67,11 +67,15 @@ const notifyAddProjectsResult = ({ added, existing, scansQueued }: AddDependency
         duration: 120_000,
       });
     } else {
-      toast.success(`Added ${firstAdded.fullName}`, { description: "Its first check starts shortly." });
+      toast.success(`Added ${firstAdded.fullName}`, {
+        description: "Its first check starts shortly.",
+      });
     }
   } else if (added.length > 1) {
     toast.success(`Added ${plural(added.length, "project")}`, {
-      description: scansQueued ? "Their first checks are running." : "Their first checks start shortly.",
+      description: scansQueued
+        ? "Their first checks are running."
+        : "Their first checks start shortly.",
     });
   }
   const [firstExisting] = existing;
@@ -98,7 +102,10 @@ const TrackedRepoRow = ({
   onToggle: (checked: boolean) => void;
 }) => (
   <li>
-    <label htmlFor={id} className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/50">
+    <label
+      htmlFor={id}
+      className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/50"
+    >
       <Checkbox
         id={id}
         checked={checked}
@@ -111,7 +118,9 @@ const TrackedRepoRow = ({
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{subscription.fullName}</span>
         {subscription.description !== null && subscription.description !== "" ? (
-          <span className="block truncate text-xs text-muted-foreground">{subscription.description}</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            {subscription.description}
+          </span>
         ) : null}
       </span>
     </label>
@@ -140,14 +149,22 @@ const TrackedReposTabPanel = ({
   const deferredSearch = useDeferredValue(search);
   const words = deferredSearch.toLowerCase().split(/\s+/u).filter(Boolean);
   const filtered = subscriptions.filter((s) =>
-    words.every((w) => s.fullName.toLowerCase().includes(w) || (s.description ?? "").toLowerCase().includes(w)),
+    words.every(
+      (w) =>
+        s.fullName.toLowerCase().includes(w) || (s.description ?? "").toLowerCase().includes(w),
+    ),
   );
   const selectedSet = new Set(selected);
   const visibleIds = filtered.map((s) => s.subscriptionId);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedSet.has(id));
 
   return (
-    <div role="tabpanel" id={`${ids}-panel-tracked`} aria-labelledby={`${ids}-tab-tracked`} className="grid gap-2">
+    <div
+      role="tabpanel"
+      id={`${ids}-panel-tracked`}
+      aria-labelledby={`${ids}-tab-tracked`}
+      className="grid gap-2"
+    >
       {subscriptions.length === 0 ? (
         <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
           Every repository you track is already a project. Use “By URL” to add another one.
@@ -188,7 +205,9 @@ const TrackedReposTabPanel = ({
           </div>
           <ul className="max-h-64 divide-y overflow-y-auto rounded-md border">
             {filtered.length === 0 ? (
-              <li className="px-3 py-4 text-center text-sm text-muted-foreground">No tracked repository matches.</li>
+              <li className="px-3 py-4 text-center text-sm text-muted-foreground">
+                No tracked repository matches.
+              </li>
             ) : (
               filtered.map((s) => {
                 const checked = selectedSet.has(s.subscriptionId);
@@ -223,7 +242,12 @@ const RepoUrlTabPanel = ({
   repo: string;
   onRepoChange: (value: string) => void;
 }) => (
-  <div role="tabpanel" id={`${ids}-panel-url`} aria-labelledby={`${ids}-tab-url`} className="grid gap-1.5">
+  <div
+    role="tabpanel"
+    id={`${ids}-panel-url`}
+    aria-labelledby={`${ids}-tab-url`}
+    className="grid gap-1.5"
+  >
     <Label htmlFor={`${ids}-repo`}>Repository</Label>
     <Input
       id={`${ids}-repo`}
@@ -261,7 +285,10 @@ const UpdateModeFieldset = ({
       const id = `${ids}-mode-${option.value}`;
 
       return (
-        <div key={option.value} className={cn("flex items-start gap-2.5 text-sm", disabled && "opacity-60")}>
+        <div
+          key={option.value}
+          className={cn("flex items-start gap-2.5 text-sm", disabled && "opacity-60")}
+        >
           <input
             id={id}
             type="radio"
@@ -274,7 +301,10 @@ const UpdateModeFieldset = ({
             }}
             className={cn("mt-0.5 accent-primary", disabled && "cursor-not-allowed")}
           />
-          <label htmlFor={id} className={cn("grid", disabled ? "cursor-not-allowed" : "cursor-pointer")}>
+          <label
+            htmlFor={id}
+            className={cn("grid", disabled ? "cursor-not-allowed" : "cursor-pointer")}
+          >
             <span className="font-medium">{option.label}</span>
             <span className="text-xs text-muted-foreground">
               {option.value !== "NOTIFY" && disabled ? prModeHint : option.hint}
@@ -310,8 +340,20 @@ const countSelectedSources = (tab: Tab, selectedCount: number, repo: string): nu
   return repo.trim().length > 0 ? 1 : 0;
 };
 
-const AddProjectsTabBar = ({ ids, tab, onSelectTab }: { ids: string; tab: Tab; onSelectTab: (tab: Tab) => void }) => (
-  <div role="tablist" aria-label="Where to add from" className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm">
+const AddProjectsTabBar = ({
+  ids,
+  tab,
+  onSelectTab,
+}: {
+  ids: string;
+  tab: Tab;
+  onSelectTab: (tab: Tab) => void;
+}) => (
+  <div
+    role="tablist"
+    aria-label="Where to add from"
+    className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1 text-sm"
+  >
     {(
       [
         ["tracked", "From tracked repositories"],
@@ -513,8 +555,8 @@ export const AddDependencyProjectsDialog = ({
         <DialogHeader>
           <DialogTitle>Check dependencies</DialogTitle>
           <DialogDescription>
-            RepoPulse reads the npm, Bun and Python manifests of these repositories and tells you which dependencies are
-            outdated.
+            RepoPulse reads the npm, Bun and Python manifests of these repositories and tells you
+            which dependencies are outdated.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
@@ -570,7 +612,8 @@ export const AddDependencyProjectsDialog = ({
             <label htmlFor={`${ids}-notify-now`} className="grid cursor-pointer">
               Notify about what is outdated now
               <span className="text-xs text-muted-foreground">
-                Off: the first check fills the overview quietly, and only later updates are notified.
+                Off: the first check fills the overview quietly, and only later updates are
+                notified.
               </span>
             </label>
           </div>

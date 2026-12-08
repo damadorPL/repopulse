@@ -9,7 +9,13 @@ import {
   publishUserEvent,
   userEventsChannel,
 } from "@repopulse/queue";
-import type { RealtimeEvent, Redis, ReleaseBackfillQueue, RepoPollQueue, SchedulerQueue } from "@repopulse/queue";
+import type {
+  RealtimeEvent,
+  Redis,
+  ReleaseBackfillQueue,
+  RepoPollQueue,
+  SchedulerQueue,
+} from "@repopulse/queue";
 
 /**
  * Server-side Redis access for apps/web: the `repo-poll` producer used by "Sync now", the
@@ -78,7 +84,11 @@ const CONNECTING_STATUSES = new Set(["connecting", "connect"]);
 
 const waitForRedisReady = async (redis: Redis): Promise<Redis> => {
   // Mocks in unit tests may omit `status` or EventEmitter methods.
-  if (redis.status === "ready" || typeof redis.once !== "function" || typeof redis.removeListener !== "function") {
+  if (
+    redis.status === "ready" ||
+    typeof redis.once !== "function" ||
+    typeof redis.removeListener !== "function"
+  ) {
     return redis;
   }
   if (redis.status === "wait") {
@@ -137,7 +147,10 @@ const logSchedulerQueueError = (queueError: Error): void => {
 };
 
 export const getRepoPollQueue = (): RepoPollQueue => {
-  globalForRealtime.repopulseRepoPollQueue ??= createRepoPollQueue(getRedis(), logRepoPollQueueError);
+  globalForRealtime.repopulseRepoPollQueue ??= createRepoPollQueue(
+    getRedis(),
+    logRepoPollQueueError,
+  );
   return globalForRealtime.repopulseRepoPollQueue;
 };
 
@@ -150,7 +163,10 @@ export const getReleaseBackfillQueue = (): ReleaseBackfillQueue => {
 };
 
 export const getSchedulerQueue = (): SchedulerQueue => {
-  globalForRealtime.repopulseSchedulerQueue ??= createSchedulerQueue(getRedis(), logSchedulerQueueError);
+  globalForRealtime.repopulseSchedulerQueue ??= createSchedulerQueue(
+    getRedis(),
+    logSchedulerQueueError,
+  );
   return globalForRealtime.repopulseSchedulerQueue;
 };
 
@@ -191,7 +207,9 @@ export const withRedisTimeout = async <T>(operation: Promise<T>): Promise<T> => 
 /** Best-effort publish to `user:{userId}:events`; a missed live update is not an error. */
 export const publishToUser = async (userId: string, event: RealtimeEvent): Promise<void> => {
   try {
-    await withRedisTimeout((async () => await publishUserEvent(await getReadyRedis(), userId, event))());
+    await withRedisTimeout(
+      (async () => await publishUserEvent(await getReadyRedis(), userId, event))(),
+    );
   } catch (error) {
     console.warn(`[realtime] could not publish ${event.type} to user ${userId}`, error);
   }
@@ -202,7 +220,10 @@ const getSubscriberState = (): SubscriberState => {
     throw new RealtimeUnavailableError("Live updates are not configured (REDIS_URL is not set).");
   }
   if (!globalForRealtime.repopulseSubscriberState) {
-    const redis = createRedisConnection({ connectionName: "repopulse-web-sse", connectTimeout: 5000 });
+    const redis = createRedisConnection({
+      connectionName: "repopulse-web-sse",
+      connectTimeout: 5000,
+    });
     const channels = new Map<string, Set<UserEventListener>>();
     const pendingSubscribes = new Map<string, Promise<unknown>>();
 

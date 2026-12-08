@@ -136,7 +136,9 @@ describe("npm registry", () => {
   it("refetches times when the abbreviated document is newer", async () => {
     const cache = createMemoryRegistryCache();
     const first = fakeFetch((_url, init) =>
-      (init.headers as Record<string, string>).Accept === "application/json" ? json(FULL) : json(ABBREVIATED),
+      (init.headers as Record<string, string>).Accept === "application/json"
+        ? json(FULL)
+        : json(ABBREVIATED),
     );
     await fetchNpmPackage("@scope/pkg", { fetch: first.fetch, cache, ttlMs: 0 });
     const newer = {
@@ -146,16 +148,23 @@ describe("npm registry", () => {
     };
     const newerFull = {
       ...FULL,
-      time: { ...FULL.time, modified: "2026-11-01T00:00:00.000Z", "1.3.0": "2026-11-01T00:00:00.000Z" },
+      time: {
+        ...FULL.time,
+        modified: "2026-11-01T00:00:00.000Z",
+        "1.3.0": "2026-11-01T00:00:00.000Z",
+      },
     };
     const second = fakeFetch((_url, init) =>
-      (init.headers as Record<string, string>).Accept === "application/json" ? json(newerFull) : json(newer),
+      (init.headers as Record<string, string>).Accept === "application/json"
+        ? json(newerFull)
+        : json(newer),
     );
     const result = await fetchNpmPackage("@scope/pkg", { fetch: second.fetch, cache, ttlMs: 0 });
     expect(second.calls).toHaveLength(2);
-    expect(result.found && result.package.versions.find((v) => v.version === "1.3.0")?.publishedAt?.toISOString()).toBe(
-      "2026-11-01T00:00:00.000Z",
-    );
+    expect(
+      result.found &&
+        result.package.versions.find((v) => v.version === "1.3.0")?.publishedAt?.toISOString(),
+    ).toBe("2026-11-01T00:00:00.000Z");
   });
 
   it("maps 404 to not found and 429 / 5xx / network errors to RegistryUnavailableError", async () => {
@@ -165,9 +174,14 @@ describe("npm registry", () => {
     expect(notFound).toStrictEqual({ found: false, reason: "Not on the public npm registry" });
     await expect(
       fetchNpmPackage("busy", {
-        fetch: fakeFetch(() => new Response("", { status: 429, headers: { "retry-after": "30" } })).fetch,
+        fetch: fakeFetch(() => new Response("", { status: 429, headers: { "retry-after": "30" } }))
+          .fetch,
       }),
-    ).rejects.toMatchObject({ name: "RegistryUnavailableError", status: 429, retryAfterMs: 30_000 });
+    ).rejects.toMatchObject({
+      name: "RegistryUnavailableError",
+      status: 429,
+      retryAfterMs: 30_000,
+    });
     await expect(
       fetchNpmPackage("down", { fetch: fakeFetch(() => new Response("", { status: 503 })).fetch }),
     ).rejects.toBeInstanceOf(RegistryUnavailableError);
@@ -178,7 +192,9 @@ describe("npm registry", () => {
         }).fetch,
       }),
     ).rejects.toBeInstanceOf(RegistryUnavailableError);
-    await expect(fetchNpmPackage("../etc/passwd", { fetch: fakeFetch(() => json({})).fetch })).resolves.toMatchObject({
+    await expect(
+      fetchNpmPackage("../etc/passwd", { fetch: fakeFetch(() => json({})).fetch }),
+    ).resolves.toMatchObject({
       found: false,
     });
   });
@@ -199,7 +215,11 @@ describe("npm registry", () => {
     await cache.set(
       registryCacheKey("npm", "pkg"),
       {
-        body: JSON.stringify({ modified: "2026-10-01T00:00:00.000Z", latest: "1.0.0", versions: { "1.0.0": false } }),
+        body: JSON.stringify({
+          modified: "2026-10-01T00:00:00.000Z",
+          latest: "1.0.0",
+          versions: { "1.0.0": false },
+        }),
         storedAt: 1000,
       },
       60_000,
@@ -214,7 +234,9 @@ describe("npm registry", () => {
     );
     const result = await fetchNpmPackage("pkg", { fetch, cache, now: () => 1000 });
     expect(calls).toHaveLength(1);
-    expect(result.found && result.package.versions[0]?.publishedAt?.toISOString()).toBe("2026-05-01T00:00:00.000Z");
+    expect(result.found && result.package.versions[0]?.publishedAt?.toISOString()).toBe(
+      "2026-05-01T00:00:00.000Z",
+    );
   });
 });
 
@@ -276,7 +298,20 @@ describe("PyPI registry", () => {
       versionFromFilename("pkg-1.6.exe", "pkg"),
       versionFromFilename("pkg-1.7.msi", "pkg"),
       versionFromFilename("README", "pkg"),
-    ]).toStrictEqual(["4.2.7", null, "6.0", "1.0", "1.0", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", null]);
+    ]).toStrictEqual([
+      "4.2.7",
+      null,
+      "6.0",
+      "1.0",
+      "1.0",
+      "1.2",
+      "1.3",
+      "1.4",
+      "1.5",
+      "1.6",
+      "1.7",
+      null,
+    ]);
   });
 
   it("handles partial yank filtering (keeps live files when at least one file is not yanked)", async () => {
@@ -302,8 +337,9 @@ describe("PyPI registry", () => {
       ],
     };
     const res = await fetchPypiPackage("pkg", {
-      fetch: fakeFetch((url) => (url.endsWith("/json") ? new Response("", { status: 404 }) : json(partialSimple)))
-        .fetch,
+      fetch: fakeFetch((url) =>
+        url.endsWith("/json") ? new Response("", { status: 404 }) : json(partialSimple),
+      ).fetch,
     });
     expect(res.found).toBeTruthy();
     if (!res.found) {
@@ -363,7 +399,9 @@ describe("PyPI registry", () => {
 
   it("ignores project_urls failures and maps 404", async () => {
     const result = await fetchPypiPackage("django", {
-      fetch: fakeFetch((url) => (url.endsWith("/json") ? new Response("", { status: 502 }) : json(SIMPLE))).fetch,
+      fetch: fakeFetch((url) =>
+        url.endsWith("/json") ? new Response("", { status: 502 }) : json(SIMPLE),
+      ).fetch,
     });
     expect(result.found && result.package.sourceRepoUrl).toBeNull();
     await expect(
@@ -417,7 +455,9 @@ describe("helpers", () => {
         accept: "application/json",
         options: {
           now: () => now,
-          fetch: fakeFetch(() => new Response("", { status: 503, headers: { "retry-after": retryDate } })).fetch,
+          fetch: fakeFetch(
+            () => new Response("", { status: 503, headers: { "retry-after": retryDate } }),
+          ).fetch,
         },
       }),
     ).rejects.toMatchObject({

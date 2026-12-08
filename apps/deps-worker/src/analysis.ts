@@ -112,7 +112,9 @@ export const createSnapshotReader = (
   readBlobs: BlobReader,
   blobCache?: BlobCache | null,
 ): SnapshotReader => {
-  const blobs = new Map(entries.filter((entry) => entry.type === "blob").map((entry) => [entry.path, entry]));
+  const blobs = new Map(
+    entries.filter((entry) => entry.type === "blob").map((entry) => [entry.path, entry]),
+  );
   const memo = new Map<string, string | null>();
   let downloaded = 0;
 
@@ -134,7 +136,9 @@ export const createSnapshotReader = (
     }
 
     const refs =
-      blobCache && maxBytes <= MAX_MANIFEST_BYTES ? await lookupFromBlobCache(blobCache, toLookup, memo) : toLookup;
+      blobCache && maxBytes <= MAX_MANIFEST_BYTES
+        ? await lookupFromBlobCache(blobCache, toLookup, memo)
+        : toLookup;
 
     if (refs.length === 0) {
       return;
@@ -202,7 +206,8 @@ export interface ProjectAnalysis {
 }
 
 /** `name␀kind␀group`: the unique key of a dependency within one manifest. */
-const dependencyKey = (name: string, kind: string, group: string): string => `${name}\u0000${kind}\u0000${group}`;
+const dependencyKey = (name: string, kind: string, group: string): string =>
+  `${name}\u0000${kind}\u0000${group}`;
 
 /** `manifestPath␀name␀kind␀group`. */
 export const rowKey = (manifestPath: string, name: string, kind: string, group: string): string =>
@@ -235,7 +240,10 @@ const readCurrentVersions = async (
     return readLockfile({ ...input, text: "" });
   }
   const sha = reader.sha(lockfilePath);
-  const key = sha !== null && sha.length > 0 ? lockfileCacheKey(sha, manifest.lockfileImporter, dependencies) : null;
+  const key =
+    sha !== null && sha.length > 0
+      ? lockfileCacheKey(sha, manifest.lockfileImporter, dependencies)
+      : null;
   if (key !== null && lockCache) {
     const cached = await lockCache.get(key);
     if (cached) {
@@ -302,10 +310,14 @@ const parseRequirementsManifest = async (
   reader: SnapshotReader,
 ): Promise<Omit<ParsedManifestResult, "requiresPython" | "requiresPythonSyntax">> => {
   const skipPaths = new Set([...manifestPaths].filter((path) => path !== detected.path));
-  const reqTree = await parseRequirementsTree(detected.path, async (path) => await reader.read(path), {
-    text,
-    skipPaths,
-  });
+  const reqTree = await parseRequirementsTree(
+    detected.path,
+    async (path) => await reader.read(path),
+    {
+      text,
+      skipPaths,
+    },
+  );
   let parsed = reqTree.dependencies;
   // Index options in any included requirements/constraints file affect the whole installation, not
   // merely dependencies declared in that file. Never fall back to public names for extra indexes.
@@ -373,7 +385,10 @@ const parseManifestContent = async (
       };
     }
     if (detected.format === "pyproject") {
-      const { dependencies, requiresPython, requiresPythonSyntax, warnings } = parsePyproject(text, detected.path);
+      const { dependencies, requiresPython, requiresPythonSyntax, warnings } = parsePyproject(
+        text,
+        detected.path,
+      );
       return {
         parsed: dependencies,
         requiresPython,
@@ -399,7 +414,9 @@ const parseManifestContent = async (
 };
 
 const buildCatalogIndex = (dependencies: readonly ParsedDependency[]): Set<string> =>
-  new Set(dependencies.map((dependency) => pnpmCatalogLockfileKey(dependency.group, dependency.name)));
+  new Set(
+    dependencies.map((dependency) => pnpmCatalogLockfileKey(dependency.group, dependency.name)),
+  );
 
 const filterResolvedCatalogRefs = (
   dependencies: readonly ParsedDependency[],
@@ -421,7 +438,9 @@ const resolveCurrentVersion = (
   fallbackVersions: ReadonlyMap<string, string>,
 ): string | null => {
   const lockKey =
-    detected.format === "pnpm-workspace" ? pnpmCatalogLockfileKey(dependency.group, dependency.name) : dependency.name;
+    detected.format === "pnpm-workspace"
+      ? pnpmCatalogLockfileKey(dependency.group, dependency.name)
+      : dependency.name;
   return lock?.versions.get(lockKey) ?? fallbackVersions.get(dependency.name) ?? null;
 };
 
@@ -454,9 +473,15 @@ export const analyzeProject = async (params: {
   const manifestPaths = new Set(resolved.manifests.map((manifest) => manifest.path));
   // Include ancestor registry config even for manifest-only projects: both scans and PR jobs must reject
   // private-source packages before looking their names up on public registries.
-  const existingPaths = new Set(params.entries.filter((entry) => entry.type === "blob").map((entry) => entry.path));
+  const existingPaths = new Set(
+    params.entries.filter((entry) => entry.type === "blob").map((entry) => entry.path),
+  );
   const configPaths = [
-    ...new Set(resolved.manifests.flatMap((manifest) => registryConfigPaths(manifest.path, manifest.ecosystem))),
+    ...new Set(
+      resolved.manifests.flatMap((manifest) =>
+        registryConfigPaths(manifest.path, manifest.ecosystem),
+      ),
+    ),
   ].filter((path) => existingPaths.has(path));
   const configTexts = await reader.readMany(configPaths, MAX_MANIFEST_BYTES);
   const registryFiles = new Map(configPaths.map((path) => [path, configTexts.get(path) ?? null]));
@@ -487,7 +512,10 @@ export const analyzeProject = async (params: {
     const manifestWarnings = [...detected.warnings, ...parsedResult.warnings];
     const filteredParsed =
       detected.format === "package.json" && detected.workspaceConfigPath !== null
-        ? filterResolvedCatalogRefs(parsedResult.parsed, catalogIndexByPath.get(detected.workspaceConfigPath))
+        ? filterResolvedCatalogRefs(
+            parsedResult.parsed,
+            catalogIndexByPath.get(detected.workspaceConfigPath),
+          )
         : parsedResult.parsed;
 
     // One row per (name, kind, group): the first declaration wins (requirements may repeat a name with markers).
@@ -520,7 +548,12 @@ export const analyzeProject = async (params: {
       dependencies: list.map((dependency) => ({
         dependency,
         ecosystem: detected.ecosystem,
-        currentVersion: resolveCurrentVersion(detected, dependency, lock, parsedResult.fallbackVersions),
+        currentVersion: resolveCurrentVersion(
+          detected,
+          dependency,
+          lock,
+          parsedResult.fallbackVersions,
+        ),
       })),
       requiresPython: parsedResult.requiresPython,
       requiresPythonSyntax: parsedResult.requiresPythonSyntax,
@@ -545,7 +578,10 @@ export const capDependencies = (analysis: ProjectAnalysis, max: number): Project
   });
   return {
     manifests,
-    warnings: [...analysis.warnings, `${total} dependencies found; only the first ${max} are checked`],
+    warnings: [
+      ...analysis.warnings,
+      `${total} dependencies found; only the first ${max} are checked`,
+    ],
   };
 };
 
@@ -557,7 +593,8 @@ export type RegistryLookupFn = (
   signal?: AbortSignal,
 ) => Promise<RegistryLookup>;
 
-const registryKey = (ecosystem: DependencyEcosystem, name: string): string => `${ecosystem}:${name}`;
+const registryKey = (ecosystem: DependencyEcosystem, name: string): string =>
+  `${ecosystem}:${name}`;
 
 /**
  * Looks every distinct `(ecosystem, name)` up once, at most {@link REGISTRY_CONCURRENCY} in flight. A
@@ -633,10 +670,14 @@ export const planAnalysis = (
       requiresPython: manifest.requiresPython,
       requiresPythonSyntax: manifest.requiresPythonSyntax,
     };
-    const items = manifest.dependencies.filter((dependency) => !filter || filter(manifest, dependency));
+    const items = manifest.dependencies.filter(
+      (dependency) => !filter || filter(manifest, dependency),
+    );
     const inputs = items.map((item) => {
       const { dependency } = item;
-      const lookup = dependency.supported ? (lookups.get(registryKey(item.ecosystem, dependency.name)) ?? null) : null;
+      const lookup = dependency.supported
+        ? (lookups.get(registryKey(item.ecosystem, dependency.name)) ?? null)
+        : null;
       let candidates: RegistryVersion[] | null = [];
       if (dependency.supported) {
         candidates = lookup?.found === true ? lookup.package.versions : null;
@@ -653,11 +694,14 @@ export const planAnalysis = (
             rangeSyntax: dependency.rangeSyntax,
             currentVersion: item.currentVersion,
             supported: dependency.supported,
-            ...(dependency.unsupportedReason !== undefined && dependency.unsupportedReason.length > 0
+            ...(dependency.unsupportedReason !== undefined &&
+            dependency.unsupportedReason.length > 0
               ? { unsupportedReason: dependency.unsupportedReason }
               : {}),
             dismissedVersion:
-              dismissed.get(rowKey(manifest.detected.path, dependency.name, dependency.kind, dependency.group)) ?? null,
+              dismissed.get(
+                rowKey(manifest.detected.path, dependency.name, dependency.kind, dependency.group),
+              ) ?? null,
           },
           candidates,
           ...(lookup && !lookup.found ? { notFoundReason: lookup.reason } : {}),

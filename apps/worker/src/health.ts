@@ -27,7 +27,8 @@ export const checkDatabase = async (): Promise<CheckResult> => await checkDataba
  * Exported for health unit tests.
  * @internal
  */
-export const getHealthReport = async (): Promise<HealthReport> => await getHealthReportWithPing(pingDb);
+export const getHealthReport = async (): Promise<HealthReport> =>
+  await getHealthReportWithPing(pingDb);
 
 export const resolveHealthPort = (): number => resolvePort("HEALTH_PORT", DEFAULT_HEALTH_PORT);
 

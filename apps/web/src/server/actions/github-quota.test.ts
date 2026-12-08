@@ -34,10 +34,16 @@ describe("refreshGitHubQuotaAction", () => {
 
   it("returns FORBIDDEN for non-super admins and UNAUTHORIZED when signed out", async () => {
     currentUser.isSuperAdmin = false;
-    await expect(refreshGitHubQuotaAction()).resolves.toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    await expect(refreshGitHubQuotaAction()).resolves.toMatchObject({
+      ok: false,
+      error: { code: "FORBIDDEN" },
+    });
 
     vi.mocked(getCurrentUserOrThrow).mockRejectedValueOnce(new UnauthorizedError("Not signed in"));
-    await expect(refreshGitHubQuotaAction()).resolves.toMatchObject({ ok: false, error: { code: "UNAUTHORIZED" } });
+    await expect(refreshGitHubQuotaAction()).resolves.toMatchObject({
+      ok: false,
+      error: { code: "UNAUTHORIZED" },
+    });
   });
 
   it("returns quota data when query succeeds", async () => {
@@ -59,6 +65,9 @@ describe("refreshGitHubQuotaAction", () => {
     getGitHubQuotaView.mockResolvedValueOnce({ ok: false, error: "Network error" });
 
     const result = await refreshGitHubQuotaAction();
-    expect(result).toStrictEqual({ ok: false, error: { code: "INTERNAL", message: "Network error" } });
+    expect(result).toStrictEqual({
+      ok: false,
+      error: { code: "INTERNAL", message: "Network error" },
+    });
   });
 });

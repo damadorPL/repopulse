@@ -121,7 +121,12 @@ describe("dependency notification outbox", () => {
     };
     prisma.dependencyNotificationOutbox.rows.push(
       { id: "bad-1", projectId: "p1", createdAt: new Date(1), payload: { kind: "unknown" } },
-      { id: "bad-2", projectId: "p1", createdAt: new Date(2), payload: { kind: "pull_request", event: "bogus" } },
+      {
+        id: "bad-2",
+        projectId: "p1",
+        createdAt: new Date(2),
+        payload: { kind: "pull_request", event: "bogus" },
+      },
       { id: "good-1", projectId: "p1", createdAt: new Date(3), payload: data },
       { id: "good-2", projectId: "p1", createdAt: new Date(4), payload: prPayload },
     );

@@ -26,7 +26,8 @@ import { requireUser } from "@/server/session";
 
 export const metadata: Metadata = { title: "Releases · RepoPulse" };
 
-const hasText = (value: string | undefined): value is string => value !== undefined && value.length > 0;
+const hasText = (value: string | undefined): value is string =>
+  value !== undefined && value.length > 0;
 
 const resolveViewUnreadCount = async (
   userId: string,
@@ -50,7 +51,10 @@ const resolveViewUnreadCount = async (
     return dashboard.tags.find((t) => t.id === tag.id)?.unreadCount ?? 0;
   }
   if (repository) {
-    return dashboard.unreadByRepository.find((r) => r.repositoryId === repository.repositoryId)?.unreadCount ?? 0;
+    return (
+      dashboard.unreadByRepository.find((r) => r.repositoryId === repository.repositoryId)
+        ?.unreadCount ?? 0
+    );
   }
   return dashboard.totalUnread;
 };
@@ -141,14 +145,17 @@ const ReleaseFeedPage = async ({ searchParams }: PageProps<"/">) => {
     hasText(releaseId) ? getReleaseDetail(user.id, releaseId) : Promise.resolve(null),
   ]);
 
-  const tag = hasText(filters.tagSlug) ? (context.tags.find((t) => t.slug === filters.tagSlug) ?? null) : null;
+  const tag = hasText(filters.tagSlug)
+    ? (context.tags.find((t) => t.slug === filters.tagSlug) ?? null)
+    : null;
   const repository = hasText(filters.repositoryId)
     ? (context.subscriptions.find((s) => s.repositoryId === filters.repositoryId) ?? null)
     : null;
 
   const heading = feedHeading(tag, repository, filters.onlyUnread);
   const filtered =
-    filters.semverType !== undefined || (filters.searchQuery !== undefined && filters.searchQuery.length > 0);
+    filters.semverType !== undefined ||
+    (filters.searchQuery !== undefined && filters.searchQuery.length > 0);
   const [page, viewUnread] = await Promise.all([
     getReleaseFeed({
       userId: user.id,
@@ -192,7 +199,12 @@ const ReleaseFeedPage = async ({ searchParams }: PageProps<"/">) => {
                 onlyUnread={filters.onlyUnread}
                 filtered={filtered}
                 hasScope={tag !== null || repository !== null}
-                tags={context.tags.map(({ id, name, slug, colorHex }) => ({ id, name, slug, colorHex }))}
+                tags={context.tags.map(({ id, name, slug, colorHex }) => ({
+                  id,
+                  name,
+                  slug,
+                  colorHex,
+                }))}
               />
             }
           />
@@ -209,8 +221,11 @@ const ReleaseFeedPage = async ({ searchParams }: PageProps<"/">) => {
 
 export default ReleaseFeedPage;
 
-const toDrawerItem = ({ bodyMarkdown: _body, repositoryLastPolledAt: _polled, ...item }: ReleaseDetail): FeedItem =>
-  item;
+const toDrawerItem = ({
+  bodyMarkdown: _body,
+  repositoryLastPolledAt: _polled,
+  ...item
+}: ReleaseDetail): FeedItem => item;
 
 const EmptyState = ({
   icon,

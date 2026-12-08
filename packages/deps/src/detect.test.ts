@@ -34,7 +34,12 @@ const treeOf = (files: Record<string, string>, extra: string[] = []): RepoTreeEn
   }
   return [
     ...[...dirs].map((path) => ({ path, type: "tree" as const, sha: `t-${path}` })),
-    ...[...Object.keys(files), ...extra].map((path) => ({ path, type: "blob" as const, sha: `sha-${path}`, size: 10 })),
+    ...[...Object.keys(files), ...extra].map((path) => ({
+      path,
+      type: "blob" as const,
+      sha: `sha-${path}`,
+      size: 10,
+    })),
   ];
 };
 
@@ -92,7 +97,9 @@ const scan = async (files: Record<string, string>, extra: string[] = []) => {
         kind: d.group ? `${d.kind}/${d.group}` : d.kind,
         declared: d.declared,
         current:
-          pins.get(manifest.format === "pnpm-workspace" ? pnpmCatalogLockfileKey(d.group, d.name) : d.name) ?? null,
+          pins.get(
+            manifest.format === "pnpm-workspace" ? pnpmCatalogLockfileKey(d.group, d.name) : d.name,
+          ) ?? null,
         supported: d.supported,
       })),
     });
@@ -213,7 +220,12 @@ describe("fixture repositories (§4 Part A)", () => {
       }),
       "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n  - 'packages/*'\n  - '!packages/ignored'\n",
       "apps/web/package.json": JSON.stringify({
-        dependencies: { react: "^18.2.0", "react-dom": "^18.2.0", "@repo/ui": "workspace:*", zod: "catalog:" },
+        dependencies: {
+          react: "^18.2.0",
+          "react-dom": "^18.2.0",
+          "@repo/ui": "workspace:*",
+          zod: "catalog:",
+        },
       }),
       "packages/ignored/package.json": JSON.stringify({ dependencies: { left: "^1.0.0" } }),
       "pnpm-lock.yaml": PNPM_LOCK_V9,
@@ -282,8 +294,20 @@ describe("fixture repositories (§4 Part A)", () => {
       lockfilePath: "pnpm-lock.yaml",
     });
     expect(catalog?.rows).toStrictEqual([
-      { name: "zod", kind: "GROUP/catalog", declared: "^3.23.0", current: "3.23.8", supported: true },
-      { name: "react", kind: "GROUP/catalog:react19", declared: "^19.0.0", current: "19.1.0", supported: true },
+      {
+        name: "zod",
+        kind: "GROUP/catalog",
+        declared: "^3.23.0",
+        current: "3.23.8",
+        supported: true,
+      },
+      {
+        name: "react",
+        kind: "GROUP/catalog:react19",
+        declared: "^19.0.0",
+        current: "19.1.0",
+        supported: true,
+      },
     ]);
 
     const explicitWithoutWorkspace = detectManifests(
@@ -294,7 +318,9 @@ describe("fixture repositories (§4 Part A)", () => {
       { manifestPaths: ["apps/web/package.json"] },
     );
     expect(explicitWithoutWorkspace.workspaceCatalogCandidates).toStrictEqual([]);
-    expect(explicitWithoutWorkspace.candidates.map((c) => c.path)).toStrictEqual(["apps/web/package.json"]);
+    expect(explicitWithoutWorkspace.candidates.map((c) => c.path)).toStrictEqual([
+      "apps/web/package.json",
+    ]);
 
     const explicitWorkspace = detectManifests(
       treeOf({
@@ -314,20 +340,28 @@ describe("fixture repositories (§4 Part A)", () => {
         workspaces: ["apps/*"],
         devDependencies: { typescript: "^5.4.0" },
       }),
-      "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { react: "^18.2.0", ui: "workspace:*" } }),
+      "apps/web/package.json": JSON.stringify({
+        name: "web",
+        dependencies: { react: "^18.2.0", ui: "workspace:*" },
+      }),
       "bun.lock": BUN_LOCK,
     });
     const [web, root] = result;
-    expect(root?.manifest).toMatchObject({ packageManager: "BUN", lockfilePath: "bun.lock", checkOnlyReason: null });
+    expect(root?.manifest).toMatchObject({
+      packageManager: "BUN",
+      lockfilePath: "bun.lock",
+      checkOnlyReason: null,
+    });
     expect(root?.formatVersion).toBe("1");
     expect(root?.rows[0]).toMatchObject({ name: "typescript", current: "5.4.5" });
     expect(web?.rows[0]).toMatchObject({ name: "react", current: "18.2.0" });
   });
 
   it("Bun with the binary bun.lockb: check only, declared ranges", async () => {
-    const { result } = await scan({ "package.json": JSON.stringify({ dependencies: { react: "^18.2.0" } }) }, [
-      "bun.lockb",
-    ]);
+    const { result } = await scan(
+      { "package.json": JSON.stringify({ dependencies: { react: "^18.2.0" } }) },
+      ["bun.lockb"],
+    );
     const [first] = result;
     expect(first?.manifest).toMatchObject({
       packageManager: "BUN",
@@ -339,7 +373,10 @@ describe("fixture repositories (§4 Part A)", () => {
   });
 
   it("Yarn classic and Berry: check only", async () => {
-    const pkg = JSON.stringify({ dependencies: { lodash: "^4.17.21" }, devDependencies: { "@babel/core": "^7.1.0" } });
+    const pkg = JSON.stringify({
+      dependencies: { lodash: "^4.17.21" },
+      devDependencies: { "@babel/core": "^7.1.0" },
+    });
     for (const [lock, format] of [
       [YARN_CLASSIC, "classic"],
       [YARN_BERRY, "berry/8"],
@@ -364,10 +401,16 @@ describe("fixture repositories (§4 Part A)", () => {
       },
       ["yarn.lock"],
     );
-    expect(result[0]?.manifest).toMatchObject({ packageManager: "YARN", lockfilePath: "yarn.lock" });
+    expect(result[0]?.manifest).toMatchObject({
+      packageManager: "YARN",
+      lockfilePath: "yarn.lock",
+    });
 
     const mismatch = await scan({
-      "package.json": JSON.stringify({ packageManager: "pnpm@9.0.0", dependencies: { react: "^18.2.0" } }),
+      "package.json": JSON.stringify({
+        packageManager: "pnpm@9.0.0",
+        dependencies: { react: "^18.2.0" },
+      }),
       "package-lock.json": PACKAGE_LOCK_V3,
     });
     expect(mismatch.result[0]?.manifest).toMatchObject({
@@ -383,12 +426,16 @@ describe("fixture repositories (§4 Part A)", () => {
     const { result } = await scan({
       "pyproject.toml":
         '[project]\nname = "root"\ndependencies = []\n[tool.uv.workspace]\nmembers = ["packages/*"]\nexclude = ["packages/excluded"]\n',
-      "packages/included/pyproject.toml": '[project]\nname = "included"\ndependencies = ["httpx>=0.27"]\n',
-      "packages/excluded/pyproject.toml": '[project]\nname = "excluded"\ndependencies = ["httpx>=0.27"]\n',
+      "packages/included/pyproject.toml":
+        '[project]\nname = "included"\ndependencies = ["httpx>=0.27"]\n',
+      "packages/excluded/pyproject.toml":
+        '[project]\nname = "excluded"\ndependencies = ["httpx>=0.27"]\n',
       "uv.lock": UV_LOCK,
     });
     const byPath = new Map(result.map((r) => [r.manifest.path, r.manifest]));
-    expect(byPath.get("pyproject.toml")?.workspaceMembers).toStrictEqual(["packages/included/pyproject.toml"]);
+    expect(byPath.get("pyproject.toml")?.workspaceMembers).toStrictEqual([
+      "packages/included/pyproject.toml",
+    ]);
     expect(byPath.get("packages/included/pyproject.toml")?.workspaceRoot).toBe("pyproject.toml");
     expect(byPath.get("packages/excluded/pyproject.toml")?.workspaceRoot).toBeNull();
     expect(byPath.get("packages/excluded/pyproject.toml")?.lockfilePath).toBeNull();
@@ -401,7 +448,11 @@ describe("fixture repositories (§4 Part A)", () => {
       "uv.lock": UV_LOCK,
     });
     const [first] = result;
-    expect(first?.manifest).toMatchObject({ ecosystem: "PYPI", packageManager: "UV", lockfilePath: "uv.lock" });
+    expect(first?.manifest).toMatchObject({
+      ecosystem: "PYPI",
+      packageManager: "UV",
+      lockfilePath: "uv.lock",
+    });
     expect(first?.formatVersion).toBe("1/2");
     expect(first?.rows.map((r) => [r.name, r.declared, r.current])).toStrictEqual([
       ["httpx", ">=0.27", "0.27.0"],
@@ -411,7 +462,8 @@ describe("fixture repositories (§4 Part A)", () => {
 
   it("uv workspace member uses the root uv.lock", async () => {
     const { result } = await scan({
-      "pyproject.toml": '[project]\nname = "root"\ndependencies = []\n[tool.uv.workspace]\nmembers = ["packages/*"]\n',
+      "pyproject.toml":
+        '[project]\nname = "root"\ndependencies = []\n[tool.uv.workspace]\nmembers = ["packages/*"]\n',
       "packages/lib/pyproject.toml": '[project]\nname = "lib"\ndependencies = ["httpx>=0.27"]\n',
       "uv.lock": UV_LOCK,
     });
@@ -432,7 +484,10 @@ describe("fixture repositories (§4 Part A)", () => {
       "poetry.lock": POETRY_LOCK,
     });
     const [first] = result;
-    expect(first?.manifest).toMatchObject({ packageManager: "POETRY", lockfilePath: "poetry.lock" });
+    expect(first?.manifest).toMatchObject({
+      packageManager: "POETRY",
+      lockfilePath: "poetry.lock",
+    });
     expect(first?.formatVersion).toBe("2.0");
     expect(first?.rows).toStrictEqual([
       { name: "django", kind: "PROD", declared: "^5.0", current: "5.0.3", supported: true },
@@ -441,9 +496,13 @@ describe("fixture repositories (§4 Part A)", () => {
   });
 
   it("pyproject without lockfile → NONE; [tool.uv] alone → UV", async () => {
-    const plain = await scan({ "pyproject.toml": '[project]\nname = "x"\ndependencies = ["a>=1"]\n' });
+    const plain = await scan({
+      "pyproject.toml": '[project]\nname = "x"\ndependencies = ["a>=1"]\n',
+    });
     expect(plain.result[0]?.manifest).toMatchObject({ packageManager: "NONE", lockfilePath: null });
-    const uv = await scan({ "pyproject.toml": '[project]\nname = "x"\n[tool.uv]\ndev-dependencies = []\n' });
+    const uv = await scan({
+      "pyproject.toml": '[project]\nname = "x"\n[tool.uv]\ndev-dependencies = []\n',
+    });
     expect(uv.result[0]?.manifest).toMatchObject({ packageManager: "UV", lockfilePath: null });
   });
 
@@ -453,7 +512,11 @@ describe("fixture repositories (§4 Part A)", () => {
       "requirements.txt": `django==4.2.7 \\\n    --hash=sha256:${hash}\nrequests==2.31.0 \\\n    --hash=sha256:${hash}\n`,
     });
     const [first] = result;
-    expect(first?.manifest).toMatchObject({ packageManager: "PIP", lockfilePath: null, checkOnlyReason: null });
+    expect(first?.manifest).toMatchObject({
+      packageManager: "PIP",
+      lockfilePath: null,
+      checkOnlyReason: null,
+    });
     expect(first?.rows.map((r) => [r.name, r.declared, r.current])).toStrictEqual([
       ["django", "==4.2.7", "4.2.7"],
       ["requests", "==2.31.0", "2.31.0"],

@@ -42,7 +42,9 @@ describe(githubAppWebhookTarget, () => {
 
 describe(githubAppWebhookSettingsUrls, () => {
   it("links the App's general, events and advanced settings", () => {
-    expect(githubAppWebhookSettingsUrls("https://github.com/settings/apps/repopulse")).toStrictEqual({
+    expect(
+      githubAppWebhookSettingsUrls("https://github.com/settings/apps/repopulse"),
+    ).toStrictEqual({
       general: "https://github.com/settings/apps/repopulse",
       events: "https://github.com/settings/apps/repopulse/permissions",
       advanced: "https://github.com/settings/apps/repopulse/advanced",
@@ -69,6 +71,8 @@ describe("githubAppPublicUrl and githubAppSettingsUrl", () => {
     expect(githubAppSettingsUrl("repopulse-app", "acme-org", true)).toBe(
       "https://github.com/organizations/acme-org/settings/apps/repopulse-app",
     );
-    expect(githubAppSettingsUrl("repopulse-app", null, true)).toBe("https://github.com/settings/apps/repopulse-app");
+    expect(githubAppSettingsUrl("repopulse-app", null, true)).toBe(
+      "https://github.com/settings/apps/repopulse-app",
+    );
   });
 });

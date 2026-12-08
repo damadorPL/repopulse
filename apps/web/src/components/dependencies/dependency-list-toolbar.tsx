@@ -6,7 +6,13 @@ import { useRouter } from "next/navigation";
 import { useRef, useTransition } from "react";
 
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { DEPENDENCY_LIST_SORT_OPTIONS, dependencyListHref } from "@/lib/dependency-list-filters";
 import type { DependencyListFilters } from "@/lib/dependency-list-filters";
 import { useUrlSearchSync } from "@/lib/use-url-search-sync";
@@ -26,7 +32,13 @@ export const DependencyListToolbar = ({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const urlQuery = filters.q ?? "";
-  const { value: query, setValue: setQuery, recordPush, schedulePush, cancelPush } = useUrlSearchSync(urlQuery);
+  const {
+    value: query,
+    setValue: setQuery,
+    recordPush,
+    schedulePush,
+    cancelPush,
+  } = useUrlSearchSync(urlQuery);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const navigate = (next: Partial<DependencyListFilters>) => {
@@ -76,7 +88,10 @@ export const DependencyListToolbar = ({
         />
         <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-1">
           {pending ? (
-            <LoaderCircleIcon className="size-3.5 text-muted-foreground motion-safe:animate-spin" aria-hidden />
+            <LoaderCircleIcon
+              className="size-3.5 text-muted-foreground motion-safe:animate-spin"
+              aria-hidden
+            />
           ) : null}
           {query ? (
             <button

@@ -161,7 +161,10 @@ export const processNotification = async (
         repository: { select: { fullName: true, htmlUrl: true, avatarUrl: true } },
       },
     }),
-    deps.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, name: true } }),
+    deps.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, name: true },
+    }),
   ]);
 
   const targetSkip = checkNotificationTarget(rule, release, user, userId);
@@ -169,7 +172,13 @@ export const processNotification = async (
     return skip(targetSkip ?? "RULE_GONE");
   }
 
-  const subscriptionSkip = await checkSubscription(deps.prisma, userId, release.repositoryId, rule.tagId, release);
+  const subscriptionSkip = await checkSubscription(
+    deps.prisma,
+    userId,
+    release.repositoryId,
+    rule.tagId,
+    release,
+  );
   if (subscriptionSkip !== null) {
     return skip(subscriptionSkip);
   }
@@ -177,7 +186,10 @@ export const processNotification = async (
   const dispatch = deps.dispatch ?? dispatchNotification;
   const label = `${release.repository.fullName} ${release.tagName} via ${rule.channel} (rule ${ruleId})`;
   try {
-    const smtp = rule.channel === "EMAIL_INSTANT" ? toSmtpConfig(await loadSmtp(deps.prisma, deps.loadSmtp)) : null;
+    const smtp =
+      rule.channel === "EMAIL_INSTANT"
+        ? toSmtpConfig(await loadSmtp(deps.prisma, deps.loadSmtp))
+        : null;
     const result = await dispatch(
       { rule, release, repository: release.repository, user },
       { smtp, ...(deps.signal ? { signal: deps.signal } : {}) },
@@ -204,7 +216,13 @@ export const processNotification = async (
     }
     const attempts = job.opts.attempts ?? 1;
     log.warn(
-      { ...ctx, repositoryId: release.repositoryId, attempt: job.attemptsMade + 1, maxAttempts: attempts, err: error },
+      {
+        ...ctx,
+        repositoryId: release.repositoryId,
+        attempt: job.attemptsMade + 1,
+        maxAttempts: attempts,
+        err: error,
+      },
       `${label}: attempt ${job.attemptsMade + 1}/${attempts} failed: ${error instanceof Error ? error.message : String(error)}`,
     );
     throw error;
@@ -212,7 +230,10 @@ export const processNotification = async (
 };
 
 /** A stored password that can't be decrypted won't fix itself on retry. */
-const loadSmtp = async (prisma: PrismaClient, loader?: () => Promise<DecryptedSmtpSettings | null>) => {
+const loadSmtp = async (
+  prisma: PrismaClient,
+  loader?: () => Promise<DecryptedSmtpSettings | null>,
+) => {
   try {
     return await (loader ? loader() : loadSmtpSettings(prisma));
   } catch (error) {

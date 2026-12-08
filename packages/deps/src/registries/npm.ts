@@ -21,7 +21,9 @@ const isValidNpmPackageName = (name: string): boolean => name.length <= 214 && N
 
 /** Registry URL of a package: scoped names are encoded as `@scope%2Fname`. */
 export const npmPackageUrl = (name: string): string => {
-  const encoded = name.startsWith("@") ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name);
+  const encoded = name.startsWith("@")
+    ? `@${encodeURIComponent(name.slice(1))}`
+    : encodeURIComponent(name);
   return `${NPM_REGISTRY_URL}/${encoded}`;
 };
 
@@ -48,7 +50,8 @@ const compactAbbreviated = (body: string): string => {
       if (semver.valid(version) === null) {
         continue;
       }
-      versions[version] = isRecord(manifest) && typeof manifest.deprecated === "string" && manifest.deprecated !== "";
+      versions[version] =
+        isRecord(manifest) && typeof manifest.deprecated === "string" && manifest.deprecated !== "";
     }
   }
   const tags = isRecord(data["dist-tags"]) ? data["dist-tags"] : {};
@@ -123,7 +126,10 @@ const parseCompactTimes = (body: string): CompactTimes => {
  * Looks up an npm package. Throws `RegistryUnavailableError` on 429 / 5xx / network errors; returns
  * `{ found: false }` for 404 and invalid names.
  */
-export const fetchNpmPackage = async (name: string, options: NpmFetchOptions): Promise<RegistryLookup> => {
+export const fetchNpmPackage = async (
+  name: string,
+  options: NpmFetchOptions,
+): Promise<RegistryLookup> => {
   if (!isValidNpmPackageName(name)) {
     return { found: false, reason: "Invalid npm package name" };
   }
@@ -148,7 +154,8 @@ export const fetchNpmPackage = async (name: string, options: NpmFetchOptions): P
     const cachedModified = parsedCachedTimes?.time.modified;
     // The cached times are stale when the abbreviated document was modified after them (invalid dates never count as fresh).
     const cachedModifiedMs = cachedModified === undefined ? Number.NaN : Date.parse(cachedModified);
-    const packumentModifiedMs = packument.modified === null ? Number.NaN : Date.parse(packument.modified);
+    const packumentModifiedMs =
+      packument.modified === null ? Number.NaN : Date.parse(packument.modified);
     const stale =
       parsedCachedTimes !== null &&
       packument.modified !== null &&

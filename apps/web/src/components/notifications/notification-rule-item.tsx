@@ -7,7 +7,11 @@ import { useId, useOptimistic, useState, useTransition } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 import { toast } from "sonner";
 
-import { CHANNEL_INFO, channelLabel, isDeliverableChannel } from "@repopulse/notifications/channels";
+import {
+  CHANNEL_INFO,
+  channelLabel,
+  isDeliverableChannel,
+} from "@repopulse/notifications/channels";
 import type { DeliverableChannel } from "@repopulse/notifications/channels";
 
 import { TagDot, TagPill } from "@/components/feed/tag-pill";
@@ -30,7 +34,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { isEventAllowedForScope, NOTIFICATION_EVENT_LABELS } from "@/lib/notification-events";
 import type { NotificationEventValue } from "@/lib/notification-events";
@@ -87,7 +97,10 @@ const computeRulePatch = (params: {
     : draft.destination.trim() !== "";
   const dirty = scopeChanged || onlyMajorChanged || eventsChanged || destinationChanged;
   const saveBlocked =
-    pending || effectiveEvents.length === 0 || !dirty || (isEmail && destinationChanged && !smtpConfigured);
+    pending ||
+    effectiveEvents.length === 0 ||
+    !dirty ||
+    (isEmail && destinationChanged && !smtpConfigured);
 
   return {
     tagScoped,
@@ -141,8 +154,12 @@ export const NotificationRuleItem = ({
   };
 
   return (
-    <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 p-4", !enabled && "bg-muted/30")}>
-      <div className={cn("flex min-w-0 flex-1 basis-64 items-start gap-3", !enabled && "opacity-60")}>
+    <li
+      className={cn("flex flex-wrap items-center gap-x-4 gap-y-3 p-4", !enabled && "bg-muted/30")}
+    >
+      <div
+        className={cn("flex min-w-0 flex-1 basis-64 items-start gap-3", !enabled && "opacity-60")}
+      >
         <ChannelIcon channel={rule.channel} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">{label}</p>
@@ -157,12 +174,19 @@ export const NotificationRuleItem = ({
                 title={`Repositories tagged “${rule.tag.name}”`}
               />
             ) : (
-              <Badge variant="outline" className="rounded-full text-[11px] font-medium text-muted-foreground">
+              <Badge
+                variant="outline"
+                className="rounded-full text-[11px] font-medium text-muted-foreground"
+              >
                 All repositories
               </Badge>
             )}
             {rule.events.map((event) => (
-              <Badge key={event} variant="secondary" className="rounded-full text-[11px] font-medium">
+              <Badge
+                key={event}
+                variant="secondary"
+                className="rounded-full text-[11px] font-medium"
+              >
                 {NOTIFICATION_EVENT_LABELS[event]}
               </Badge>
             ))}
@@ -270,7 +294,10 @@ const EditRuleDestinationField = ({
     hintContent = canConfigureSmtp ? (
       <>
         Email needs an SMTP server.{" "}
-        <Link href="/admin/email" className="font-medium text-foreground underline underline-offset-2">
+        <Link
+          href="/admin/email"
+          className="font-medium text-foreground underline underline-offset-2"
+        >
           Set it up in Admin → Email
         </Link>
         .
@@ -283,7 +310,8 @@ const EditRuleDestinationField = ({
   } else {
     hintContent = (
       <>
-        Current: <code className="font-mono text-[11px]">{currentDestination}</code>. Leave empty to keep it.
+        Current: <code className="font-mono text-[11px]">{currentDestination}</code>. Leave empty to
+        keep it.
       </>
     );
   }
@@ -340,8 +368,8 @@ const EditRuleMajorCheckbox = ({
     <span className="grid gap-0.5">
       Only major releases
       <span className="text-xs text-muted-foreground">
-        Skip minor, patch and pre-releases (for example v2.0.0, but not v2.0.1). Dependency notifications follow each
-        project&apos;s own notification level.
+        Skip minor, patch and pre-releases (for example v2.0.0, but not v2.0.1). Dependency
+        notifications follow each project&apos;s own notification level.
       </span>
     </span>
   </Label>

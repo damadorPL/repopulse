@@ -7,7 +7,11 @@ import { GitHubRateLimitError, GitHubRepositoryNotFoundError } from "./poller.js
 const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
   Response.json(body, {
     status: init.status ?? 200,
-    headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
+    headers: {
+      "content-type": "application/json",
+      "x-ratelimit-remaining": "4999",
+      ...init.headers,
+    },
   });
 
 const urlOf = (input: string | URL | Request): URL => {
@@ -18,7 +22,9 @@ const urlOf = (input: string | URL | Request): URL => {
 };
 
 const mockFetch = (handler: (url: URL) => Response) =>
-  vi.fn(async (input: string | URL | Request) => handler(new URL(decodeURIComponent(urlOf(input).href))));
+  vi.fn(async (input: string | URL | Request) =>
+    handler(new URL(decodeURIComponent(urlOf(input).href))),
+  );
 
 const REPO = {
   id: 42,
@@ -111,7 +117,9 @@ describe(fetchGitTree, () => {
   it("returns an empty tree for an empty repository (409/404 on ref, prefix-match mismatch, or 409 on tree)", async () => {
     for (const refStatus of [409, 404]) {
       const fetch = mockFetch((url) =>
-        url.pathname === "/repos/acme/widget" ? json(REPO) : json({ message: "Empty" }, { status: refStatus }),
+        url.pathname === "/repos/acme/widget"
+          ? json(REPO)
+          : json({ message: "Empty" }, { status: refStatus }),
       );
       await expect(
         fetchGitTree({ owner: "acme", name: "widget", octokit: createOctokit({ fetch }) }),
@@ -128,7 +136,11 @@ describe(fetchGitTree, () => {
         : json({ ref: "refs/heads/main-other", object: { sha: "head1" } }),
     );
     await expect(
-      fetchGitTree({ owner: "acme", name: "widget", octokit: createOctokit({ fetch: prefixMismatch }) }),
+      fetchGitTree({
+        owner: "acme",
+        name: "widget",
+        octokit: createOctokit({ fetch: prefixMismatch }),
+      }),
     ).resolves.toMatchObject({
       commitSha: null,
       entries: [],
@@ -161,7 +173,10 @@ describe(fetchGitTree, () => {
     const limited = mockFetch(() =>
       json(
         { message: "rate limit" },
-        { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" } },
+        {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1900000000" },
+        },
       ),
     );
     await expect(
@@ -183,7 +198,12 @@ describe(fetchGitTree, () => {
       return json({ message: "Not Found" }, { status: 404 });
     });
     const octokit = createOctokit({ fetch });
-    const unchanged = await fetchGitTree({ owner: "acme", name: "widget", knownCommitSha: "head1", octokit });
+    const unchanged = await fetchGitTree({
+      owner: "acme",
+      name: "widget",
+      knownCommitSha: "head1",
+      octokit,
+    });
     expect(unchanged).toMatchObject({
       commitSha: "head1",
       entries: [],
@@ -192,7 +212,12 @@ describe(fetchGitTree, () => {
     });
     expect(fetch).toHaveBeenCalledTimes(2);
 
-    const changed = await fetchGitTree({ owner: "acme", name: "widget", knownCommitSha: "old-sha", octokit });
+    const changed = await fetchGitTree({
+      owner: "acme",
+      name: "widget",
+      knownCommitSha: "old-sha",
+      octokit,
+    });
     expect(changed.unchanged).toBeUndefined();
     expect(changed.entries).toHaveLength(4);
     expect(fetch).toHaveBeenCalledTimes(5);

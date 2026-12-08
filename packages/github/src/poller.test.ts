@@ -30,7 +30,11 @@ const release = (id: number, tag: string, extra: Record<string, unknown> = {}) =
 const json = (body: unknown, init: { status?: number; headers?: Record<string, string> } = {}) =>
   Response.json(body, {
     status: init.status ?? 200,
-    headers: { "content-type": "application/json", "x-ratelimit-remaining": "4999", ...init.headers },
+    headers: {
+      "content-type": "application/json",
+      "x-ratelimit-remaining": "4999",
+      ...init.headers,
+    },
   });
 
 const urlOf = (input: string | URL | Request): URL => {
@@ -42,7 +46,9 @@ const urlOf = (input: string | URL | Request): URL => {
 
 /** Creates a mocked fetch that routes by URL path and records requests. */
 const mockFetch = (handler: (url: URL, init: RequestInit) => Response) =>
-  vi.fn(async (input: string | URL | Request, init?: RequestInit) => handler(urlOf(input), init ?? {}));
+  vi.fn(async (input: string | URL | Request, init?: RequestInit) =>
+    handler(urlOf(input), init ?? {}),
+  );
 
 const headerOf = (init: RequestInit, name: string): string | undefined => {
   const headers = init.headers as Record<string, string> | undefined;
@@ -101,8 +107,18 @@ describe(validateAndFetchRepo, () => {
       rateLimitRemaining: 4999,
     });
     expect(result.releases).toMatchObject([
-      { githubReleaseId: 3n, semverType: "PRERELEASE", publishedAt: new Date("2026-10-02T00:00:00Z") },
-      { githubReleaseId: 2n, semverType: "MINOR", title: "v1.1.0", isDraft: false, isPrerelease: false },
+      {
+        githubReleaseId: 3n,
+        semverType: "PRERELEASE",
+        publishedAt: new Date("2026-10-02T00:00:00Z"),
+      },
+      {
+        githubReleaseId: 2n,
+        semverType: "MINOR",
+        title: "v1.1.0",
+        isDraft: false,
+        isPrerelease: false,
+      },
       { githubReleaseId: 1n, semverType: "PATCH" },
     ]);
 
@@ -121,7 +137,10 @@ describe(validateAndFetchRepo, () => {
     const fetch = mockFetch(() =>
       json(
         { message: "API rate limit exceeded" },
-        { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1798761600" } },
+        {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1798761600" },
+        },
       ),
     );
     const error = await validateAndFetchRepo("acme", "widget", undefined, {
@@ -136,7 +155,10 @@ describe(pollRepoReleases, () => {
   it("sends If-None-Match and returns NOT_MODIFIED on 304", async () => {
     const fetch = mockFetch((_url, init) => {
       expect(headerOf(init, "if-none-match")).toBe(ETAG);
-      return new Response(null, { status: 304, headers: { etag: ETAG, "x-ratelimit-remaining": "4990" } });
+      return new Response(null, {
+        status: 304,
+        headers: { etag: ETAG, "x-ratelimit-remaining": "4990" },
+      });
     });
 
     const result = await pollRepoReleases({
@@ -146,7 +168,12 @@ describe(pollRepoReleases, () => {
       octokit: createOctokit({ fetch }),
     });
 
-    expect(result).toStrictEqual({ status: "NOT_MODIFIED", etag: ETAG, releases: [], rateLimitRemaining: 4990 });
+    expect(result).toStrictEqual({
+      status: "NOT_MODIFIED",
+      etag: ETAG,
+      releases: [],
+      rateLimitRemaining: 4990,
+    });
   });
 
   it("returns UPDATED with mapped releases and the new ETag on 200", async () => {
@@ -158,13 +185,21 @@ describe(pollRepoReleases, () => {
       });
     });
 
-    const result = await pollRepoReleases({ owner: "acme", name: "widget", octokit: createOctokit({ fetch }) });
+    const result = await pollRepoReleases({
+      owner: "acme",
+      name: "widget",
+      octokit: createOctokit({ fetch }),
+    });
 
     expect(result.status).toBe("UPDATED");
     expect(result.etag).toBe('"new-etag"');
     expect(result.rateLimitRemaining).toBe(4999);
     expect(result.releases).toHaveLength(1);
-    expect(result.releases[0]).toMatchObject({ githubReleaseId: 10n, tagName: "v3.0.0", semverType: "MAJOR" });
+    expect(result.releases[0]).toMatchObject({
+      githubReleaseId: 10n,
+      tagName: "v3.0.0",
+      semverType: "MAJOR",
+    });
   });
 
   it("passes the abort signal through to fetch", async () => {
@@ -215,9 +250,16 @@ describe(fetchReleasesPage, () => {
       expect(url.searchParams.get("page")).toBe("2");
       expect(url.searchParams.get("per_page")).toBe("100");
       expect(headerOf(init, "if-none-match")).toBeUndefined();
-      return json([release(5, "v1.5.0"), release(4, "v1.4.0", { draft: true }), release(3, "v1.3.0")], {
-        headers: { link: LINK_NEXT, "x-ratelimit-remaining": "4321", "x-ratelimit-reset": "1798761600" },
-      });
+      return json(
+        [release(5, "v1.5.0"), release(4, "v1.4.0", { draft: true }), release(3, "v1.3.0")],
+        {
+          headers: {
+            link: LINK_NEXT,
+            "x-ratelimit-remaining": "4321",
+            "x-ratelimit-reset": "1798761600",
+          },
+        },
+      );
     });
 
     const result = await fetchReleasesPage({
@@ -236,7 +278,9 @@ describe(fetchReleasesPage, () => {
   });
 
   it("reports the last page from the Link header, not the page length", async () => {
-    const fetch = mockFetch(() => json([release(1, "v1.0.0")], { headers: { link: LINK_LAST_PAGE } }));
+    const fetch = mockFetch(() =>
+      json([release(1, "v1.0.0")], { headers: { link: LINK_LAST_PAGE } }),
+    );
     const result = await fetchReleasesPage({
       owner: "acme",
       name: "widget",
@@ -262,25 +306,43 @@ describe(fetchReleasesPage, () => {
   it("throws GitHubRepositoryNotFoundError on 404", async () => {
     const fetch = mockFetch(() => json({ message: "Not Found" }, { status: 404 }));
     await expect(
-      fetchReleasesPage({ owner: "acme", name: "missing", page: 1, octokit: createOctokit({ fetch }) }),
+      fetchReleasesPage({
+        owner: "acme",
+        name: "missing",
+        page: 1,
+        octokit: createOctokit({ fetch }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
   });
 
   it.each([
-    [403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1798761600" }, new Date(1_798_761_600 * 1000)],
+    [
+      403,
+      { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1798761600" },
+      new Date(1_798_761_600 * 1000),
+    ],
     [429, { "x-ratelimit-reset": "1798761600" }, new Date(1_798_761_600 * 1000)],
-    [403, { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" }, new Date("Wed, 21 Oct 2026 07:28:00 GMT")],
-  ])("throws GitHubRateLimitError on %i with rate-limit headers", async (status, headers, expectedReset) => {
-    const fetch = mockFetch(() => json({ message: "API rate limit exceeded" }, { status, headers }));
-    const error = await fetchReleasesPage({
-      owner: "acme",
-      name: "widget",
-      page: 3,
-      octokit: createOctokit({ fetch }),
-    }).catch((error_: unknown) => error_);
-    expect(error).toBeInstanceOf(GitHubRateLimitError);
-    expect((error as GitHubRateLimitError).resetAt).toStrictEqual(expectedReset);
-  });
+    [
+      403,
+      { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" },
+      new Date("Wed, 21 Oct 2026 07:28:00 GMT"),
+    ],
+  ])(
+    "throws GitHubRateLimitError on %i with rate-limit headers",
+    async (status, headers, expectedReset) => {
+      const fetch = mockFetch(() =>
+        json({ message: "API rate limit exceeded" }, { status, headers }),
+      );
+      const error = await fetchReleasesPage({
+        owner: "acme",
+        name: "widget",
+        page: 3,
+        octokit: createOctokit({ fetch }),
+      }).catch((error_: unknown) => error_);
+      expect(error).toBeInstanceOf(GitHubRateLimitError);
+      expect((error as GitHubRateLimitError).resetAt).toStrictEqual(expectedReset);
+    },
+  );
 
   it("throws GitHubRateLimitError on 403 with numeric retry-after", async () => {
     const before = Date.now();
@@ -294,13 +356,19 @@ describe(fetchReleasesPage, () => {
       octokit: createOctokit({ fetch }),
     }).catch((error_: unknown) => error_);
     expect(error).toBeInstanceOf(GitHubRateLimitError);
-    expect((error as GitHubRateLimitError).resetAt?.getTime()).toBeGreaterThanOrEqual(before + 44_000);
+    expect((error as GitHubRateLimitError).resetAt?.getTime()).toBeGreaterThanOrEqual(
+      before + 44_000,
+    );
   });
 });
 
 describe("getRateLimitInfo & isGitHubHttpError", () => {
   it("handles undefined, empty, array, numeric, and non-numeric headers", () => {
-    expect(getRateLimitInfo(undefined)).toStrictEqual({ limit: null, remaining: null, resetAt: null });
+    expect(getRateLimitInfo(undefined)).toStrictEqual({
+      limit: null,
+      remaining: null,
+      resetAt: null,
+    });
     expect(getRateLimitInfo({})).toStrictEqual({ limit: null, remaining: null, resetAt: null });
     expect(
       getRateLimitInfo({
@@ -322,9 +390,12 @@ describe("getRateLimitInfo & isGitHubHttpError", () => {
     ).toStrictEqual({ limit: null, remaining: null, resetAt: null });
   });
 
-  it.each([null, undefined, "404", 404, {}, { status: "404" }])("returns false when error is %j", (candidate) => {
-    expect(isGitHubHttpError(candidate)).toBeFalsy();
-  });
+  it.each([null, undefined, "404", 404, {}, { status: "404" }])(
+    "returns false when error is %j",
+    (candidate) => {
+      expect(isGitHubHttpError(candidate)).toBeFalsy();
+    },
+  );
 
   it("checks whether an error has a numeric status", () => {
     expect(isGitHubHttpError({ status: 404 })).toBeTruthy();
@@ -353,7 +424,9 @@ describe("edge cases in mapRelease, hasNextLink, validateAndFetchRepo & pollRepo
   });
 
   it("hasNextLink supports array header values", () => {
-    expect(hasNextLink(['<https://x?page=1>; rel="prev"', '<https://x?page=3>; rel="next"'])).toBeTruthy();
+    expect(
+      hasNextLink(['<https://x?page=1>; rel="prev"', '<https://x?page=3>; rel="next"']),
+    ).toBeTruthy();
     expect(hasNextLink(['<https://x?page=1>; rel="prev"'])).toBeFalsy();
   });
 
@@ -373,7 +446,9 @@ describe("edge cases in mapRelease, hasNextLink, validateAndFetchRepo & pollRepo
       const releases = Array.from({ length: 15 }, (_, i) => release(i + 1, `v1.0.${i}`));
       return json(releases);
     });
-    const result = await validateAndFetchRepo("acme", "widget", undefined, { octokit: createOctokit({ fetch }) });
+    const result = await validateAndFetchRepo("acme", "widget", undefined, {
+      octokit: createOctokit({ fetch }),
+    });
     expect(result.repository.avatarUrl).toBeNull();
     expect(result.etag).toBeNull();
     expect(result.releases).toHaveLength(INITIAL_RELEASES_LIMIT);
@@ -386,7 +461,12 @@ describe("edge cases in mapRelease, hasNextLink, validateAndFetchRepo & pollRepo
       name: "widget",
       octokit: createOctokit({ fetch: notModFetch }),
     });
-    expect(notMod).toStrictEqual({ status: "NOT_MODIFIED", etag: null, releases: [], rateLimitRemaining: null });
+    expect(notMod).toStrictEqual({
+      status: "NOT_MODIFIED",
+      etag: null,
+      releases: [],
+      rateLimitRemaining: null,
+    });
 
     const okNoEtagFetch = mockFetch(() => json([release(1, "v1.0.0")]));
     const updated = await pollRepoReleases({
@@ -398,12 +478,20 @@ describe("edge cases in mapRelease, hasNextLink, validateAndFetchRepo & pollRepo
 
     const notFoundFetch = mockFetch(() => json({ message: "Not Found" }, { status: 404 }));
     await expect(
-      pollRepoReleases({ owner: "acme", name: "widget", octokit: createOctokit({ fetch: notFoundFetch }) }),
+      pollRepoReleases({
+        owner: "acme",
+        name: "widget",
+        octokit: createOctokit({ fetch: notFoundFetch }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
 
     const rateLimitFetch = mockFetch(() => json({ message: "Too Many Requests" }, { status: 429 }));
     await expect(
-      pollRepoReleases({ owner: "acme", name: "widget", octokit: createOctokit({ fetch: rateLimitFetch }) }),
+      pollRepoReleases({
+        owner: "acme",
+        name: "widget",
+        octokit: createOctokit({ fetch: rateLimitFetch }),
+      }),
     ).rejects.toBeInstanceOf(GitHubRateLimitError);
   });
 });

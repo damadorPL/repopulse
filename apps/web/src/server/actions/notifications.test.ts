@@ -47,7 +47,8 @@ vi.mock("@repopulse/notifications", () => ({
 vi.mock("@repopulse/notifications/channels", () => ({
   CHANNEL_INFO: { DISCORD_WEBHOOK: { label: "Discord" }, EMAIL_INSTANT: { label: "Email" } },
   DELIVERABLE_CHANNELS: ["DISCORD_WEBHOOK", "EMAIL_INSTANT"],
-  maskDestination: (_channel: string, url: string | null) => (url !== null && url !== "" ? "masked" : ""),
+  maskDestination: (_channel: string, url: string | null) =>
+    url !== null && url !== "" ? "masked" : "",
 }));
 const normalizeDestination = vi.fn(async (channel: string, raw: string) => ({
   ok: true,
@@ -56,7 +57,10 @@ const normalizeDestination = vi.fn(async (channel: string, raw: string) => ({
 vi.mock("@/server/notification-destination", () => ({
   normalizeDestination,
 }));
-vi.mock("@/server/smtp-settings", () => ({ getSmtpConfig, isSmtpConfigured: vi.fn(async () => true) }));
+vi.mock("@/server/smtp-settings", () => ({
+  getSmtpConfig,
+  isSmtpConfigured: vi.fn(async () => true),
+}));
 
 const {
   createNotificationRuleAction,
@@ -90,8 +94,8 @@ describe("notification rule actions", () => {
     vi.clearAllMocks();
     prisma.notificationRule.count.mockResolvedValue(0);
     prisma.tag.findFirst.mockResolvedValue({ id: "t1" });
-    prisma.notificationRule.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) =>
-      ruleRow({ events: data.events }),
+    prisma.notificationRule.create.mockImplementation(
+      async ({ data }: { data: Record<string, unknown> }) => ruleRow({ events: data.events }),
     );
   });
 
@@ -117,7 +121,9 @@ describe("notification rule actions", () => {
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
-      await expect(createNotificationRuleAction({ ...base, events: ["SOMETHING"] } as never)).resolves.toMatchObject({
+      await expect(
+        createNotificationRuleAction({ ...base, events: ["SOMETHING"] } as never),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
@@ -137,16 +143,18 @@ describe("notification rule actions", () => {
       expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
       expect(prisma.notificationRule.create).not.toHaveBeenCalled();
 
-      await expect(createNotificationRuleAction({ ...base, tagId: "t1", events: ["RELEASES"] })).resolves.toMatchObject(
-        {
-          ok: true,
-        },
-      );
+      await expect(
+        createNotificationRuleAction({ ...base, tagId: "t1", events: ["RELEASES"] }),
+      ).resolves.toMatchObject({
+        ok: true,
+      });
     });
 
     it("enforces MAX_NOTIFICATION_RULES (25) with CONFLICT and rejects a foreign tagId with NOT_FOUND", async () => {
       prisma.notificationRule.count.mockResolvedValueOnce(25);
-      await expect(createNotificationRuleAction({ ...base, events: ["RELEASES"] })).resolves.toMatchObject({
+      await expect(
+        createNotificationRuleAction({ ...base, events: ["RELEASES"] }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "CONFLICT" },
       });
@@ -169,7 +177,9 @@ describe("notification rule actions", () => {
   describe("toggleNotificationRuleAction and deleteNotificationRuleAction", () => {
     it("scopes toggle to the current user", async () => {
       prisma.notificationRule.updateMany.mockResolvedValueOnce({ count: 0 });
-      await expect(toggleNotificationRuleAction({ ruleId: "r-other", enabled: false })).resolves.toMatchObject({
+      await expect(
+        toggleNotificationRuleAction({ ruleId: "r-other", enabled: false }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "NOT_FOUND" },
       });
@@ -179,7 +189,9 @@ describe("notification rule actions", () => {
       });
 
       prisma.notificationRule.updateMany.mockResolvedValueOnce({ count: 1 });
-      await expect(toggleNotificationRuleAction({ ruleId: "r1", enabled: false })).resolves.toStrictEqual({
+      await expect(
+        toggleNotificationRuleAction({ ruleId: "r1", enabled: false }),
+      ).resolves.toStrictEqual({
         ok: true,
         data: { ruleId: "r1", enabled: false },
       });
@@ -221,11 +233,16 @@ describe("notification rule actions", () => {
         expect.objectContaining({ where: { id: "r-other", userId: "u1" } }),
       );
 
-      prisma.notificationRule.findFirst.mockResolvedValue(ruleRow({ id: "r-test", channel: "EMAIL_INSTANT" }));
+      prisma.notificationRule.findFirst.mockResolvedValue(
+        ruleRow({ id: "r-test", channel: "EMAIL_INSTANT" }),
+      );
       dispatchNotification.mockResolvedValueOnce({ destination: "u1@example.com" });
 
       const sent = await sendTestNotificationAction({ ruleId: "r-test" });
-      expect(sent).toStrictEqual({ ok: true, data: { channel: "Email", destination: "u1@example.com" } });
+      expect(sent).toStrictEqual({
+        ok: true,
+        data: { channel: "Email", destination: "u1@example.com" },
+      });
 
       // Within 10s cooldown for r-test
       now += 2000;
@@ -236,7 +253,9 @@ describe("notification rule actions", () => {
     });
 
     it("maps delivery errors to DELIVERY_FAILED", async () => {
-      prisma.notificationRule.findFirst.mockResolvedValue(ruleRow({ id: "r-test", channel: "EMAIL_INSTANT" }));
+      prisma.notificationRule.findFirst.mockResolvedValue(
+        ruleRow({ id: "r-test", channel: "EMAIL_INSTANT" }),
+      );
 
       getSmtpConfig.mockRejectedValueOnce(new SmtpPasswordUnreadableError("Unreadable key"));
       await expect(sendTestNotificationAction({ ruleId: "r-test" })).resolves.toStrictEqual({
@@ -303,12 +322,16 @@ describe("notification rule actions", () => {
           events: ["RELEASES"],
           onlyMajorReleases: false,
         })
-        .mockResolvedValueOnce(ruleRow({ id: "r2", channel: "EMAIL_INSTANT", destinationUrl: null }));
+        .mockResolvedValueOnce(
+          ruleRow({ id: "r2", channel: "EMAIL_INSTANT", destinationUrl: null }),
+        );
       prisma.notificationRule.updateMany.mockResolvedValue({ count: 1 });
 
       const result = await updateNotificationRuleAction({ ruleId: "r2", destinationUrl: "" });
       expect(result).toMatchObject({ ok: true, data: { usesAccountEmail: true } });
-      expect(normalizeDestination).toHaveBeenCalledWith("EMAIL_INSTANT", "", { smtpConfigured: true });
+      expect(normalizeDestination).toHaveBeenCalledWith("EMAIL_INSTANT", "", {
+        smtpConfigured: true,
+      });
       expect(prisma.notificationRule.updateMany).toHaveBeenCalledWith({
         where: { id: "r2", userId: "u1" },
         data: { destinationUrl: null },
@@ -317,7 +340,9 @@ describe("notification rule actions", () => {
 
     it("returns NOT_FOUND for someone else's rule or a foreign tagId", async () => {
       prisma.notificationRule.findFirst.mockResolvedValueOnce(null);
-      await expect(updateNotificationRuleAction({ ruleId: "r1", events: ["RELEASES"] })).resolves.toMatchObject({
+      await expect(
+        updateNotificationRuleAction({ ruleId: "r1", events: ["RELEASES"] }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "NOT_FOUND" },
       });
@@ -330,7 +355,9 @@ describe("notification rule actions", () => {
         onlyMajorReleases: false,
       });
       prisma.tag.findFirst.mockResolvedValueOnce(null);
-      await expect(updateNotificationRuleAction({ ruleId: "r1", tagId: "foreign-tag" })).resolves.toMatchObject({
+      await expect(
+        updateNotificationRuleAction({ ruleId: "r1", tagId: "foreign-tag" }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "NOT_FOUND" },
       });
@@ -359,12 +386,16 @@ describe("notification rule actions", () => {
         events: ["RELEASES", "DEPENDENCY_UPDATES"],
         onlyMajorReleases: false,
       });
-      await expect(updateNotificationRuleAction({ ruleId: "r1", tagId: "t1" })).resolves.toMatchObject({
+      await expect(
+        updateNotificationRuleAction({ ruleId: "r1", tagId: "t1" }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
 
-      await expect(updateNotificationRuleAction({ ruleId: "r1", events: [] })).resolves.toMatchObject({
+      await expect(
+        updateNotificationRuleAction({ ruleId: "r1", events: [] }),
+      ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });

@@ -44,12 +44,19 @@ export const mapRepoTree = (
     if (entry.type !== "tree" && entry.type !== "blob" && entry.type !== "commit") {
       continue;
     }
-    entries.push({ path: entry.path, dir: entry.type === "tree", depth: entry.path.split("/").length });
+    entries.push({
+      path: entry.path,
+      dir: entry.type === "tree",
+      depth: entry.path.split("/").length,
+    });
   }
   const kept =
     entries.length > maxEntries
       ? entries
-          .toSorted((a, b) => a.depth - b.depth || Number(b.dir) - Number(a.dir) || (a.path < b.path ? -1 : 1))
+          .toSorted(
+            (a, b) =>
+              a.depth - b.depth || Number(b.dir) - Number(a.dir) || (a.path < b.path ? -1 : 1),
+          )
           .slice(0, maxEntries)
       : entries;
   return {
@@ -84,7 +91,11 @@ export const fetchRepoTree = async (params: {
 
   let defaultBranch: string;
   try {
-    const repo = await octokit.request("GET /repos/{owner}/{repo}", { owner, repo: name, ...request });
+    const repo = await octokit.request("GET /repos/{owner}/{repo}", {
+      owner,
+      repo: name,
+      ...request,
+    });
     defaultBranch = repo.data.default_branch;
   } catch (error) {
     rethrowGitHubError(error, owner, name);

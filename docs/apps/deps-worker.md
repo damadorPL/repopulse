@@ -6,19 +6,19 @@
 
 ## Files
 
-| Concern | File |
-| --- | --- |
-| Entrypoint, graceful shutdown, `lockDuration` | `apps/deps-worker/src/index.ts` |
-| Env config (`DEPS_SANDBOX_URL`, `DEPS_SANDBOX_TOKEN`, `DEPS_SCAN_CRON`, concurrency) | `apps/deps-worker/src/config.ts` |
-| Queue creation, teardown, `deps-scheduler` registration | `apps/deps-worker/src/queues.ts` |
-| Health server (`:3002`, `DEPS_HEALTH_PORT`), Redis connection, Pino logger | `apps/deps-worker/src/{health,redis,logger}.ts` |
-| Heartbeat (`deps:worker:heartbeat` + sandbox `/health` probe) | `apps/deps-worker/src/heartbeat.ts` |
-| Durable notification outbox (`storeNotificationIntents`, 5 s flusher) | `apps/deps-worker/src/notification-outbox.ts` |
-| Read / write credentials (App installation tokens, OAuth fallback) & GitHub API wrapper | `apps/deps-worker/src/{github-access,github-api}.ts` |
-| Shared scan / update analysis (read tree, parse, registry lookup, plan) | `apps/deps-worker/src/analysis.ts` |
-| Redis caches (registry, batched blobs, snapshots trees, lockfile reads) | `apps/deps-worker/src/registry-cache.ts` |
-| Sandbox HTTP client + `validateLockfile` | `apps/deps-worker/src/sandbox-client.ts` |
-| Processors & shared helpers | `apps/deps-worker/src/processors/deps-{scheduler,scan,update,notify}.processor.ts`, `notify-jobs.ts`, `repo-access.ts` |
+| Concern                                                                                 | File                                                                                                                   |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Entrypoint, graceful shutdown, `lockDuration`                                           | `apps/deps-worker/src/index.ts`                                                                                        |
+| Env config (`DEPS_SANDBOX_URL`, `DEPS_SANDBOX_TOKEN`, `DEPS_SCAN_CRON`, concurrency)    | `apps/deps-worker/src/config.ts`                                                                                       |
+| Queue creation, teardown, `deps-scheduler` registration                                 | `apps/deps-worker/src/queues.ts`                                                                                       |
+| Health server (`:3002`, `DEPS_HEALTH_PORT`), Redis connection, Pino logger              | `apps/deps-worker/src/{health,redis,logger}.ts`                                                                        |
+| Heartbeat (`deps:worker:heartbeat` + sandbox `/health` probe)                           | `apps/deps-worker/src/heartbeat.ts`                                                                                    |
+| Durable notification outbox (`storeNotificationIntents`, 5 s flusher)                   | `apps/deps-worker/src/notification-outbox.ts`                                                                          |
+| Read / write credentials (App installation tokens, OAuth fallback) & GitHub API wrapper | `apps/deps-worker/src/{github-access,github-api}.ts`                                                                   |
+| Shared scan / update analysis (read tree, parse, registry lookup, plan)                 | `apps/deps-worker/src/analysis.ts`                                                                                     |
+| Redis caches (registry, batched blobs, snapshots trees, lockfile reads)                 | `apps/deps-worker/src/registry-cache.ts`                                                                               |
+| Sandbox HTTP client + `validateLockfile`                                                | `apps/deps-worker/src/sandbox-client.ts`                                                                               |
+| Processors & shared helpers                                                             | `apps/deps-worker/src/processors/deps-{scheduler,scan,update,notify}.processor.ts`, `notify-jobs.ts`, `repo-access.ts` |
 
 ## Rules
 

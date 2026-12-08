@@ -48,7 +48,10 @@ describe("dayKey / bucketByLocalDay", () => {
   });
 
   it("does not flag a day as major because of a commit", () => {
-    const buckets = bucketByLocalDay([item("2026-10-14T08:00:00Z", { source: "COMMIT", semverType: "MAJOR" })], "UTC");
+    const buckets = bucketByLocalDay(
+      [item("2026-10-14T08:00:00Z", { source: "COMMIT", semverType: "MAJOR" })],
+      "UTC",
+    );
     expect(buckets.get("2026-10-14")?.hasMajor).toBeFalsy();
   });
 });
@@ -122,7 +125,9 @@ describe(monthLabels, () => {
     expect(weeks[oct?.index ?? -1]?.some((day) => day.key === "2026-10-01")).toBeTruthy();
     // Twelve month starts in 53 weeks (plus possibly the first column).
     expect(labels.filter((l) => l.index > 0).length).toBeGreaterThanOrEqual(12);
-    expect(labels.map((l) => l.index)).toStrictEqual(labels.map((l) => l.index).toSorted((a, b) => a - b));
+    expect(labels.map((l) => l.index)).toStrictEqual(
+      labels.map((l) => l.index).toSorted((a, b) => a - b),
+    );
   });
 });
 
@@ -155,13 +160,21 @@ describe(computeActivityStats, () => {
   });
 
   it("counts the streak from last week when this week has nothing yet", () => {
-    const items = [item(new Date(2026, 9, 7, 12).toISOString()), item(new Date(2026, 8, 30, 12).toISOString())];
+    const items = [
+      item(new Date(2026, 9, 7, 12).toISOString()),
+      item(new Date(2026, 8, 30, 12).toISOString()),
+    ];
     expect(computeActivityStats(items, now).currentStreakWeeks).toBe(2);
-    expect(computeActivityStats([item(new Date(2026, 8, 20, 12).toISOString())], now).currentStreakWeeks).toBe(0);
+    expect(
+      computeActivityStats([item(new Date(2026, 8, 20, 12).toISOString())], now).currentStreakWeeks,
+    ).toBe(0);
   });
 
   it("needs three releases for a median gap", () => {
-    const items = [item(new Date(2026, 9, 1).toISOString()), item(new Date(2026, 9, 11).toISOString())];
+    const items = [
+      item(new Date(2026, 9, 1).toISOString()),
+      item(new Date(2026, 9, 11).toISOString()),
+    ];
     expect(computeActivityStats(items, now).medianDaysBetweenReleases).toBeNull();
     const three = [...items, item(new Date(2026, 9, 13).toISOString())];
     expect(computeActivityStats(three, now).medianDaysBetweenReleases).toBeCloseTo(6, 0);

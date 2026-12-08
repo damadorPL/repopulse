@@ -78,7 +78,10 @@ forbidden.addSubnet("ff00::", 8, "ipv6");
  * Which hosts may resolve to internal addresses: none (default), all (`true`), or a list of
  * hostnames (`ALLOW_INTERNAL_WEBHOOK_HOSTS=gotify,ntfy.lan`).
  */
-export type InternalHostsPolicy = { mode: "none" } | { mode: "all" } | { mode: "list"; hosts: ReadonlySet<string> };
+export type InternalHostsPolicy =
+  | { mode: "none" }
+  | { mode: "all" }
+  | { mode: "list"; hosts: ReadonlySet<string> };
 
 export const parseInternalHostsPolicy = (raw: string | undefined): InternalHostsPolicy => {
   const value = raw?.trim().toLowerCase() ?? "";
@@ -151,7 +154,11 @@ const hostAllowsInternal = (hostname: string, policy: InternalHostsPolicy): bool
 };
 
 /** The reason an address may not be contacted for `hostname`, or `null` when it may. */
-const blockReason = (hostname: string, address: string, policy: InternalHostsPolicy): string | null => {
+const blockReason = (
+  hostname: string,
+  address: string,
+  policy: InternalHostsPolicy,
+): string | null => {
   const kind = classifyAddress(address);
   if (kind === "public") {
     return null;
@@ -167,7 +174,8 @@ const blockReason = (hostname: string, address: string, policy: InternalHostsPol
 
 export type ResolveAll = (hostname: string) => Promise<LookupAddress[]>;
 
-const defaultResolveAll: ResolveAll = async (hostname) => await dnsLookup(hostname, { all: true, order: "verbatim" });
+const defaultResolveAll: ResolveAll = async (hostname) =>
+  await dnsLookup(hostname, { all: true, order: "verbatim" });
 
 export interface ValidateWebhookUrlOptions {
   policy?: InternalHostsPolicy;
@@ -182,7 +190,10 @@ const bareHostname = (url: URL): string => url.hostname.replaceAll(/^\[|\]$/gu, 
  * Parses `urlString`, requires `http:`/`https:`, resolves the hostname and rejects it when any
  * resolved address is blocked. Throws `WebhookUrlError` (a permanent `NotificationDeliveryError`).
  */
-export const validateWebhookUrl = async (urlString: string, options: ValidateWebhookUrlOptions = {}): Promise<URL> => {
+export const validateWebhookUrl = async (
+  urlString: string,
+  options: ValidateWebhookUrlOptions = {},
+): Promise<URL> => {
   const policy = options.policy ?? internalHostsPolicyFromEnv();
   const resolveAll = options.resolveAll ?? defaultResolveAll;
 
@@ -193,7 +204,9 @@ export const validateWebhookUrl = async (urlString: string, options: ValidateWeb
     throw new WebhookUrlError("Enter a valid URL, starting with https://");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new WebhookUrlError(`Only http:// and https:// URLs are supported (got ${url.protocol.replace(/:$/u, "")}).`);
+    throw new WebhookUrlError(
+      `Only http:// and https:// URLs are supported (got ${url.protocol.replace(/:$/u, "")}).`,
+    );
   }
   const hostname = bareHostname(url);
   if (!hostname) {
@@ -223,7 +236,9 @@ export const validateWebhookUrl = async (urlString: string, options: ValidateWeb
   return url;
 };
 
-const normalizeFamily = (familyOption: Parameters<LookupFunction>[1]["family"]): number | undefined => {
+const normalizeFamily = (
+  familyOption: Parameters<LookupFunction>[1]["family"],
+): number | undefined => {
   if (familyOption === "IPv4") {
     return 4;
   }
@@ -241,7 +256,8 @@ const resolveGuardedAddresses = async (
 ): Promise<LookupAddress[]> => {
   const resolved = await resolveAll(hostname);
   const family = normalizeFamily(familyOption);
-  const addresses = family === 4 || family === 6 ? resolved.filter((a) => a.family === family) : resolved;
+  const addresses =
+    family === 4 || family === 6 ? resolved.filter((a) => a.family === family) : resolved;
   for (const { address } of addresses) {
     const reason = blockReason(hostname, address, policy);
     if (reason !== null) {
