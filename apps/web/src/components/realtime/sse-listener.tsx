@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { parseRealtimeEvent } from "@repopulse/queue/events";
 import type { RealtimeEvent } from "@repopulse/queue/events";
 
+import { DEFAULT_TOAST_DURATION_MS } from "@/components/ui/sonner";
 import { dependencyProjectHref } from "@/lib/dependency-list-filters";
 import { feedHref } from "@/lib/feed-filters";
 import { depsScanToastId, syncToastId } from "@/lib/toast-ids";
@@ -129,10 +130,13 @@ export const SseListener = () => {
           if (event.newReleases > 0) {
             toast.success(
               `${event.newReleases} new release${event.newReleases === 1 ? "" : "s"} in ${event.repositoryName}`,
-              { id },
+              { id, duration: DEFAULT_TOAST_DURATION_MS },
             );
           } else {
-            toast.success(`${event.repositoryName} is up to date`, { id });
+            toast.success(`${event.repositoryName} is up to date`, {
+              id,
+              duration: DEFAULT_TOAST_DURATION_MS,
+            });
           }
           refresh();
           break;
@@ -140,9 +144,9 @@ export const SseListener = () => {
         case "SYNC_FAILED": {
           const id = syncToastId(event.repositoryId);
           if (event.reason === "RATE_LIMITED") {
-            toast.warning(event.message, { id });
+            toast.warning(event.message, { id, duration: DEFAULT_TOAST_DURATION_MS });
           } else {
-            toast.error(event.message, { id });
+            toast.error(event.message, { id, duration: DEFAULT_TOAST_DURATION_MS });
           }
           refresh();
           break;
@@ -156,12 +160,15 @@ export const SseListener = () => {
           };
           const id = depsScanToastId(event.projectId);
           if (event.outdated === 0) {
-            toast.success(`${event.fullName}: dependencies are up to date`, { id });
+            toast.success(`${event.fullName}: dependencies are up to date`, {
+              id,
+              duration: DEFAULT_TOAST_DURATION_MS,
+            });
           } else {
             const majors = event.majors > 0 ? ` (${event.majors} major)` : "";
             toast(
               `${event.fullName}: ${event.outdated} outdated dependenc${event.outdated === 1 ? "y" : "ies"}${majors}`,
-              { id, action: open },
+              { id, duration: DEFAULT_TOAST_DURATION_MS, action: open },
             );
           }
           refresh();
@@ -170,6 +177,7 @@ export const SseListener = () => {
         case "DEPS_SCAN_FAILED": {
           toast.warning(`Dependency check failed for ${event.fullName}`, {
             id: depsScanToastId(event.projectId),
+            duration: DEFAULT_TOAST_DURATION_MS,
             description: event.message,
           });
           refresh();

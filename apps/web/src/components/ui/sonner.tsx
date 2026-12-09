@@ -14,7 +14,7 @@ const TOASTER_STYLE: ToasterStyle = {
   "--normal-border": "var(--border)",
 };
 
-const DEFAULT_TOAST_DURATION_MS = 15_000;
+export const DEFAULT_TOAST_DURATION_MS = 10_000;
 
 const Toaster = ({ duration = DEFAULT_TOAST_DURATION_MS, ...props }: ToasterProps) => {
   const { theme } = useTheme();
