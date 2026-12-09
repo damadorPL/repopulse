@@ -614,6 +614,28 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     expect(notifyJobs(queues).map((j) => j.event)).toStrictEqual(["opened", "edited"]);
   });
 
+  it.each(["MERGED", "CLOSED"] as const)(
+    "refuses a leftover edited branch without overwriting a %s PR to EDITED",
+    async (terminalState) => {
+      const { deps, prisma, github, queues } = setup();
+      await processDepsUpdate(updateJob(), deps);
+      const closedAt = new Date("2026-12-08T21:07:09.000Z");
+      const prRow = firstRow(prisma.dependencyPullRequest.rows);
+      prRow.state = terminalState;
+      prRow.closedAt = closedAt;
+      github.push(BRANCH, { "README.md": "leftover human commit" });
+
+      await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow(
+        /already exists and was not created by RepoPulse/,
+      );
+      expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
+        state: terminalState,
+        closedAt,
+      });
+      expect(notifyJobs(queues).map((j) => j.event)).toStrictEqual(["opened"]);
+    },
+  );
+
   it("closes the PR with a comment when the group became empty", async () => {
     const { deps, prisma, github } = setup();
     await processDepsUpdate(updateJob(), deps);

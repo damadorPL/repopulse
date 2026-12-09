@@ -583,6 +583,65 @@ describe(processDepsScan, () => {
       });
       expect(firstOf(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
     });
+
+    it("transitions an EDITED PR to MERGED once merged on GitHub and preserves existing closedAt", async () => {
+      const { deps, prisma, github, queues } = setup({ project: { lastScannedAt: NOW } });
+      const number = await withOpenPr(github, prisma);
+      const existingClosedAt = new Date("2026-12-08T21:07:09.000Z");
+      firstOf(prisma.dependencyPullRequest.rows).state = "EDITED";
+      firstOf(prisma.dependencyPullRequest.rows).closedAt = existingClosedAt;
+      github.mergePr(number);
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+        pullRequests: { merged: 1, closed: 0, edited: 0 },
+      });
+      expect(firstOf(prisma.dependencyPullRequest.rows)).toMatchObject({
+        state: "MERGED",
+        closedAt: existingClosedAt,
+      });
+      expect(published(queues.redis)).toContainEqual(
+        expect.objectContaining({ type: "DEPS_PULL_REQUEST_UPDATED", state: "MERGED", number }),
+      );
+    });
+
+    it("transitions an EDITED PR to CLOSED and dismisses its targets once closed on GitHub", async () => {
+      const { deps, prisma, github, queues } = setup({ project: { lastScannedAt: NOW } });
+      const number = await withOpenPr(github, prisma);
+      firstOf(prisma.dependencyPullRequest.rows).state = "EDITED";
+      github.closePr(number);
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+        pullRequests: { merged: 0, closed: 1, edited: 0 },
+      });
+      expect(firstOf(prisma.dependencyPullRequest.rows)).toMatchObject({
+        state: "CLOSED",
+        closedAt: NOW,
+      });
+      expect(requireRow(prisma, "requests")).toMatchObject({
+        status: "DISMISSED",
+        targetVersion: "2.32.3",
+      });
+      expect(published(queues.redis)).toContainEqual(
+        expect.objectContaining({ type: "DEPS_PULL_REQUEST_UPDATED", state: "CLOSED", number }),
+      );
+    });
+
+    it("leaves a still-open EDITED PR untouched without re-notifying or emitting SSE", async () => {
+      const { deps, prisma, github, queues } = setup({ project: { lastScannedAt: NOW } });
+      await withOpenPr(github, prisma);
+      github.push("repopulse/deps/all", { "README.md": "human change" });
+      firstOf(prisma.dependencyPullRequest.rows).state = "EDITED";
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+        pullRequests: { merged: 0, closed: 0, edited: 0 },
+      });
+      expect(firstOf(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
+      expect(
+        published(queues.redis).filter((e) => e.type === "DEPS_PULL_REQUEST_UPDATED"),
+      ).toStrictEqual([]);
+      expect(
+        queues.notifyQueue.addBulk.mock.calls
+          .flatMap(([jobs]) => jobs)
+          .filter((j) => (j.data as { kind: string }).kind === "pull_request"),
+      ).toHaveLength(0);
+    });
   });
 
   it("queues deps-update jobs in AUTO_PR mode for groups whose targets changed", async () => {

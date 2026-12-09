@@ -931,8 +931,8 @@ const updateInFlight = async (
 };
 
 /**
- * Refreshes open PRs: merged → `MERGED`; closed → `CLOSED` and its targets' rows `DISMISSED`; open with a head the bot
- * did not push → `EDITED` (notified once, never touched again). Best effort per PR.
+ * Refreshes open and `EDITED` PRs: merged → `MERGED`; closed → `CLOSED` and its targets' rows `DISMISSED`;
+ * open with a head the bot did not push → `EDITED` (notified once, never touched again). Best effort per PR.
  */
 const refreshPullRequests = async (
   deps: DepsScanDeps,
@@ -944,8 +944,17 @@ const refreshPullRequests = async (
   const { prisma } = deps;
   const counts = { merged: 0, closed: 0, edited: 0 };
   const open = await prisma.dependencyPullRequest.findMany({
-    where: { projectId: project.id, state: "OPEN" },
-    select: { id: true, groupKey: true, number: true, htmlUrl: true, headSha: true, targets: true },
+    where: { projectId: project.id, state: { in: ["OPEN", "EDITED"] } },
+    select: {
+      id: true,
+      groupKey: true,
+      number: true,
+      htmlUrl: true,
+      state: true,
+      headSha: true,
+      targets: true,
+      closedAt: true,
+    },
   });
   if (open.length === 0) {
     return counts;
@@ -970,7 +979,7 @@ const refreshPullRequests = async (
           await prisma.$transaction(async (tx) => {
             await tx.dependencyPullRequest.update({
               where: { id: pr.id },
-              data: { state: "MERGED", closedAt: at },
+              data: { state: "MERGED", closedAt: pr.closedAt ?? at },
               select: { id: true },
             });
             await tx.dependencyBranchWriteIntent.deleteMany({
@@ -989,7 +998,7 @@ const refreshPullRequests = async (
           await prisma.$transaction(async (tx) => {
             await tx.dependencyPullRequest.update({
               where: { id: pr.id },
-              data: { state: "CLOSED", closedAt: at },
+              data: { state: "CLOSED", closedAt: pr.closedAt ?? at },
               select: { id: true },
             });
             if (targetFilters.length > 0) {
@@ -1003,7 +1012,7 @@ const refreshPullRequests = async (
             });
           });
           next = "CLOSED";
-        } else if (state.headSha !== pr.headSha) {
+        } else if (pr.state === "OPEN" && state.headSha !== pr.headSha) {
           if (await updateInFlight(deps, project.id, pr.groupKey)) {
             return null;
           }

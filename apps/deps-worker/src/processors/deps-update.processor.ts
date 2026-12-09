@@ -798,7 +798,7 @@ const ensureBotBranchCommit = async (params: {
     state = { status: "owned", headSha: state.headSha };
   }
   if (state.status === "edited") {
-    if (!prRow) {
+    if (!prRow || prRow.state === "MERGED" || prRow.state === "CLOSED") {
       throw new RefusalError(
         `The branch ${branch} already exists and was not created by RepoPulse. Delete it to let RepoPulse open the pull request.`,
       );

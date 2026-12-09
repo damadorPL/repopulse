@@ -5,6 +5,10 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dependency PR `EDITED` lifecycle (`apps/deps-worker`)**: Poll `EDITED` pull requests alongside `OPEN` ones during `deps-scan` so merged or closed `EDITED` PRs transition to `MERGED` / `CLOSED` (preserving `closedAt`) and stop blocking future PRs for that group; refuse a leftover externally edited branch when the stored PR row is already `MERGED` or `CLOSED` instead of overwriting the historical PR row back to `EDITED`.
+
 ## [0.9.9.4] — 2026-12-08 — Default Oxlint and Oxfmt configs
 
 ### Changed
