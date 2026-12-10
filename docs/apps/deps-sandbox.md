@@ -42,7 +42,7 @@ See [../CONTRACTS.md](../CONTRACTS.md#sandbox-http-contract) for the full `POST 
 ## Image, Hardening & Egress
 
 - Base image: `node:26-trixie-slim` (glibc required for Bun and uv binaries), Python 3.13, `tini` PID 1, unprivileged user `sandbox` (uid/gid `10001`), stripped of headers/docs/`apt` caches and flattened via `FROM scratch` (single OS rootfs layer + `WORKDIR /app` + single compiled `dist/` bundle layer, zero intermediate build layers or source/map files).
-- Pinned tools in `apps/deps-sandbox/Dockerfile` (`ARG`): npm `12.2.3`, pnpm `12.26.0`, Bun `1.4.5`, uv `0.13.13` (copied from `ghcr.io/astral-sh/uv`), Poetry `2.5.2`. Re-verify `commands.ts` flags and lockfile format constants on every bump.
+- Pinned tools in `apps/deps-sandbox/Dockerfile` (`ARG`): npm `12.2.3`, pnpm `12.28.0`, Bun `1.4.5`, uv `0.13.14` (copied from `ghcr.io/astral-sh/uv`), Poetry `2.5.3`. Re-verify `commands.ts` flags and lockfile format constants on every bump.
 - Container hardening (`docker-compose.coolify.yml`): `read_only: true`, `tmpfs: /tmp:size=2g`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `pids_limit: 512`, `mem_limit: 2g`, `cpus: 2`, network `deps_sandbox` (`internal: true`) only.
 - Outbound proxy (`deploy/deps-egress/squid.conf`): allows `CONNECT` on port `443` only to `registry.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, and `files.pythonhosted.org`, denying everything else including private IP ranges.
 

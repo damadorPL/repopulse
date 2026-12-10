@@ -5,6 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.5] — 2026-12-10 — Dependency PR lifecycle fix & tooling updates
+
+### Changed
+
+- **Tooling & sandbox runtime (`package.json`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox`)**: Updated `pnpm` (`12.26.0` → `12.28.0`), `turbo` (`2.11.13` → `2.11.14` in Dockerfiles), `uv` (`0.13.13` → `0.13.14`), `poetry` (`2.5.2` → `2.5.3`), and `oxfmt` (`0.81.0` → `0.82.0`).
+
 ### Fixed
 
 - **Dependency PR `EDITED` lifecycle (`apps/deps-worker`)**: Poll `EDITED` pull requests alongside `OPEN` ones during `deps-scan` so merged or closed `EDITED` PRs transition to `MERGED` / `CLOSED` (preserving `closedAt`) and stop blocking future PRs for that group; refuse a leftover externally edited branch when the stored PR row is already `MERGED` or `CLOSED` instead of overwriting the historical PR row back to `EDITED`.

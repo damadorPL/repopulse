@@ -8,7 +8,7 @@
 
 FROM node:26-alpine AS base
 RUN apk add --no-cache libc6-compat openssl
-RUN npm install -g --no-audit --no-fund pnpm@12.26.0 turbo@2.11.13
+RUN npm install -g --no-audit --no-fund pnpm@12.28.0 turbo@2.11.14
 ENV PNPM_CONFIG_TRUST_LOCKFILE=true \
     PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false \
     TURBO_TELEMETRY_DISABLED=1 \
