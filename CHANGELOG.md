@@ -5,6 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.6] — 2026-12-12 — Dependency and sandbox runtime updates
+
+### Changed
+
+- **Dependencies & sandbox runtime (`package.json`, `apps/web`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox`)**: Updated `pnpm` (`12.28.0` → `12.29.0`), `uv` (`0.13.14` → `0.13.15`), `lucide-react` (`1.89.0` → `1.90.0`), `postcss` (`8.5.34` → `8.5.35`), `nodemailer` (`10.6.5` → `10.6.6`), and `@types/node` (`26.6.11` → `26.6.12`).
+
 ## [0.9.9.5] — 2026-12-10 — Dependency PR lifecycle fix & tooling updates
 
 ### Changed
