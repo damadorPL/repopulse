@@ -1,8 +1,8 @@
 "use client";
 
 import { CheckIcon, PencilIcon, TrashIcon, XIcon } from "lucide-react";
-import { useState, useTransition } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import { useActionState, useState, useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { TagDot } from "@/components/feed/tag-pill";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { DEFAULT_TAG_COLOR, isHexColor, TAG_COLOR_PRESETS, TAG_NAME_MAX_LENGTH } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 import { createTagAction, deleteTagAction, updateTagAction } from "@/server/actions/tags";
@@ -130,26 +131,20 @@ const ColorPicker = ({
 const CreateTagForm = () => {
   const [name, setName] = useState("");
   const [color, setColor] = useState<string>(TAG_COLOR_PRESETS[0]);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    startTransition(async () => {
-      const result = await createTagAction({ name, colorHex: color });
-      if (!result.ok) {
-        setError(result.error.message);
-        toast.error(result.error.message);
-        return;
-      }
-      toast.success(`Created tag "${result.data.name}"`);
-      setName("");
-    });
-  };
+  const [error, formAction] = useActionState(async (): Promise<string | null> => {
+    const result = await createTagAction({ name, colorHex: color });
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return result.error.message;
+    }
+    toast.success(`Created tag "${result.data.name}"`);
+    setName("");
+    return null;
+  }, null);
 
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-lg border bg-muted/30 p-3">
+    <form action={formAction} className="grid gap-3 rounded-lg border bg-muted/30 p-3">
       <div className="grid gap-2">
         <Label htmlFor="new-tag-name">New tag</Label>
         <div className="flex gap-2">
@@ -171,9 +166,9 @@ const CreateTagForm = () => {
               autoComplete="off"
             />
           </div>
-          <Button type="submit" disabled={pending || !name.trim() || !isHexColor(color)}>
-            {pending ? "Adding…" : "Add"}
-          </Button>
+          <SubmitButton disabled={!name.trim() || !isHexColor(color)} pendingLabel="Adding…">
+            Add
+          </SubmitButton>
         </div>
       </div>
       <ColorPicker value={color} onChange={setColor} idPrefix="new-tag" />
@@ -186,31 +181,64 @@ const CreateTagForm = () => {
   );
 };
 
+const TagEditForm = ({ tag, onDone }: { tag: SidebarTag; onDone: () => void }) => {
+  const [name, setName] = useState(() => tag.name);
+  const [color, setColor] = useState(() => tag.colorHex);
+
+  const [error, formAction] = useActionState(async (): Promise<string | null> => {
+    const result = await updateTagAction({
+      tagId: tag.id,
+      ...(name.trim() === tag.name ? {} : { name }),
+      ...(color.toUpperCase() === tag.colorHex.toUpperCase() ? {} : { colorHex: color }),
+    });
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return result.error.message;
+    }
+    onDone();
+    toast.success(`Updated tag “${result.data.name}”`);
+    return null;
+  }, null);
+
+  const unchanged = name.trim() === tag.name && color.toUpperCase() === tag.colorHex.toUpperCase();
+
+  return (
+    <li className="rounded-md border p-3">
+      <form action={formAction} className="grid gap-3">
+        <div className="flex gap-2">
+          <Input
+            ref={focusOnMount}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+            }}
+            maxLength={TAG_NAME_MAX_LENGTH}
+            aria-label="Tag name"
+          />
+          <SubmitButton
+            size="icon"
+            disabled={unchanged || !name.trim() || !isHexColor(color)}
+            aria-label="Save"
+            idleIcon={<CheckIcon />}
+          />
+          <Button type="button" size="icon" variant="ghost" aria-label="Cancel" onClick={onDone}>
+            <XIcon />
+          </Button>
+        </div>
+        <ColorPicker value={color} onChange={setColor} idPrefix={`tag-${tag.id}`} />
+        {error !== null && error !== "" ? (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </li>
+  );
+};
+
 const TagRow = ({ tag }: { tag: SidebarTag }) => {
   const [mode, setMode] = useState<"view" | "edit" | "confirm-delete">("view");
-  const [name, setName] = useState(tag.name);
-  const [color, setColor] = useState(tag.colorHex);
-  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  const save = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    startTransition(async () => {
-      const result = await updateTagAction({
-        tagId: tag.id,
-        ...(name.trim() === tag.name ? {} : { name }),
-        ...(color.toUpperCase() === tag.colorHex.toUpperCase() ? {} : { colorHex: color }),
-      });
-      if (!result.ok) {
-        setError(result.error.message);
-        toast.error(result.error.message);
-        return;
-      }
-      setMode("view");
-      toast.success(`Updated tag “${result.data.name}”`);
-    });
-  };
 
   const remove = () => {
     startTransition(async () => {
@@ -225,52 +253,14 @@ const TagRow = ({ tag }: { tag: SidebarTag }) => {
   };
 
   if (mode === "edit") {
-    const unchanged =
-      name.trim() === tag.name && color.toUpperCase() === tag.colorHex.toUpperCase();
     return (
-      <li className="rounded-md border p-3">
-        <form onSubmit={save} className="grid gap-3">
-          <div className="flex gap-2">
-            <Input
-              ref={focusOnMount}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-              }}
-              maxLength={TAG_NAME_MAX_LENGTH}
-              aria-label="Tag name"
-            />
-            <Button
-              type="submit"
-              size="icon"
-              disabled={pending || unchanged || !name.trim() || !isHexColor(color)}
-              aria-label="Save"
-            >
-              <CheckIcon />
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="Cancel"
-              onClick={() => {
-                setName(tag.name);
-                setColor(tag.colorHex);
-                setError(null);
-                setMode("view");
-              }}
-            >
-              <XIcon />
-            </Button>
-          </div>
-          <ColorPicker value={color} onChange={setColor} idPrefix={`tag-${tag.id}`} />
-          {error !== null && error !== "" ? (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-        </form>
-      </li>
+      <TagEditForm
+        key={`${tag.id}:${tag.name}:${tag.colorHex}`}
+        tag={tag}
+        onDone={() => {
+          setMode("view");
+        }}
+      />
     );
   }
 

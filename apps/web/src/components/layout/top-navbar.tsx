@@ -3,6 +3,7 @@
 import {
   BellIcon,
   BellRingIcon,
+  LoaderCircleIcon,
   LogOutIcon,
   MenuIcon,
   PlusIcon,
@@ -12,7 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Suspense, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 
 import { RepoAvatar } from "@/components/feed/repo-avatar";
@@ -178,6 +179,7 @@ const SearchBox = () => {
   const searchParams = useSearchParams();
   const urlQuery = searchParams.get(PARAM.q) ?? "";
   const { value, setValue, recordPush, schedulePush, cancelPush } = useUrlSearchSync(urlQuery);
+  const [pending, startTransition] = useTransition();
   const onFeed = pathname === "/";
 
   const navigate = (query: string, mode: "push" | "replace") => {
@@ -186,11 +188,13 @@ const SearchBox = () => {
       ? parseFeedFilters(searchParams)
       : { onlyUnread: false, sort: "newest" as const };
     const href = feedHref({ ...filters, searchQuery: trimmed || undefined });
-    if (mode === "push") {
-      router.push(href);
-    } else {
-      router.replace(href, { scroll: false });
-    }
+    startTransition(() => {
+      if (mode === "push") {
+        router.push(href);
+      } else {
+        router.replace(href, { scroll: false });
+      }
+    });
   };
 
   const onChange = (next: string) => {
@@ -224,24 +228,32 @@ const SearchBox = () => {
         placeholder="Search repos, tags, release notes…"
         aria-label="Search releases"
         maxLength={MAX_SEARCH_LENGTH}
-        className="h-9 px-8 [&::-webkit-search-cancel-button]:hidden"
+        className="h-9 pr-12 pl-8 [&::-webkit-search-cancel-button]:hidden"
       />
-      {value ? (
-        <button
-          type="button"
-          onClick={() => {
-            cancelPush();
-            setValue("");
-            if (onFeed) {
-              navigate("", "replace");
-            }
-          }}
-          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
-          aria-label="Clear search"
-        >
-          <XIcon className="size-3.5" />
-        </button>
-      ) : null}
+      <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-1">
+        {pending ? (
+          <LoaderCircleIcon
+            className="size-3.5 text-muted-foreground motion-safe:animate-spin"
+            aria-hidden
+          />
+        ) : null}
+        {value ? (
+          <button
+            type="button"
+            onClick={() => {
+              cancelPush();
+              setValue("");
+              if (onFeed) {
+                navigate("", "replace");
+              }
+            }}
+            className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+            aria-label="Clear search"
+          >
+            <XIcon className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
     </form>
   );
 };

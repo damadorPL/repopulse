@@ -11,14 +11,14 @@ import {
   WebhookIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
-import type { SubmitEvent } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SubmitButton } from "@/components/ui/submit-button";
 import {
   GITHUB_APP_KEY_MAX_LENGTH,
   GITHUB_APP_NAME_MAX,
@@ -156,6 +156,11 @@ export const GitHubAppStatusCard = ({ app }: { app: GitHubAppView }) => {
   );
 };
 
+interface CreateAppState {
+  error: string | null;
+  redirecting: boolean;
+}
+
 /**
  * "Create GitHub App" (manifest flow): the Server Action sets the `state` cookie and returns the
  * GitHub URL and the manifest; this component then posts a plain form there (a top-level navigation,
@@ -170,36 +175,29 @@ export const CreateGitHubAppForm = ({
 }) => {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
+  const manifestInputRef = useRef<HTMLInputElement>(null);
   const [organization, setOrganization] = useState("");
   const [name, setName] = useState("");
-  const [target, setTarget] = useState<{ formUrl: string; manifest: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
 
-  useEffect(() => {
-    if (target) {
-      formRef.current?.submit();
-    }
-  }, [target]);
-
-  const start = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    startTransition(async () => {
+  const [{ error, redirecting }, formAction, pending] = useActionState(
+    async (): Promise<CreateAppState> => {
       const result = await startGitHubAppManifestAction({ organization, name });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return { error: result.error.message, redirecting: false };
       }
-      setTarget(result.data);
-    });
-  };
-
-  const redirecting = target !== null;
+      if (formRef.current !== null && manifestInputRef.current !== null) {
+        formRef.current.action = result.data.formUrl;
+        manifestInputRef.current.value = result.data.manifest;
+        formRef.current.submit();
+      }
+      return { error: null, redirecting: true };
+    },
+    { error: null, redirecting: false },
+  );
 
   return (
     <section
@@ -216,7 +214,7 @@ export const CreateGitHubAppForm = ({
           {replaces ? "The new App replaces the current one." : null}
         </p>
       </div>
-      <form onSubmit={start} className="grid gap-4">
+      <form action={formAction} className="grid gap-4">
         <div className="grid items-start gap-4 sm:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor="github-app-org">Organization (optional)</Label>
@@ -265,19 +263,23 @@ export const CreateGitHubAppForm = ({
         </p>
         <ErrorText>{error}</ErrorText>
         <div>
-          <Button type="submit" disabled={pending || redirecting}>
-            {pending || redirecting ? (
-              <LoaderCircleIcon className="motion-safe:animate-spin" />
-            ) : (
-              <PlusIcon />
-            )}
+          <SubmitButton
+            disabled={redirecting}
+            idleIcon={
+              redirecting ? (
+                <LoaderCircleIcon className="motion-safe:animate-spin" aria-hidden />
+              ) : (
+                <PlusIcon />
+              )
+            }
+          >
             {redirecting ? "Opening GitHub…" : "Create GitHub App"}
-          </Button>
+          </SubmitButton>
         </div>
       </form>
-      {/* Posted by the effect above: GitHub expects `manifest=<json>` as a form field. */}
-      <form ref={formRef} method="post" action={target?.formUrl} hidden aria-hidden>
-        <input type="hidden" name="manifest" value={target?.manifest ?? ""} readOnly />
+      {/* Submitted from the action handler: GitHub expects `manifest=<json>` as a form field. */}
+      <form ref={formRef} method="post" hidden aria-hidden>
+        <input ref={manifestInputRef} type="hidden" name="manifest" defaultValue="" />
       </form>
     </section>
   );
@@ -292,39 +294,33 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
   const [slug, setSlug] = useState(app.slug ?? "");
   const [privateKey, setPrivateKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    startTransition(async () => {
-      const result = await saveGitHubAppSettingsAction({
-        // An empty field is NaN, so the server answers "Enter the App ID".
-        appId: appId.trim() === "" ? Number.NaN : Number(appId),
-        slug,
-        privateKey,
-        webhookSecret,
-      });
-      if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") {
-          router.push("/login");
-        }
-        setError(result.error.message);
-        toast.error(result.error.message);
-        return;
-      }
-      setPrivateKey("");
-      setWebhookSecret("");
-      toast.success("GitHub App saved", {
-        description: `${result.data.slug} (owner: ${result.data.owner ?? "unknown"}) answered with this key.`,
-      });
+  const [error, formAction, pending] = useActionState(async (): Promise<string | null> => {
+    const result = await saveGitHubAppSettingsAction({
+      // An empty field is NaN, so the server answers "Enter the App ID".
+      appId: appId.trim() === "" ? Number.NaN : Number(appId),
+      slug,
+      privateKey,
+      webhookSecret,
     });
-  };
+    if (!result.ok) {
+      if (result.error.code === "UNAUTHORIZED") {
+        router.push("/login");
+      }
+      toast.error(result.error.message);
+      return result.error.message;
+    }
+    setPrivateKey("");
+    setWebhookSecret("");
+    toast.success("GitHub App saved", {
+      description: `${result.data.slug} (owner: ${result.data.owner ?? "unknown"}) answered with this key.`,
+    });
+    return null;
+  }, null);
 
   return (
     <form
-      onSubmit={submit}
+      action={formAction}
       className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
       aria-labelledby="github-app-manual"
     >
@@ -414,10 +410,13 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
       </div>
       <ErrorText>{error}</ErrorText>
       <div>
-        <Button type="submit" disabled={pending || !appId || !slug.trim() || !privateKey.trim()}>
-          {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <SaveIcon />}
-          {pending ? "Checking with GitHub…" : "Save App"}
-        </Button>
+        <SubmitButton
+          disabled={!appId || !slug.trim() || !privateKey.trim()}
+          idleIcon={<SaveIcon />}
+          pendingLabel="Checking with GitHub…"
+        >
+          Save App
+        </SubmitButton>
       </div>
     </form>
   );

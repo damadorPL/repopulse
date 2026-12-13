@@ -1,10 +1,9 @@
 "use client";
 
-import { LoaderCircleIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import type { SubmitEvent } from "react";
+import { useActionState, useState } from "react";
 import { toast } from "sonner";
 
 import { CHANNEL_INFO, DELIVERABLE_CHANNELS } from "@repopulse/notifications/channels";
@@ -14,7 +13,6 @@ import { TagDot } from "@/components/feed/tag-pill";
 import { ChannelGlyph } from "@/components/notifications/channel-icon";
 import { NotificationEventCheckboxes } from "@/components/notifications/notification-event-checkboxes";
 import { sendTestWithToast } from "@/components/notifications/send-test";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SubmitButton } from "@/components/ui/submit-button";
 import {
   DEFAULT_NOTIFICATION_EVENTS,
   isEventAllowedForScope,
@@ -205,18 +204,15 @@ const RuleDestinationField = ({
 
 const AddRuleSubmitBar = ({
   disabled,
-  pending,
   limitReached,
 }: {
   disabled: boolean;
-  pending: boolean;
   limitReached: boolean;
 }) => (
   <div className="flex flex-wrap items-center gap-3">
-    <Button type="submit" disabled={disabled}>
-      {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <PlusIcon />}
-      {pending ? "Checking destination…" : "Add rule"}
-    </Button>
+    <SubmitButton disabled={disabled} idleIcon={<PlusIcon />} pendingLabel="Checking destination…">
+      Add rule
+    </SubmitButton>
     {limitReached ? (
       <p className="text-sm text-muted-foreground">
         Rule limit reached. Delete a rule to add another.
@@ -243,8 +239,6 @@ export const AddNotificationRuleForm = ({
   const [destination, setDestination] = useState("");
   const [onlyMajor, setOnlyMajor] = useState(false);
   const [events, setEvents] = useState<NotificationEventValue[]>(DEFAULT_NOTIFICATION_EVENTS);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
 
   const info = CHANNEL_INFO[channel];
   const isEmail = info.destination === "email";
@@ -252,12 +246,10 @@ export const AddNotificationRuleForm = ({
   const tagScoped = scope !== ALL;
   /** Tag-scoped rules support only releases: what the form shows is what gets sent. */
   const effectiveEvents = events.filter((event) => isEventAllowedForScope(event, tagScoped));
-  const hasError = error !== null && error !== "";
+  const errorKey = `${channel}\0${scope}\0${destination}\0${String(onlyMajor)}\0${effectiveEvents.join(",")}`;
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    startTransition(async () => {
+  const [actionState, formAction, pending] = useActionState(
+    async (): Promise<{ error: string; forKey: string } | null> => {
       const result = await createNotificationRuleAction({
         tagId: scope === ALL ? null : scope,
         channel,
@@ -269,9 +261,8 @@ export const AddNotificationRuleForm = ({
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return { error: result.error.message, forKey: errorKey };
       }
       const rule = result.data;
       const { label } = CHANNEL_INFO[channel];
@@ -290,12 +281,17 @@ export const AddNotificationRuleForm = ({
       setDestination("");
       setOnlyMajor(false);
       setEvents(DEFAULT_NOTIFICATION_EVENTS);
-    });
-  };
+      return null;
+    },
+    null,
+  );
+
+  const error = actionState !== null && actionState.forKey === errorKey ? actionState.error : null;
+  const hasError = error !== null && error !== "";
 
   return (
     <form
-      onSubmit={submit}
+      action={formAction}
       noValidate
       className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
       aria-labelledby="add-rule-heading"
@@ -317,7 +313,6 @@ export const AddNotificationRuleForm = ({
         onChannelChange={(next) => {
           setChannel(next);
           setDestination("");
-          setError(null);
         }}
         onScopeChange={setScope}
       />
@@ -371,7 +366,6 @@ export const AddNotificationRuleForm = ({
           isEmail,
           destination,
         })}
-        pending={pending}
         limitReached={limitReached}
       />
     </form>

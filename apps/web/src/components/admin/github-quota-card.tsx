@@ -27,18 +27,23 @@ export const GitHubQuotaCard = ({
   initialQuota: GitHubQuotaResult;
   minQuota: number;
 }) => {
-  const [quotaResult, setQuotaResult] = useState<GitHubQuotaResult>(initialQuota);
+  const [overrideQuota, setOverrideQuota] = useState<{
+    base: GitHubQuotaResult;
+    value: GitHubQuotaResult;
+  } | null>(null);
+  const quotaResult = overrideQuota?.base === initialQuota ? overrideQuota.value : initialQuota;
   const [pending, startTransition] = useTransition();
 
   const refresh = () => {
+    const baseQuota = initialQuota;
     startTransition(async () => {
       const result = await refreshGitHubQuotaAction();
       if (!result.ok) {
         toast.error("Could not refresh GitHub quota", { description: result.error.message });
-        setQuotaResult({ ok: false, error: result.error.message });
+        setOverrideQuota({ base: baseQuota, value: { ok: false, error: result.error.message } });
         return;
       }
-      setQuotaResult({ ok: true, data: result.data });
+      setOverrideQuota({ base: baseQuota, value: { ok: true, data: result.data } });
       toast.success("GitHub quota updated", {
         description: `${numberFormat.format(result.data.remaining)} of ${numberFormat.format(result.data.limit)} requests remaining.`,
       });

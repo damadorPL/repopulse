@@ -1,13 +1,12 @@
 "use client";
 
-import { LoaderCircleIcon, PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import { useActionState, useId, useState, useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { WatchedPathsPicker } from "@/components/repositories/watched-paths-picker";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -17,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Switch } from "@/components/ui/switch";
 import {
   COMMIT_PREFIX_MAX_LENGTH,
@@ -500,29 +500,16 @@ export const DependencySettingsForm = ({
 }) => {
   const router = useRouter();
   const id = useId();
-  const [form, setForm] = useState<DependencySettingsValues>(values);
+  const [form, setForm] = useState<DependencySettingsValues>(() => ({ ...values }));
   const [ageText, setAgeText] = useState(String(values.minReleaseAgeDays));
   const [prsText, setPrsText] = useState(String(values.maxOpenPrs));
   const [pathsDraft, setPathsDraft] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-
-  // Server data changed (saved here or elsewhere): start from it again.
-  const [saved, setSaved] = useState(values);
-  if (JSON.stringify(saved) !== JSON.stringify(values)) {
-    setSaved(values);
-    setForm(values);
-    setAgeText(String(values.minReleaseAgeDays));
-    setPrsText(String(values.maxOpenPrs));
-    setPathsDraft("");
-  }
 
   const set = <K extends keyof DependencySettingsValues>(
     key: K,
     value: DependencySettingsValues[K],
   ) => {
     setForm((current) => ({ ...current, [key]: value }));
-    setError(null);
   };
 
   const prMode = form.updateMode !== "NOTIFY";
@@ -531,18 +518,28 @@ export const DependencySettingsForm = ({
     .filter((path) => !manifestPathSet.has(path))
     .slice(0, 8);
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const diff = validateAndDiffDependencySettings(form, values, ageText, prsText, pathsDraft);
-    if (!diff.ok) {
-      setError(diff.error);
-      return;
-    }
-    if (Object.keys(diff.changed).length === 0) {
-      toast.info("Nothing changed");
-      return;
-    }
-    startTransition(async () => {
+  const [actionState, formAction, pending] = useActionState(
+    async (): Promise<{
+      error: string;
+      forForm: DependencySettingsValues;
+      forAge: string;
+      forPrs: string;
+      forDraft: string;
+    } | null> => {
+      const diff = validateAndDiffDependencySettings(form, values, ageText, prsText, pathsDraft);
+      if (!diff.ok) {
+        return {
+          error: diff.error,
+          forForm: form,
+          forAge: ageText,
+          forPrs: prsText,
+          forDraft: pathsDraft,
+        };
+      }
+      if (Object.keys(diff.changed).length === 0) {
+        toast.info("Nothing changed");
+        return null;
+      }
       const result = await updateDependencyProjectSettingsAction({
         projectId,
         ...diff.changed,
@@ -551,9 +548,14 @@ export const DependencySettingsForm = ({
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return {
+          error: result.error.message,
+          forForm: form,
+          forAge: ageText,
+          forPrs: prsText,
+          forDraft: pathsDraft,
+        };
       }
       setPathsDraft("");
       toast.success(`Settings of ${fullName} saved`, {
@@ -561,11 +563,22 @@ export const DependencySettingsForm = ({
           ? "Re-checking the project with the new policy…"
           : undefined,
       });
-    });
-  };
+      return null;
+    },
+    null,
+  );
+
+  const error =
+    actionState !== null &&
+    actionState.forForm === form &&
+    actionState.forAge === ageText &&
+    actionState.forPrs === prsText &&
+    actionState.forDraft === pathsDraft
+      ? actionState.error
+      : null;
 
   return (
-    <form onSubmit={submit} className="grid gap-5">
+    <form action={formAction} className="grid gap-5">
       <UpdatePolicySection
         id={id}
         form={form}
@@ -574,10 +587,7 @@ export const DependencySettingsForm = ({
         ageText={ageText}
         pending={pending}
         onSet={set}
-        onAgeTextChange={(value) => {
-          setAgeText(value);
-          setError(null);
-        }}
+        onAgeTextChange={setAgeText}
       />
 
       <PullRequestSection
@@ -587,10 +597,7 @@ export const DependencySettingsForm = ({
         prMode={prMode}
         pending={pending}
         onSet={set}
-        onPrsTextChange={(value) => {
-          setPrsText(value);
-          setError(null);
-        }}
+        onPrsTextChange={setPrsText}
       />
 
       <ScheduleAndManifestsSection
@@ -601,10 +608,7 @@ export const DependencySettingsForm = ({
         suggestions={suggestions}
         pending={pending}
         onSet={set}
-        onPathsDraftChange={(draft) => {
-          setPathsDraft(draft);
-          setError(null);
-        }}
+        onPathsDraftChange={setPathsDraft}
       />
 
       {error !== null && error !== "" ? (
@@ -613,10 +617,9 @@ export const DependencySettingsForm = ({
         </p>
       ) : null}
       <div>
-        <Button type="submit" size="sm" disabled={pending}>
-          {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
-          {pending ? "Saving…" : "Save settings"}
-        </Button>
+        <SubmitButton size="sm" pendingLabel="Saving…">
+          Save settings
+        </SubmitButton>
       </div>
     </form>
   );
@@ -637,32 +640,27 @@ export const IgnoreRulesEditor = ({
   const id = useId();
   const [name, setName] = useState("");
   const [versions, setVersions] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [removing, startRemove] = useTransition();
+  const inputKey = `${name}\0${versions}`;
 
-  const handleError = (code: string, message: string) => {
-    if (code === "UNAUTHORIZED") {
-      router.push("/login");
-    }
-    setError(message);
-    toast.error(message);
-  };
-
-  const add = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!name.trim()) {
-      setError("Enter a package name or pattern.");
-      return;
-    }
-    startTransition(async () => {
+  const [addError, formAction, adding] = useActionState(
+    async (): Promise<{ message: string; forInput: string } | null> => {
+      setRemoveError(null);
+      if (!name.trim()) {
+        return { message: "Enter a package name or pattern.", forInput: inputKey };
+      }
       const result = await ignoreDependencyAction({
         projectId,
         name: name.trim(),
         versions: versions.trim() || undefined,
       });
       if (!result.ok) {
-        handleError(result.error.code, result.error.message);
-        return;
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
+        toast.error(result.error.message);
+        return { message: result.error.message, forInput: inputKey };
       }
       setName("");
       setVersions("");
@@ -673,19 +671,25 @@ export const IgnoreRulesEditor = ({
         description = `${result.data.ignored} dependenc${result.data.ignored === 1 ? "y is" : "ies are"} now ignored.`;
       }
       toast.success("Ignore rule added", { description });
-    });
-  };
+      return null;
+    },
+    null,
+  );
 
   const remove = (rule: IgnoreRuleValue) => {
-    setError(null);
-    startTransition(async () => {
+    setRemoveError(null);
+    startRemove(async () => {
       const result = await removeIgnoreRuleAction({
         projectId,
         name: rule.name,
         versions: rule.versions,
       });
       if (!result.ok) {
-        handleError(result.error.code, result.error.message);
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
+        setRemoveError(result.error.message);
+        toast.error(result.error.message);
         return;
       }
       toast.success(`Removed “${formatIgnoreRule(rule)}”`, {
@@ -693,6 +697,9 @@ export const IgnoreRulesEditor = ({
       });
     });
   };
+
+  const error = (addError?.forInput === inputKey ? addError.message : null) ?? removeError;
+  const busy = adding || removing;
 
   return (
     <div className="grid gap-3">
@@ -716,7 +723,7 @@ export const IgnoreRulesEditor = ({
                 onClick={() => {
                   remove(rule);
                 }}
-                disabled={pending}
+                disabled={busy}
                 className="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
                 aria-label={`Remove ignore rule ${formatIgnoreRule(rule)}`}
               >
@@ -727,7 +734,7 @@ export const IgnoreRulesEditor = ({
         </ul>
       )}
       {rules.length < MAX_IGNORE_RULES ? (
-        <form onSubmit={add} className="flex flex-wrap items-end gap-2">
+        <form action={formAction} className="flex flex-wrap items-end gap-2">
           <div className="grid gap-1">
             <Label htmlFor={`${id}-name`} className="text-xs">
               Package or pattern
@@ -737,12 +744,12 @@ export const IgnoreRulesEditor = ({
               value={name}
               onChange={(event) => {
                 setName(event.target.value);
-                setError(null);
+                setRemoveError(null);
               }}
               placeholder="@types/*"
               className="h-8 w-48 font-mono text-xs"
               maxLength={214}
-              disabled={pending}
+              disabled={busy}
             />
           </div>
           <div className="grid gap-1">
@@ -754,18 +761,17 @@ export const IgnoreRulesEditor = ({
               value={versions}
               onChange={(event) => {
                 setVersions(event.target.value);
-                setError(null);
+                setRemoveError(null);
               }}
               placeholder=">=3"
               className="h-8 w-32 font-mono text-xs"
               maxLength={256}
-              disabled={pending}
+              disabled={busy}
             />
           </div>
-          <Button type="submit" size="sm" variant="outline" disabled={pending}>
-            {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <PlusIcon />}
+          <SubmitButton size="sm" variant="outline" disabled={busy} idleIcon={<PlusIcon />}>
             Add rule
-          </Button>
+          </SubmitButton>
         </form>
       ) : (
         <p className="text-xs text-muted-foreground">At most {MAX_IGNORE_RULES} rules.</p>

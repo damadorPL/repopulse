@@ -1,14 +1,13 @@
 "use client";
 
-import { CheckIcon, LoaderCircleIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
-import type { ReactNode, RefObject, SubmitEvent } from "react";
+import { useActionState, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import { toast } from "sonner";
 
 import { TagDot } from "@/components/feed/tag-pill";
 import { WatchedPathsPicker } from "@/components/repositories/watched-paths-picker";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -21,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { feedHref } from "@/lib/feed-filters";
 import { isExpandedCombobox } from "@/lib/repo-paths";
 import {
@@ -271,20 +271,11 @@ const AddRepoWatchedPathsSection = ({
   </div>
 );
 
-const AddRepoFooter = ({
-  disabled,
-  pending,
-  pendingLabel,
-}: {
-  disabled: boolean;
-  pending: boolean;
-  pendingLabel: string;
-}) => (
+const AddRepoFooter = ({ disabled, pendingLabel }: { disabled: boolean; pendingLabel: string }) => (
   <DialogFooter>
-    <Button type="submit" disabled={disabled}>
-      {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
-      {pending ? pendingLabel : "Add repository"}
-    </Button>
+    <SubmitButton disabled={disabled} pendingLabel={pendingLabel}>
+      Add repository
+    </SubmitButton>
   </DialogFooter>
 );
 
@@ -308,11 +299,9 @@ export const AddRepoModal = ({
   const [paths, setPaths] = useState<string[]>([]);
   const [pathsDraft, setPathsDraft] = useState("");
   const [tagIds, setTagIds] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [pathsError, setPathsError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
   const tracksReleases = trackMode !== "NONE";
   const tracksAnything = tracksSomething(trackMode, tracksPaths);
+  const errorKey = `${String(open)}\0${repo}\0${trackMode}\0${String(tracksPaths)}\0${paths.join("\n")}\0${pathsDraft}`;
 
   const reset = () => {
     setRepo(defaultRepo);
@@ -322,8 +311,6 @@ export const AddRepoModal = ({
     setPaths([]);
     setPathsDraft("");
     setTagIds([]);
-    setError(null);
-    setPathsError(null);
   };
 
   /** "Releases only" and "Releases + tags" exclude each other; "Files / folders" combines with either. */
@@ -333,7 +320,6 @@ export const AddRepoModal = ({
     } else {
       setTrackMode(checked ? key : "NONE");
     }
-    setPathsError(null);
   };
 
   const toggleTag = (id: string) => {
@@ -342,24 +328,24 @@ export const AddRepoModal = ({
     );
   };
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    setPathsError(null);
-    if (!tracksAnything) {
-      return;
-    }
-    let watchedPaths: string[] = [];
-    if (tracksPaths) {
-      // Include text typed but not yet added as a chip.
-      const validation = validateWatchedPaths([...paths, pathsDraft]);
-      if (!validation.ok) {
-        setPathsError(validation.message);
-        return;
+  const [actionState, formAction, pending] = useActionState(
+    async (): Promise<{
+      error: string | null;
+      pathsError: string | null;
+      forKey: string;
+    } | null> => {
+      if (!tracksAnything) {
+        return null;
       }
-      watchedPaths = validation.paths;
-    }
-    startTransition(async () => {
+      let watchedPaths: string[] = [];
+      if (tracksPaths) {
+        // Include text typed but not yet added as a chip.
+        const validation = validateWatchedPaths([...paths, pathsDraft]);
+        if (!validation.ok) {
+          return { error: null, pathsError: validation.message, forKey: errorKey };
+        }
+        watchedPaths = validation.paths;
+      }
       const result = await addRepositoryAction({
         repoUrlOrSlug: repo,
         // Commits have no pre-release flag.
@@ -373,9 +359,8 @@ export const AddRepoModal = ({
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return { error: result.error.message, pathsError: null, forKey: errorKey };
       }
       const { fullName, repositoryId } = result.data;
       toast.success(`Now tracking ${fullName}`, {
@@ -389,8 +374,14 @@ export const AddRepoModal = ({
       });
       setOpen(false);
       reset();
-    });
-  };
+      return null;
+    },
+    null,
+  );
+
+  const activeError = actionState !== null && actionState.forKey === errorKey ? actionState : null;
+  const error = activeError?.error ?? null;
+  const pathsError = activeError?.pathsError ?? null;
 
   const submitDisabled = isAddRepoSubmitDisabled({
     pending,
@@ -426,7 +417,7 @@ export const AddRepoModal = ({
           }
         }}
       >
-        <form onSubmit={submit} className="grid gap-5">
+        <form action={formAction} className="grid gap-5">
           <DialogHeader>
             <DialogTitle>Track a repository</DialogTitle>
             <DialogDescription>
@@ -450,14 +441,8 @@ export const AddRepoModal = ({
               paths={paths}
               pathsDraft={pathsDraft}
               pathsError={pathsError}
-              onPathsChange={(next) => {
-                setPaths(next);
-                setPathsError(null);
-              }}
-              onDraftChange={(next) => {
-                setPathsDraft(next);
-                setPathsError(null);
-              }}
+              onPathsChange={setPaths}
+              onDraftChange={setPathsDraft}
             />
           ) : null}
 
@@ -477,7 +462,6 @@ export const AddRepoModal = ({
 
           <AddRepoFooter
             disabled={submitDisabled}
-            pending={pending}
             pendingLabel={tracksReleases ? "Fetching releases…" : "Adding…"}
           />
         </form>

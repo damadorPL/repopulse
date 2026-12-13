@@ -3,7 +3,15 @@
 import { format } from "date-fns";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, use, useLayoutEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  ViewTransition,
+  startTransition,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { browser } from "react-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -237,7 +245,9 @@ export const ActivityGrid = ({
           </div>
         }
       >
-        <ClientActivityHeatmap repositoryId={repositoryId} items={filtered} />
+        <ViewTransition update="auto" default="none">
+          <ClientActivityHeatmap repositoryId={repositoryId} items={filtered} />
+        </ViewTransition>
       </Suspense>
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
@@ -253,7 +263,9 @@ export const ActivityGrid = ({
                 type="button"
                 aria-pressed={source === option.value}
                 onClick={() => {
-                  setSource(option.value);
+                  startTransition(() => {
+                    setSource(option.value);
+                  });
                 }}
                 className={cn(
                   "rounded-full border px-2 py-0.5 transition-colors",

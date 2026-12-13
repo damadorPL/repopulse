@@ -24,6 +24,60 @@ const DAY_MS = 86_400_000;
 const MONTH_MS = 30 * DAY_MS;
 const YEAR_MS = 365 * DAY_MS;
 
+let cachedNowMs: number | null = null;
+const clockListeners = new Set<() => void>();
+let clockInterval: ReturnType<typeof setInterval> | null = null;
+let listeningClockVisibility = false;
+
+const getClientMinuteNow = (): number => (cachedNowMs ??= Date.now());
+const getServerMinuteNow = (): null => null;
+
+const tickClock = (): void => {
+  const next = Date.now();
+  if (cachedNowMs !== next) {
+    cachedNowMs = next;
+    for (const listener of clockListeners) {
+      listener();
+    }
+  }
+};
+
+const handleClockVisibilityChange = (): void => {
+  if (typeof document !== "undefined" && document.visibilityState === "visible") {
+    tickClock();
+  }
+};
+
+const subscribeClientMinuteNow = (listener: () => void): (() => void) => {
+  clockListeners.add(listener);
+  if (clockListeners.size === 1) {
+    if (cachedNowMs !== null && Date.now() - cachedNowMs >= MINUTE_MS) {
+      cachedNowMs = Date.now();
+    }
+    clockInterval ??= setInterval(tickClock, MINUTE_MS);
+    if (!listeningClockVisibility && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleClockVisibilityChange);
+      listeningClockVisibility = true;
+    }
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0) {
+      if (clockInterval !== null) {
+        clearInterval(clockInterval);
+        clockInterval = null;
+      }
+      if (listeningClockVisibility && typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleClockVisibilityChange);
+        listeningClockVisibility = false;
+      }
+    }
+  };
+};
+
+const useClientMinuteNow = (): number | null =>
+  useSyncExternalStore(subscribeClientMinuteNow, getClientMinuteNow, getServerMinuteNow);
+
 const formatLocal = (value: Date, pattern: string): string => {
   const formatter = INTL_FORMATTERS[pattern];
   return formatter ? formatter.format(value) : format(value, pattern);
@@ -33,7 +87,7 @@ const formatLocal = (value: Date, pattern: string): string => {
  * Zero-allocation relative time formatter matching English distance strings without invoking
  * `date-fns` `formatDistanceToNow` across dozens of feed cards per render.
  */
-const formatRelativeTime = (value: Date, nowMs = Date.now()): string => {
+const formatRelativeTime = (value: Date, nowMs: number): string => {
   const diffMs = nowMs - value.getTime();
   const absMs = Math.abs(diffMs);
   const past = diffMs >= 0;
@@ -74,11 +128,12 @@ const useIsClient = (): boolean =>
  * to the viewer's localized timestamp on the client to avoid hydration mismatches.
  */
 export const RelativeTime = ({ date, className }: { date: Date | string; className?: string }) => {
-  const isClient = useIsClient();
+  const nowMs = useClientMinuteNow();
   const value = typeof date === "string" ? new Date(date) : date;
   const iso = value.toISOString();
   const utcFallback = `${iso.slice(0, 16).replace("T", " ")} UTC`;
-  const title = isClient ? formatLocal(value, "PPpp") : utcFallback;
+  const title = nowMs !== null ? formatLocal(value, "PPpp") : utcFallback;
+  const label = nowMs !== null ? formatRelativeTime(value, nowMs) : utcFallback;
 
   return (
     <time
@@ -87,7 +142,7 @@ export const RelativeTime = ({ date, className }: { date: Date | string; classNa
       className={cn("whitespace-nowrap", className)}
       suppressHydrationWarning
     >
-      {formatRelativeTime(value)}
+      {label}
     </time>
   );
 };

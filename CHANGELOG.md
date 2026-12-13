@@ -5,6 +5,14 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Modern React 19.3 patterns (`apps/web`)**: Migrated contexts to `use(...)`, adopted `use(browser(...))` + `<Suspense>` in `WatchedPathsPicker` and `ActivityStats`, refactored mutation forms to `useActionState` + `<form action>` + `<SubmitButton>`, added `useEffectEvent` + `startTransition` to `SseListener` and `DepsServicesRefresh`, wrapped `SearchBox` navigations in `useTransition`, added `<ViewTransition>` animations for feed filters, activity source filters, and dependency modal tabs, and keyed `DependencySettingsForm` and `TagEditForm` cleanly.
+
+### Fixed
+
+- **Reader drawer cache & client clocks (`apps/web`)**: Fixed `getOrFetchDrawerEntry` returning uncached wrapper promises from an `async` function and moved drawer cache helpers into `drawer-cache.ts` for Fast Refresh isolation; replaced render-time `Date.now()` in `RelativeTime` and frozen `useClientNow` snapshots with auto-refreshing `useSyncExternalStore` clocks.
+
 ## [0.9.9.8] — 2026-12-13 — Documentation, AGENTS.md, and Dockerignore sync
 
 ### Changed

@@ -2,7 +2,7 @@
 
 import { RefreshCwIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useTransition } from "react";
+import { useEffect, useEffectEvent, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,12 @@ export const DepsServicesRefresh = ({ workerRunning }: { workerRunning: boolean 
     });
   };
 
+  const triggerRefresh = useEffectEvent(() => {
+    startTransition(() => {
+      router.refresh();
+    });
+  });
+
   useEffect(() => {
     let pendingRefresh = false;
     const intervalMs = workerRunning ? POLL_RUNNING_MS : POLL_UNHEALTHY_MS;
@@ -35,17 +41,13 @@ export const DepsServicesRefresh = ({ workerRunning }: { workerRunning: boolean 
         return;
       }
       pendingRefresh = false;
-      startTransition(() => {
-        router.refresh();
-      });
+      triggerRefresh();
     };
 
     const onVisibilityChange = () => {
       if (pendingRefresh && document.visibilityState === "visible") {
         pendingRefresh = false;
-        startTransition(() => {
-          router.refresh();
-        });
+        triggerRefresh();
       }
     };
 
@@ -55,7 +57,7 @@ export const DepsServicesRefresh = ({ workerRunning }: { workerRunning: boolean 
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [router, workerRunning]);
+  }, [workerRunning]);
 
   return (
     <Button

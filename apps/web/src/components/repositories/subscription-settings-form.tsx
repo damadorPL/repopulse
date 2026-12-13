@@ -4,8 +4,8 @@ import { format } from "date-fns";
 import { BellOffIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useOptimistic, useState, useTransition } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import { useActionState, useId, useOptimistic, useState, useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { LocalDateTime } from "@/components/feed/relative-time";
@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SubmitButton } from "@/components/ui/submit-button";
 import {
   CURRENT_VERSION_MAX_LENGTH,
   isNotificationLevel,
@@ -204,7 +205,7 @@ const NoteRow = ({
   pending,
   error,
   onChange,
-  onSubmit,
+  onSave,
 }: {
   id: string;
   noteDraft: string;
@@ -212,37 +213,51 @@ const NoteRow = ({
   pending: boolean;
   error: FieldErrorState;
   onChange: (value: string) => void;
-  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
-}) => (
-  <Row
-    label="Note"
-    htmlFor={id}
-    hint="Only you see it. Shown on the repository card and included in the list search."
-  >
-    <form onSubmit={onSubmit} className="grid gap-2">
-      <textarea
-        id={id}
-        value={noteDraft}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-        maxLength={NOTE_MAX_LENGTH}
-        rows={3}
-        placeholder="Why you track it, what blocks an upgrade…"
-        className="min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
-      />
-      <div className="flex items-center gap-2">
-        <Button type="submit" size="sm" disabled={pending || !noteDirty}>
-          Save note
-        </Button>
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {noteDraft.length.toLocaleString("en")} / {NOTE_MAX_LENGTH.toLocaleString("en")}
-        </span>
-      </div>
-      <FieldError error={error} field="note" />
-    </form>
-  </Row>
-);
+  onSave: () => Promise<string | null>;
+}) => {
+  const [actionState, formAction] = useActionState(
+    async (): Promise<{ message: string; forDraft: string } | null> => {
+      const message = await onSave();
+      return message !== null ? { message, forDraft: noteDraft } : null;
+    },
+    null,
+  );
+  const noteError =
+    actionState !== null && actionState.forDraft === noteDraft
+      ? { field: "note", message: actionState.message }
+      : error;
+
+  return (
+    <Row
+      label="Note"
+      htmlFor={id}
+      hint="Only you see it. Shown on the repository card and included in the list search."
+    >
+      <form action={formAction} className="grid gap-2">
+        <textarea
+          id={id}
+          value={noteDraft}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+          maxLength={NOTE_MAX_LENGTH}
+          rows={3}
+          placeholder="Why you track it, what blocks an upgrade…"
+          className="min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
+        />
+        <div className="flex items-center gap-2">
+          <SubmitButton size="sm" disabled={pending || !noteDirty}>
+            Save note
+          </SubmitButton>
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+            {noteDraft.length.toLocaleString("en")} / {NOTE_MAX_LENGTH.toLocaleString("en")}
+          </span>
+        </div>
+        <FieldError error={noteError} field="note" />
+      </form>
+    </Row>
+  );
+};
 
 const MyVersionRow = ({
   id,
@@ -253,7 +268,7 @@ const MyVersionRow = ({
   pending,
   error,
   onChange,
-  onSubmit,
+  onSave,
   onClear,
 }: {
   id: string;
@@ -264,47 +279,67 @@ const MyVersionRow = ({
   pending: boolean;
   error: FieldErrorState;
   onChange: (value: string) => void;
-  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
+  onSave: () => Promise<string | null>;
   onClear: () => void;
-}) => (
-  <Row
-    anchorId="my-version"
-    label="My version"
-    htmlFor={id}
-    hint="The version you currently run. Marked as “Your version” in the feed, with newer releases labeled “Newer than yours” and your status shown on Tracked Repositories (filter by “My version”)."
-  >
-    <form onSubmit={onSubmit} className="flex flex-wrap items-center gap-2">
-      <Input
-        id={id}
-        value={versionDraft}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-        maxLength={CURRENT_VERSION_MAX_LENGTH}
-        placeholder="v2.4.1"
-        autoComplete="off"
-        spellCheck={false}
-        className="h-8 w-48 font-mono"
-      />
-      <Button type="submit" size="sm" disabled={pending || !versionDirty}>
-        Save
-      </Button>
-      {currentVersion !== null && currentVersion !== "" ? (
-        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onClear}>
-          Remove
-        </Button>
-      ) : null}
-      {currentVersion !== null && currentVersion !== "" ? (
-        <span className="text-sm text-muted-foreground">
-          {versionStatus
-            ? formatVersionStatus(versionStatus)
-            : "No stored release matches this version."}
-        </span>
-      ) : null}
-    </form>
-    <FieldError error={error} field="version" />
-  </Row>
-);
+}) => {
+  const [actionState, formAction, versionPending] = useActionState(
+    async (): Promise<{ message: string; forDraft: string } | null> => {
+      const message = await onSave();
+      return message !== null ? { message, forDraft: versionDraft } : null;
+    },
+    null,
+  );
+  const versionError =
+    actionState !== null && actionState.forDraft === versionDraft
+      ? { field: "version", message: actionState.message }
+      : error;
+
+  return (
+    <Row
+      anchorId="my-version"
+      label="My version"
+      htmlFor={id}
+      hint="The version you currently run. Marked as “Your version” in the feed, with newer releases labeled “Newer than yours” and your status shown on Tracked Repositories (filter by “My version”)."
+    >
+      <form action={formAction} className="flex flex-wrap items-center gap-2">
+        <Input
+          id={id}
+          value={versionDraft}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+          maxLength={CURRENT_VERSION_MAX_LENGTH}
+          placeholder="v2.4.1"
+          autoComplete="off"
+          spellCheck={false}
+          className="h-8 w-48 font-mono"
+        />
+        <SubmitButton size="sm" disabled={pending || !versionDirty}>
+          Save
+        </SubmitButton>
+        {currentVersion !== null && currentVersion !== "" ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending || versionPending}
+            onClick={onClear}
+          >
+            Remove
+          </Button>
+        ) : null}
+        {currentVersion !== null && currentVersion !== "" ? (
+          <span className="text-sm text-muted-foreground">
+            {versionStatus
+              ? formatVersionStatus(versionStatus)
+              : "No stored release matches this version."}
+          </span>
+        ) : null}
+      </form>
+      <FieldError error={versionError} field="version" />
+    </Row>
+  );
+};
 
 /**
  * The "Notifications & feed" section of the repository settings page: notification
@@ -355,39 +390,53 @@ export const SubscriptionSettingsForm = ({
   // Today in the viewer's time zone; derived on the client so SSR and hydration match.
   const minDate = clientNow ? dateInputValue(clientNow) : undefined;
 
-  const save = (field: string, patch: Patch, success: string, optimistic?: () => void) => {
+  const savePatch = async (
+    field: string,
+    patch: Patch,
+    success: string,
+    optimistic?: () => void,
+    inlineError = true,
+  ): Promise<string | null> => {
     setError(null);
-    startTransition(async () => {
-      optimistic?.();
-      const result = await updateSubscriptionSettingsAction({ subscriptionId, ...patch });
-      if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") {
-          router.push("/login");
-        }
-        setError({ field, message: result.error.message });
-        toast.error(result.error.message);
-        return;
+    optimistic?.();
+    const result = await updateSubscriptionSettingsAction({ subscriptionId, ...patch });
+    if (!result.ok) {
+      if (result.error.code === "UNAUTHORIZED") {
+        router.push("/login");
       }
-      toast.success(success);
+      if (inlineError) {
+        setError({ field, message: result.error.message });
+      }
+      toast.error(result.error.message);
+      return result.error.message;
+    }
+    toast.success(success);
+    return null;
+  };
+
+  const save = (field: string, patch: Patch, success: string, optimistic?: () => void) => {
+    startTransition(async () => {
+      await savePatch(field, patch, success, optimistic);
     });
   };
 
-  const submitNote = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    save(
+  const saveNote = (): Promise<string | null> =>
+    savePatch(
       "note",
       { note: noteDraft.trim() ? noteDraft : null },
       noteDraft.trim() ? "Note saved" : "Note removed",
+      undefined,
+      false,
     );
-  };
 
-  const submitVersion = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const saveVersion = (): Promise<string | null> => {
     const value = versionDraft.trim();
-    save(
+    return savePatch(
       "version",
       { currentVersion: value || null },
       value ? `Your version of ${fullName} is ${value}` : `Removed your version of ${fullName}`,
+      undefined,
+      false,
     );
   };
 
@@ -466,7 +515,7 @@ export const SubscriptionSettingsForm = ({
         pending={pending}
         error={error}
         onChange={setNoteDraft}
-        onSubmit={submitNote}
+        onSave={saveNote}
       />
 
       {tracksReleases ? (
@@ -479,7 +528,7 @@ export const SubscriptionSettingsForm = ({
           pending={pending}
           error={error}
           onChange={setVersionDraft}
-          onSubmit={submitVersion}
+          onSave={saveVersion}
           onClear={clearVersion}
         />
       ) : null}

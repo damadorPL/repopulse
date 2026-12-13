@@ -1,13 +1,20 @@
 "use client";
 
-import { LoaderCircleIcon, SearchIcon } from "lucide-react";
+import { SearchIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Activity, useDeferredValue, useId, useState, useTransition } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import {
+  Activity,
+  startTransition,
+  useActionState,
+  useDeferredValue,
+  useId,
+  useState,
+  ViewTransition,
+} from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { RepoAvatar } from "@/components/feed/repo-avatar";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -20,6 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { dependencyProjectHref } from "@/lib/dependency-list-filters";
 import { MAX_PROJECTS_PER_ADD, UPDATE_MODE_OPTIONS } from "@/lib/dependency-settings";
 import type { AddDependencySource, DepsUpdateModeValue } from "@/lib/dependency-settings";
@@ -384,14 +392,12 @@ const AddProjectsTabBar = ({
 const AddProjectsFooter = ({
   error,
   failures,
-  pending,
   sourceCount,
   limit,
   submitIdleLabel,
 }: {
   error: string | null;
   failures: AddDependencyProjectsResult["failed"];
-  pending: boolean;
   sourceCount: number;
   limit: number;
   submitIdleLabel: string;
@@ -405,10 +411,9 @@ const AddProjectsFooter = ({
     <AddProjectsFailures failures={failures} />
 
     <DialogFooter>
-      <Button type="submit" disabled={pending || sourceCount === 0 || limit === 0}>
-        {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
-        {pending ? "Adding…" : submitIdleLabel}
-      </Button>
+      <SubmitButton disabled={sourceCount === 0 || limit === 0} pendingLabel="Adding…">
+        {submitIdleLabel}
+      </SubmitButton>
     </DialogFooter>
     {limit === 0 ? (
       <p className="text-xs text-muted-foreground">
@@ -445,15 +450,13 @@ export const AddDependencyProjectsDialog = ({
   const [repo, setRepo] = useState("");
   const [updateMode, setUpdateMode] = useState<DepsUpdateModeValue>("NOTIFY");
   const [notifyNow, setNotifyNow] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [failures, setFailures] = useState<AddDependencyProjectsResult["failed"]>([]);
-  const [pending, startTransition] = useTransition();
 
   const limit = Math.max(0, Math.min(MAX_PROJECTS_PER_ADD, remaining));
   const sourceCount = countSelectedSources(tab, selected.length, repo);
   const single = sourceCount <= 1;
   const prModesAvailable = appConfigured && single;
   const effectiveMode = prModesAvailable ? updateMode : "NOTIFY";
+  const errorKey = `${String(open)}\0${tab}\0${selected.join(",")}\0${repo}`;
 
   const reset = () => {
     setSearch("");
@@ -461,12 +464,9 @@ export const AddDependencyProjectsDialog = ({
     setRepo("");
     setUpdateMode("NOTIFY");
     setNotifyNow(false);
-    setError(null);
-    setFailures([]);
   };
 
   const toggle = (subscriptionId: string, checked: boolean) => {
-    setError(null);
     setSelected((current) => {
       if (!checked) {
         return current.filter((id) => id !== subscriptionId);
@@ -479,7 +479,6 @@ export const AddDependencyProjectsDialog = ({
   };
 
   const toggleAll = (checked: boolean, visibleIds: string[]) => {
-    setError(null);
     if (!checked) {
       const visibleSet = new Set(visibleIds);
       setSelected((current) => current.filter((id) => !visibleSet.has(id)));
@@ -488,21 +487,25 @@ export const AddDependencyProjectsDialog = ({
     setSelected((current) => addVisibleUpToLimit(current, visibleIds, limit));
   };
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    setFailures([]);
-    let sources: AddDependencySource[] = [];
-    if (tab === "tracked") {
-      sources = selected.map((subscriptionId) => ({ subscriptionId }));
-    } else if (repo.trim().length > 0) {
-      sources = [{ repoUrlOrSlug: repo.trim() }];
-    }
-    if (sources.length === 0) {
-      setError(tab === "tracked" ? "Choose at least one repository." : "Enter a repository.");
-      return;
-    }
-    startTransition(async () => {
+  const [actionState, formAction, pending] = useActionState(
+    async (): Promise<{
+      error: string | null;
+      failures: AddDependencyProjectsResult["failed"];
+      forKey: string;
+    } | null> => {
+      let sources: AddDependencySource[] = [];
+      if (tab === "tracked") {
+        sources = selected.map((subscriptionId) => ({ subscriptionId }));
+      } else if (repo.trim().length > 0) {
+        sources = [{ repoUrlOrSlug: repo.trim() }];
+      }
+      if (sources.length === 0) {
+        return {
+          error: tab === "tracked" ? "Choose at least one repository." : "Enter a repository.",
+          failures: [],
+          forKey: errorKey,
+        };
+      }
       const result = await addDependencyProjectsAction({
         sources,
         updateMode: effectiveMode,
@@ -512,16 +515,14 @@ export const AddDependencyProjectsDialog = ({
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return { error: result.error.message, failures: [], forKey: errorKey };
       }
       notifyAddProjectsResult(result.data);
       const { added, existing, failed } = result.data;
       if (failed.length > 0) {
-        setFailures(failed);
         setSelected([]);
-        return;
+        return { error: null, failures: failed, forKey: errorKey };
       }
       setOpen(false);
       reset();
@@ -532,8 +533,13 @@ export const AddDependencyProjectsDialog = ({
       } else if (existing.length === 1 && added.length === 0 && firstExisting !== undefined) {
         router.push(dependencyProjectHref(firstExisting.fullName));
       }
-    });
-  };
+      return null;
+    },
+    null,
+  );
+
+  const error = actionState !== null && actionState.forKey === errorKey ? actionState.error : null;
+  const failures = open && actionState !== null ? actionState.failures : [];
 
   const submitIdleLabel = sourceCount > 1 ? `Add ${plural(sourceCount, "project")}` : "Add project";
 
@@ -559,38 +565,36 @@ export const AddDependencyProjectsDialog = ({
             which dependencies are outdated.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} className="grid gap-4">
+        <form action={formAction} className="grid gap-4">
           <AddProjectsTabBar
             ids={ids}
             tab={tab}
             onSelectTab={(nextTab) => {
-              setTab(nextTab);
-              setError(null);
+              startTransition(() => {
+                setTab(nextTab);
+              });
             }}
           />
 
-          <Activity mode={tab === "tracked" ? "visible" : "hidden"}>
-            <TrackedReposTabPanel
-              ids={ids}
-              subscriptions={subscriptions}
-              search={search}
-              onSearchChange={setSearch}
-              selected={selected}
-              limit={limit}
-              onToggle={toggle}
-              onToggleAll={toggleAll}
-            />
-          </Activity>
-          <Activity mode={tab === "url" ? "visible" : "hidden"}>
-            <RepoUrlTabPanel
-              ids={ids}
-              repo={repo}
-              onRepoChange={(value) => {
-                setRepo(value);
-                setError(null);
-              }}
-            />
-          </Activity>
+          <ViewTransition enter="auto" exit="auto" default="none">
+            <Activity mode={tab === "tracked" ? "visible" : "hidden"}>
+              <TrackedReposTabPanel
+                ids={ids}
+                subscriptions={subscriptions}
+                search={search}
+                onSearchChange={setSearch}
+                selected={selected}
+                limit={limit}
+                onToggle={toggle}
+                onToggleAll={toggleAll}
+              />
+            </Activity>
+          </ViewTransition>
+          <ViewTransition enter="auto" exit="auto" default="none">
+            <Activity mode={tab === "url" ? "visible" : "hidden"}>
+              <RepoUrlTabPanel ids={ids} repo={repo} onRepoChange={setRepo} />
+            </Activity>
+          </ViewTransition>
 
           <UpdateModeFieldset
             ids={ids}
@@ -621,7 +625,6 @@ export const AddDependencyProjectsDialog = ({
           <AddProjectsFooter
             error={error}
             failures={failures}
-            pending={pending}
             sourceCount={sourceCount}
             limit={limit}
             submitIdleLabel={submitIdleLabel}

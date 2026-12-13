@@ -1,8 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useOptimistic, useState, useTransition } from "react";
-import type { SubmitEvent } from "react";
+import { useActionState, useId, useOptimistic, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -14,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Switch } from "@/components/ui/switch";
 import { isTrackMode, PATHS_OPTION, TRACK_MODE_OPTIONS } from "@/lib/track-modes";
 import type { TrackModeValue } from "@/lib/track-modes";
@@ -61,7 +61,7 @@ const WatchedPathsForm = ({
   pending,
   onPathsChange,
   onDraftChange,
-  onSubmit,
+  formAction,
   onCancel,
 }: {
   pathsId: string;
@@ -74,12 +74,12 @@ const WatchedPathsForm = ({
   pending: boolean;
   onPathsChange: (next: string[]) => void;
   onDraftChange: (next: string) => void;
-  onSubmit: (event: SubmitEvent<HTMLFormElement>) => void;
+  formAction: (formData: FormData) => void;
   onCancel: () => void;
 }) => {
   const idleSubmitLabel = enabling ? "Save and watch" : "Save paths";
   return (
-    <form onSubmit={onSubmit} className="grid gap-2">
+    <form action={formAction} className="grid gap-2">
       <Label htmlFor={pathsId} className="sr-only">
         Watched files and folders
       </Label>
@@ -98,13 +98,13 @@ const WatchedPathsForm = ({
         every file inside it.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="submit"
+        <SubmitButton
           size="sm"
           disabled={pending || !dirty || (paths.length === 0 && !draft.trim())}
+          pendingLabel="Saving…"
         >
-          {pending ? "Saving…" : idleSubmitLabel}
-        </Button>
+          {idleSubmitLabel}
+        </SubmitButton>
         {dirty ? (
           <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onCancel}>
             Cancel
@@ -138,6 +138,54 @@ const PrereleaseToggleRow = ({
   </div>
 );
 
+const buildWatchedPathsKey = (
+  paths: readonly string[],
+  draft: string,
+  enabling: { mode: TrackModeValue | null } | null,
+): string => `${paths.join("\n")}\0${draft}\0${enabling ? (enabling.mode ?? "on") : "off"}`;
+
+const ReleaseModeRow = ({
+  id,
+  value,
+  pending,
+  enablingNone,
+  hint,
+  onChange,
+}: {
+  id: string;
+  value: TrackModeValue;
+  pending: boolean;
+  enablingNone: boolean;
+  hint: string | undefined;
+  onChange: (value: string) => void;
+}) => (
+  <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
+    <div>
+      <Label htmlFor={id}>Releases</Label>
+      <p className="mt-1 text-xs text-muted-foreground">
+        What the feed shows of this repository&apos;s releases.
+      </p>
+    </div>
+    <div className="grid gap-1.5">
+      <Select value={value} onValueChange={onChange} disabled={pending}>
+        <SelectTrigger id={id} className="w-full sm:w-64">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {TRACK_MODE_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">
+        {enablingNone ? "Add watched paths below to save “No releases”." : hint}
+      </p>
+    </div>
+  </div>
+);
+
 /**
  * The Tracking section of the repository settings page: release mode, "Files / folders"
  * with the watched paths editor inline, and "Include pre-releases". Saves via
@@ -167,7 +215,6 @@ export const TrackingSettings = ({
   const [enabling, setEnabling] = useState<{ mode: TrackModeValue | null } | null>(null);
   const [paths, setPaths] = useState<string[]>(watchedPaths);
   const [draft, setDraft] = useState("");
-  const [pathsError, setPathsError] = useState<string | null>(null);
   const modeId = useId();
   const pathsId = useId();
   const pathsSwitchId = useId();
@@ -183,30 +230,36 @@ export const TrackingSettings = ({
 
   const editorOpen = optimistic.trackPaths || enabling !== null;
 
-  const handleError = (code: string, message: string, inline: boolean) => {
+  const handleError = (code: string, message: string) => {
     if (code === "UNAUTHORIZED") {
       router.push("/login");
-    }
-    if (inline) {
-      setPathsError(message);
     }
     toast.error(message);
   };
 
+  const saveTracking = async (
+    next: Tracking,
+    nextPaths?: string[],
+    onDone?: () => void,
+  ): Promise<string | null> => {
+    setOptimistic(next);
+    const result = await updateTrackModeAction({
+      subscriptionId,
+      ...next,
+      ...(nextPaths ? { watchedPaths: nextPaths } : {}),
+    });
+    if (!result.ok) {
+      handleError(result.error.code, result.error.message);
+      return result.error.message;
+    }
+    onDone?.();
+    notifyTrackingImports(fullName, result.data);
+    return null;
+  };
+
   const save = (next: Tracking, nextPaths?: string[], onDone?: () => void) => {
     startTransition(async () => {
-      setOptimistic(next);
-      const result = await updateTrackModeAction({
-        subscriptionId,
-        ...next,
-        ...(nextPaths ? { watchedPaths: nextPaths } : {}),
-      });
-      if (!result.ok) {
-        handleError(result.error.code, result.error.message, Boolean(nextPaths));
-        return;
-      }
-      onDone?.();
-      notifyTrackingImports(fullName, result.data);
+      await saveTracking(next, nextPaths, onDone);
     });
   };
 
@@ -217,14 +270,12 @@ export const TrackingSettings = ({
     // "No releases" alone would track nothing: ask for paths first.
     if (value === "NONE" && !optimistic.trackPaths) {
       setEnabling({ mode: "NONE" });
-      setPathsError(null);
       return;
     }
     save({ ...optimistic, trackMode: value });
   };
 
   const togglePaths = (checked: boolean) => {
-    setPathsError(null);
     if (checked) {
       setEnabling({ mode: null });
       setPaths(watchedPaths);
@@ -238,22 +289,32 @@ export const TrackingSettings = ({
     save({ ...optimistic, trackPaths: false });
   };
 
-  const submitPaths = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    // Include text typed but not yet added as a chip.
-    const validation = validateWatchedPaths([...paths, draft]);
-    if (!validation.ok) {
-      setPathsError(validation.message);
-      return;
-    }
-    save(
-      { trackMode: enabling?.mode ?? optimistic.trackMode, trackPaths: true },
-      validation.paths,
-      () => {
-        setEnabling(null);
-      },
-    );
-  };
+  const pathsKey = buildWatchedPathsKey(paths, draft, enabling);
+
+  const [pathsActionState, pathsFormAction, pathsPending] = useActionState(
+    async (): Promise<{ error: string; forKey: string } | null> => {
+      // Include text typed but not yet added as a chip.
+      const validation = validateWatchedPaths([...paths, draft]);
+      if (!validation.ok) {
+        return { error: validation.message, forKey: pathsKey };
+      }
+      const error = await saveTracking(
+        { trackMode: enabling?.mode ?? optimistic.trackMode, trackPaths: true },
+        validation.paths,
+        () => {
+          setEnabling(null);
+        },
+      );
+      return error !== null ? { error, forKey: pathsKey } : null;
+    },
+    null,
+  );
+
+  const pathsError =
+    pathsActionState !== null && pathsActionState.forKey === pathsKey
+      ? pathsActionState.error
+      : null;
+  const anyPending = pending || pathsPending;
 
   const togglePrereleases = (checked: boolean) => {
     startTransition(async () => {
@@ -263,7 +324,7 @@ export const TrackingSettings = ({
         includePrereleases: checked,
       });
       if (!result.ok) {
-        handleError(result.error.code, result.error.message, false);
+        handleError(result.error.code, result.error.message);
         return;
       }
       toast.success(
@@ -280,37 +341,14 @@ export const TrackingSettings = ({
 
   return (
     <div className="grid gap-5">
-      <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
-        <div>
-          <Label htmlFor={modeId}>Releases</Label>
-          <p className="mt-1 text-xs text-muted-foreground">
-            What the feed shows of this repository&apos;s releases.
-          </p>
-        </div>
-        <div className="grid gap-1.5">
-          <Select
-            value={enabling?.mode ?? optimistic.trackMode}
-            onValueChange={changeMode}
-            disabled={pending}
-          >
-            <SelectTrigger id={modeId} className="w-full sm:w-64">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {TRACK_MODE_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">
-            {enabling?.mode === "NONE"
-              ? "Add watched paths below to save “No releases”."
-              : modeOption?.hint}
-          </p>
-        </div>
-      </div>
+      <ReleaseModeRow
+        id={modeId}
+        value={enabling?.mode ?? optimistic.trackMode}
+        pending={anyPending}
+        enablingNone={enabling?.mode === "NONE"}
+        hint={modeOption?.hint}
+        onChange={changeMode}
+      />
 
       <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
         <div>
@@ -319,7 +357,7 @@ export const TrackingSettings = ({
               id={pathsSwitchId}
               checked={editorOpen}
               onCheckedChange={togglePaths}
-              disabled={pending || pathsLocked}
+              disabled={anyPending || pathsLocked}
             />
             <Label htmlFor={pathsSwitchId}>{PATHS_OPTION.label}</Label>
           </div>
@@ -338,21 +376,14 @@ export const TrackingSettings = ({
             draft={draft}
             pathsError={pathsError}
             dirty={dirty}
-            pending={pending}
-            onPathsChange={(next) => {
-              setPaths(next);
-              setPathsError(null);
-            }}
-            onDraftChange={(next) => {
-              setDraft(next);
-              setPathsError(null);
-            }}
-            onSubmit={submitPaths}
+            pending={anyPending}
+            onPathsChange={setPaths}
+            onDraftChange={setDraft}
+            formAction={pathsFormAction}
             onCancel={() => {
               setEnabling(null);
               setPaths(watchedPaths);
               setDraft("");
-              setPathsError(null);
             }}
           />
         ) : (
@@ -364,7 +395,7 @@ export const TrackingSettings = ({
         <PrereleaseToggleRow
           id={prereleaseId}
           checked={prereleases}
-          pending={pending}
+          pending={anyPending}
           onChange={togglePrereleases}
         />
       )}

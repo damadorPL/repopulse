@@ -11,8 +11,9 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent, RefObject } from "react";
+import { Component, Suspense, use, useDeferredValue, useEffect, useId, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
+import { browser } from "react-dom";
 
 import type { RepoTree } from "@repopulse/github";
 
@@ -35,16 +36,24 @@ import {
   WATCHED_PATHS_PLACEHOLDER,
 } from "@/lib/watched-paths";
 import { listRepositoryPathsAction } from "@/server/actions/repositories";
-import type { ActionResult } from "@/server/actions/repositories";
 
 const SUGGESTION_LIMIT = 8;
 /** Rows rendered per folder in the browser; larger folders are searched instead. */
 const BROWSER_ROW_LIMIT = 300;
 const TREE_CACHE_TTL_MS = 5 * 60_000;
 
+const CLIENT_TREE_FETCH = browser("Repository file tree loads in the browser");
+
 // ---- Repository tree loading -------------------------------------------------------------
 
-const treeCache = new Map<string, { at: number; promise: Promise<ActionResult<RepoTree>> }>();
+class TreeFetchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TreeFetchError";
+  }
+}
+
+const treeCache = new Map<string, { at: number; promise: Promise<TreeState> }>();
 
 const trimTrailingSlash = (value: string): string => {
   let end = value.length;
@@ -62,74 +71,66 @@ const treeKey = (repo: string): string =>
       .replace(/\.git$/u, ""),
   );
 
-/** One request per repository per few minutes, shared by every picker on the page. Failures aren't cached. */
-const loadTree = async (repo: string): Promise<ActionResult<RepoTree>> => {
-  const key = treeKey(repo);
-  const cached = treeCache.get(key);
-  if (cached && Date.now() - cached.at < TREE_CACHE_TTL_MS) {
-    return await cached.promise;
-  }
-  const promise = (async (): Promise<ActionResult<RepoTree>> => {
-    try {
-      const result = await listRepositoryPathsAction({ repoUrlOrSlug: repo });
-      if (!result.ok) {
-        treeCache.delete(key);
-      }
-      return result;
-    } catch (error: unknown) {
-      treeCache.delete(key);
-      throw error;
-    }
-  })();
-  treeCache.set(key, { at: Date.now(), promise });
-  return await promise;
-};
-
 type TreeState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "ready"; tree: RepoTree; index: RepoPathIndex }
   | { status: "error"; message: string };
 
-const useRepoTree = (repo: string | null, debounceMs: number): TreeState => {
-  const key = repo !== null && repo !== "" && looksLikeRepository(repo) ? treeKey(repo) : null;
-  const [loaded, setLoaded] = useState<{ key: string; state: TreeState } | null>(null);
+/** One request per repository per few minutes, shared by every picker on the page. Failures aren't cached. */
+const getTreePromise = (repo: string): Promise<TreeState> => {
+  const key = treeKey(repo);
+  const cached = treeCache.get(key);
+  if (cached && Date.now() - cached.at < TREE_CACHE_TTL_MS) {
+    return cached.promise;
+  }
+  const promise = (async (): Promise<TreeState> => {
+    try {
+      const result = await listRepositoryPathsAction({ repoUrlOrSlug: repo });
+      if (!result.ok) {
+        treeCache.delete(key);
+        throw new TreeFetchError(result.error.message);
+      }
+      return {
+        status: "ready",
+        tree: result.data,
+        index: buildRepoPathIndex(result.data),
+      };
+    } catch (error: unknown) {
+      treeCache.delete(key);
+      if (error instanceof TreeFetchError) {
+        throw error;
+      }
+      throw new TreeFetchError("Could not reach the server.");
+    }
+  })();
+  treeCache.set(key, { at: Date.now(), promise });
+  return promise;
+};
+
+const useDebouncedRepo = (repo: string | null, debounceMs: number): string | null => {
+  const normalized = repo !== null && repo !== "" && looksLikeRepository(repo) ? repo : null;
+  const [debounced, setDebounced] = useState<string | null>(null);
 
   useEffect(() => {
-    if (key === null || repo === null || repo === "") {
+    if (debounceMs <= 0 || normalized === null) {
       return;
     }
-    let cancelled = false;
     const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const result = await loadTree(repo);
-          if (cancelled) {
-            return;
-          }
-          setLoaded({
-            key,
-            state: result.ok
-              ? { status: "ready", tree: result.data, index: buildRepoPathIndex(result.data) }
-              : { status: "error", message: result.error.message },
-          });
-        } catch {
-          if (!cancelled) {
-            setLoaded({ key, state: { status: "error", message: "Could not reach the server." } });
-          }
-        }
-      })();
+      setDebounced(normalized);
     }, debounceMs);
     return () => {
-      cancelled = true;
       clearTimeout(timer);
     };
-  }, [key, repo, debounceMs]);
+  }, [normalized, debounceMs]);
 
-  if (key === null) {
-    return { status: "idle" };
+  if (debounceMs <= 0) {
+    return normalized;
   }
-  return loaded?.key === key ? loaded.state : { status: "loading" };
+  if (normalized === null || debounced === null) {
+    return null;
+  }
+  return treeKey(debounced) === treeKey(normalized) ? normalized : null;
 };
 
 // ---- Picker helpers & subcomponents ------------------------------------------------------
@@ -717,7 +718,7 @@ const PathComboboxRow = ({
   onToggleBrowse,
 }: {
   id: string;
-  inputRef: RefObject<HTMLInputElement | null>;
+  inputRef: Ref<HTMLInputElement>;
   draft: string;
   showList: boolean;
   listId: string;
@@ -790,78 +791,78 @@ const PathComboboxRow = ({
   </div>
 );
 
-/**
- * Chips + autocomplete input + folder browser for the watched paths of "Files / folders" tracking.
- * Suggestions come from the repository's default branch (`listRepositoryPathsAction`); any valid
- * path can still be typed, so a missing tree, a GitHub error or a path that doesn't exist yet never
- * blocks the form. `draft` is the uncommitted text: forms should include it when submitting.
- */
-export const WatchedPathsPicker = ({
+type WatchedPathsPickerContentProps = {
+  id: string;
+  repo: string | null;
+  paths: string[];
+  draft: string;
+  deferredQuery: string;
+  error?: string | null | undefined;
+  describedBy?: string | undefined;
+  listId: string;
+  browserId: string;
+  statusId: string;
+  errorId: string;
+  tree: TreeState;
+  listOpen: boolean;
+  active: number;
+  browsing: boolean;
+  folder: string;
+  localError: string | null;
+  inputRef: Ref<HTMLInputElement>;
+  onSetListOpen: (open: boolean) => void;
+  onSetActive: (updater: number | ((current: number) => number)) => void;
+  onSetBrowsing: (updater: (open: boolean) => boolean) => void;
+  onSetFolder: (folder: string) => void;
+  onSetLocalError: (error: string | null) => void;
+  onPathsChange: (paths: string[]) => void;
+  onDraftChange: (draft: string) => void;
+};
+
+const WatchedPathsPickerContent = ({
   id,
   repo,
   paths,
-  onPathsChange,
   draft,
-  onDraftChange,
+  deferredQuery,
   error,
-  autoFocus = false,
-  debounceMs = 0,
   describedBy,
-}: {
-  /** Id of the text input, for the `<Label htmlFor>`. */
-  id: string;
-  /** `owner/repo` or a GitHub URL; `null` while unknown. */
-  repo: string | null;
-  paths: string[];
-  onPathsChange: (paths: string[]) => void;
-  draft: string;
-  onDraftChange: (draft: string) => void;
-  /** An error from the parent (e.g. the Server Action); shown when the picker has none of its own. */
-  error?: string | null;
-  autoFocus?: boolean;
-  /** Wait this long after `repo` changes before loading its tree (typing in the repository field). */
-  debounceMs?: number;
-  /** Ids of extra help text for the input. */
-  describedBy?: string;
-}) => {
-  const uid = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listId = `${uid}-suggestions`;
-  const browserId = `${uid}-browser`;
-  const statusId = `${uid}-status`;
-  const errorId = `${uid}-error`;
-  const tree = useRepoTree(repo, debounceMs);
+  listId,
+  browserId,
+  statusId,
+  errorId,
+  tree,
+  listOpen,
+  active,
+  browsing,
+  folder,
+  localError,
+  inputRef,
+  onSetListOpen,
+  onSetActive,
+  onSetBrowsing,
+  onSetFolder,
+  onSetLocalError,
+  onPathsChange,
+  onDraftChange,
+}: WatchedPathsPickerContentProps) => {
   const index = tree.status === "ready" ? tree.index : null;
-
-  useEffect(() => {
-    if (autoFocus) {
-      inputRef.current?.focus();
-    }
-  }, [autoFocus]);
-
-  const [listOpen, setListOpen] = useState(false);
-  const [active, setActive] = useState(-1);
-  const [browsing, setBrowsing] = useState(false);
-  const [folder, setFolder] = useState("");
-  const [localError, setLocalError] = useState<string | null>(null);
-
   const atMax = paths.length >= MAX_WATCHED_PATHS;
-  const query = draft.trim().replace(/^(?:\.\/|\/)+/u, "");
-  const options = buildPathOptions(index, query, normalizeWatchedPath(draft), paths);
+  const options = buildPathOptions(index, deferredQuery, normalizeWatchedPath(draft), paths);
   const showList = listOpen && options.length > 0;
   const activeOption = getActiveOption(showList, active, options);
 
   const changePaths = (next: string[]) => {
-    setLocalError(null);
+    onSetLocalError(null);
     onPathsChange(next);
   };
 
   const changeDraft = (next: string) => {
-    setLocalError(null);
+    onSetLocalError(null);
     onDraftChange(next);
-    setListOpen(true);
+    onSetListOpen(true);
     // Highlight the best match while typing; nothing for an empty query (Enter submits the form).
-    setActive(next.trim() ? 0 : -1);
+    onSetActive(next.trim() ? 0 : -1);
   };
 
   /** Commits typed or pasted text (comma- or newline-separated). Invalid entries stay in the field. */
@@ -871,8 +872,8 @@ export const WatchedPathsPicker = ({
       onPathsChange(nextPaths);
     }
     onDraftChange(rejectedText);
-    setLocalError(message);
-    setActive(-1);
+    onSetLocalError(message);
+    onSetActive(-1);
   };
 
   const choose = (option: Option) => {
@@ -892,7 +893,7 @@ export const WatchedPathsPicker = ({
     }
     const result = addWatchedPath(paths, entry.path);
     if ("error" in result) {
-      setLocalError(result.error);
+      onSetLocalError(result.error);
     } else {
       changePaths(result.paths);
     }
@@ -934,8 +935,8 @@ export const WatchedPathsPicker = ({
             showList,
             draft,
             paths,
-            setListOpen,
-            setActive,
+            setListOpen: onSetListOpen,
+            setActive: onSetActive,
             choose,
             commitText,
             changeDraft,
@@ -943,14 +944,14 @@ export const WatchedPathsPicker = ({
           });
         }}
         onFocus={() => {
-          setListOpen(true);
+          onSetListOpen(true);
         }}
         onBlur={() => {
-          setListOpen(false);
+          onSetListOpen(false);
         }}
         onPasteText={commitText}
         onToggleBrowse={() => {
-          setBrowsing((open) => !open);
+          onSetBrowsing((open) => !open);
         }}
       />
 
@@ -959,8 +960,8 @@ export const WatchedPathsPicker = ({
           listId={listId}
           options={options}
           active={active}
-          query={query}
-          onSetActive={setActive}
+          query={deferredQuery}
+          onSetActive={onSetActive}
           onChoose={choose}
         />
       ) : null}
@@ -973,7 +974,7 @@ export const WatchedPathsPicker = ({
           index={index}
           paths={paths}
           atMax={atMax}
-          onSetFolder={setFolder}
+          onSetFolder={onSetFolder}
           onToggleEntry={toggleEntry}
         />
       ) : null}
@@ -986,5 +987,136 @@ export const WatchedPathsPicker = ({
         </p>
       ) : null}
     </div>
+  );
+};
+
+class TreeErrorBoundary extends Component<
+  { renderFallback: (message: string) => ReactNode; children: ReactNode },
+  { errorMessage: string | null }
+> {
+  override state = { errorMessage: null as string | null };
+
+  static getDerivedStateFromError(error: unknown): { errorMessage: string } {
+    return {
+      errorMessage: error instanceof Error ? error.message : "Could not reach the server.",
+    };
+  }
+
+  override render(): ReactNode {
+    if (this.state.errorMessage !== null) {
+      return this.props.renderFallback(this.state.errorMessage);
+    }
+    return this.props.children;
+  }
+}
+
+const ClientTreePicker = ({
+  activeRepo,
+  ...contentProps
+}: Omit<WatchedPathsPickerContentProps, "tree"> & { activeRepo: string }) => {
+  use(CLIENT_TREE_FETCH);
+  const tree = use(getTreePromise(activeRepo));
+  return <WatchedPathsPickerContent {...contentProps} tree={tree} />;
+};
+
+/**
+ * Chips + autocomplete input + folder browser for the watched paths of "Files / folders" tracking.
+ * Suggestions come from the repository's default branch (`listRepositoryPathsAction`); any valid
+ * path can still be typed, so a missing tree, a GitHub error or a path that doesn't exist yet never
+ * blocks the form. `draft` is the uncommitted text: forms should include it when submitting.
+ */
+export const WatchedPathsPicker = ({
+  id,
+  repo,
+  paths,
+  onPathsChange,
+  draft,
+  onDraftChange,
+  error,
+  autoFocus = false,
+  debounceMs = 0,
+  describedBy,
+}: {
+  /** Id of the text input, for the `<Label htmlFor>`. */
+  id: string;
+  /** `owner/repo` or a GitHub URL; `null` while unknown. */
+  repo: string | null;
+  paths: string[];
+  onPathsChange: (paths: string[]) => void;
+  draft: string;
+  onDraftChange: (draft: string) => void;
+  /** An error from the parent (e.g. the Server Action); shown when the picker has none of its own. */
+  error?: string | null;
+  autoFocus?: boolean;
+  /** Wait this long after `repo` changes before loading its tree (typing in the repository field). */
+  debounceMs?: number;
+  /** Ids of extra help text for the input. */
+  describedBy?: string;
+}) => {
+  const uid = useId();
+  const [listOpen, setListOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [browsing, setBrowsing] = useState(false);
+  const [folder, setFolder] = useState("");
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const query = draft.trim().replace(/^(?:\.\/|\/)+/u, "");
+  const deferredQuery = useDeferredValue(query);
+  const normalizedRepo = repo !== null && repo !== "" && looksLikeRepository(repo) ? repo : null;
+  const activeRepo = useDebouncedRepo(repo, debounceMs);
+
+  const setInputRef = (node: HTMLInputElement | null): void => {
+    if (autoFocus && node !== null) {
+      node.focus();
+    }
+  };
+
+  const sharedProps: Omit<WatchedPathsPickerContentProps, "tree"> = {
+    id,
+    repo,
+    paths,
+    draft,
+    deferredQuery,
+    error,
+    describedBy,
+    listId: `${uid}-suggestions`,
+    browserId: `${uid}-browser`,
+    statusId: `${uid}-status`,
+    errorId: `${uid}-error`,
+    listOpen,
+    active,
+    browsing,
+    folder,
+    localError,
+    inputRef: setInputRef,
+    onSetListOpen: setListOpen,
+    onSetActive: setActive,
+    onSetBrowsing: setBrowsing,
+    onSetFolder: setFolder,
+    onSetLocalError: setLocalError,
+    onPathsChange,
+    onDraftChange,
+  };
+
+  if (normalizedRepo === null) {
+    return <WatchedPathsPickerContent {...sharedProps} tree={{ status: "idle" }} />;
+  }
+  if (activeRepo === null) {
+    return <WatchedPathsPickerContent {...sharedProps} tree={{ status: "loading" }} />;
+  }
+
+  return (
+    <TreeErrorBoundary
+      key={treeKey(activeRepo)}
+      renderFallback={(message) => (
+        <WatchedPathsPickerContent {...sharedProps} tree={{ status: "error", message }} />
+      )}
+    >
+      <Suspense
+        fallback={<WatchedPathsPickerContent {...sharedProps} tree={{ status: "loading" }} />}
+      >
+        <ClientTreePicker {...sharedProps} activeRepo={activeRepo} />
+      </Suspense>
+    </TreeErrorBoundary>
   );
 };

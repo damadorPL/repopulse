@@ -3,8 +3,7 @@
 import { LoaderCircleIcon, RotateCcwIcon, SaveIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import type { SubmitEvent } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { RelativeTime } from "@/components/feed/relative-time";
@@ -13,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { repositorySettingsHref } from "@/lib/repo-list-filters";
 import { cn } from "@/lib/utils";
 import {
@@ -450,14 +450,21 @@ export const BackfillSettingsForm = ({
   reapplyCandidates?: number;
 }) => {
   const router = useRouter();
+  const [prevSettings, setPrevSettings] = useState(settings);
   const [saved, setSaved] = useState(settings);
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings));
-  const [error, setError] = useState<string | null>(null);
-  const [saving, startSaving] = useTransition();
 
   const byKey = new Map(saved.map((s) => [s.key, s]));
   const savedDraft = toDraft(saved);
   const dirty = ALL_KEYS.some((key) => draft[key].trim() !== savedDraft[key]);
+
+  if (settings !== prevSettings) {
+    setPrevSettings(settings);
+    setSaved(settings);
+    if (!dirty) {
+      setDraft(toDraft(settings));
+    }
+  }
 
   const candidateCount = candidates.length > 0 ? candidates.length : (reapplyCandidates ?? 0);
   const effectiveTarget = resolveEffectiveTarget(
@@ -469,20 +476,16 @@ export const BackfillSettingsForm = ({
     0,
   );
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    const parsed = parseBackfillDraft(draft, byKey);
-    if ("error" in parsed) {
-      setError(parsed.error);
-      return;
-    }
-    startSaving(async () => {
+  const [actionState, formAction, saving] = useActionState(
+    async (): Promise<{ error: string; draft: Draft } | null> => {
+      const parsed = parseBackfillDraft(draft, byKey);
+      if ("error" in parsed) {
+        return { error: parsed.error, draft };
+      }
       const result = await saveBackfillSettingsAction(parsed.input);
       if (!result.ok) {
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return { error: result.error.message, draft };
       }
       setSaved(result.data);
       setDraft(toDraft(result.data));
@@ -490,12 +493,20 @@ export const BackfillSettingsForm = ({
         description: "They apply to the next import, without a restart.",
       });
       router.refresh();
-    });
-  };
+      return null;
+    },
+    null,
+  );
+
+  const error = actionState !== null && actionState.draft === draft ? actionState.error : null;
 
   return (
     <div className="space-y-6">
-      <form onSubmit={submit} className="space-y-5 rounded-lg border bg-card p-4 sm:p-5" noValidate>
+      <form
+        action={formAction}
+        className="space-y-5 rounded-lg border bg-card p-4 sm:p-5"
+        noValidate
+      >
         {GROUPS.map((group) => (
           <fieldset key={group.title} className="grid gap-4">
             <legend className="mb-3 text-sm font-medium">{group.title}</legend>
@@ -511,7 +522,6 @@ export const BackfillSettingsForm = ({
                   value={draft[key]}
                   onChange={(value) => {
                     setDraft((current) => ({ ...current, [key]: value }));
-                    setError(null);
                   }}
                   onReset={() => {
                     setDraft((current) => ({ ...current, [key]: "" }));
@@ -542,10 +552,9 @@ export const BackfillSettingsForm = ({
               Discard changes
             </Button>
           ) : null}
-          <Button type="submit" size="sm" disabled={saving || !dirty}>
-            {saving ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <SaveIcon />}
-            {saving ? "Saving…" : "Save"}
-          </Button>
+          <SubmitButton size="sm" disabled={!dirty} idleIcon={<SaveIcon />} pendingLabel="Saving…">
+            Save
+          </SubmitButton>
         </div>
       </form>
 

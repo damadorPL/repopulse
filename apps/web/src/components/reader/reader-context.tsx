@@ -2,7 +2,7 @@
 
 import type { Route } from "next";
 import { useSearchParams } from "next/navigation";
-import { createContext, useContext, useState } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -11,54 +11,15 @@ import { PARAM } from "@/lib/feed-filters";
 import { toRoute } from "@/lib/route";
 import { versionTagCandidates } from "@/lib/version-compare";
 import type { ActionResult } from "@/server/action-result";
-import { getReleaseDrawerAction } from "@/server/actions/feed";
 import { toggleReleaseReadAction } from "@/server/actions/release-state";
 import type { FeedItem } from "@/server/queries/feed";
 
-const MAX_CLIENT_DRAWER_CACHE = 30;
-
-export interface DrawerEntry {
-  detail: FeedItem;
-  content: ReactNode;
-}
-
-const drawerPromiseCache = new Map<string, Promise<ActionResult<DrawerEntry>>>();
-const resolvedDrawerDetails = new Map<string, FeedItem>();
-
-const getOrFetchDrawerEntry = async (releaseId: string): Promise<ActionResult<DrawerEntry>> => {
-  const existing = drawerPromiseCache.get(releaseId);
-  if (existing) {
-    drawerPromiseCache.delete(releaseId);
-    drawerPromiseCache.set(releaseId, existing);
-    return await existing;
-  }
-
-  const promise = (async (): Promise<ActionResult<DrawerEntry>> => {
-    try {
-      const result = await getReleaseDrawerAction({ releaseId });
-      if (result.ok) {
-        resolvedDrawerDetails.set(releaseId, result.data.detail);
-      } else if (result.error.code !== "NOT_FOUND") {
-        toast.error(result.error.message);
-      }
-      return result;
-    } catch {
-      const message = "Could not load release notes.";
-      toast.error(message);
-      return { ok: false, error: { code: "INTERNAL", message } };
-    }
-  })();
-
-  drawerPromiseCache.set(releaseId, promise);
-  if (drawerPromiseCache.size > MAX_CLIENT_DRAWER_CACHE) {
-    const oldest = drawerPromiseCache.keys().next().value;
-    if (oldest !== undefined) {
-      drawerPromiseCache.delete(oldest);
-      resolvedDrawerDetails.delete(oldest);
-    }
-  }
-  return await promise;
-};
+import {
+  clearDrawerEntryCache,
+  getOrFetchDrawerEntry,
+  getResolvedDrawerDetail,
+} from "./drawer-cache";
+import type { DrawerEntry } from "./drawer-cache";
 
 const currentHrefWithRelease = (releaseId: string | null): Route => {
   const params = new URLSearchParams(window.location.search);
@@ -128,7 +89,7 @@ export const ReaderProvider = ({
     const targetItem =
       item ??
       (preview?.id === releaseId ? preview : undefined) ??
-      resolvedDrawerDetails.get(releaseId) ??
+      getResolvedDrawerDetail(releaseId) ??
       (initialDetail?.id === releaseId ? initialDetail : undefined);
 
     const previous = readOverrides[releaseId];
@@ -162,8 +123,7 @@ export const ReaderProvider = ({
   };
 
   const clearDrawerCache = (patch?: { repositoryId: string; currentVersion: string | null }) => {
-    drawerPromiseCache.clear();
-    resolvedDrawerDetails.clear();
+    clearDrawerEntryCache();
     if (!patch) {
       return;
     }
@@ -214,7 +174,7 @@ export const ReaderProvider = ({
 };
 
 export const useReaderList = (): ReaderListContextValue => {
-  const value = useContext(ReaderListContext);
+  const value = use(ReaderListContext);
   if (!value) {
     throw new Error("useReaderList must be used inside <ReaderProvider>");
   }
@@ -222,7 +182,7 @@ export const useReaderList = (): ReaderListContextValue => {
 };
 
 export const useReaderDrawer = (): ReaderDrawerContextValue => {
-  const value = useContext(ReaderDrawerContext);
+  const value = use(ReaderDrawerContext);
   if (!value) {
     throw new Error("useReaderDrawer must be used inside <ReaderProvider>");
   }

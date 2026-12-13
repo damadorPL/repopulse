@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 
 import { themeAttribute, themeCookieString } from "@/lib/theme";
@@ -45,4 +45,4 @@ export const ThemeProvider = ({
   return <ThemeContext value={{ theme, setTheme: applyTheme }}>{children}</ThemeContext>;
 };
 
-export const useTheme = (): ThemeContextValue => useContext(ThemeContext);
+export const useTheme = (): ThemeContextValue => use(ThemeContext);

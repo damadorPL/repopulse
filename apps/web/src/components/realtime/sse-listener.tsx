@@ -1,7 +1,8 @@
 "use client";
 
+import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { startTransition, useEffect, useEffectEvent } from "react";
 import { toast } from "sonner";
 
 import { parseRealtimeEvent } from "@repopulse/queue/events";
@@ -36,8 +37,17 @@ const PR_LABEL = {
  * the page refreshes once, since events sent while disconnected are lost.
  */
 export const SseListener = () => {
-  // Stable across renders in the App Router, so the stream is opened once per mount.
   const router = useRouter();
+
+  const refreshPage = useEffectEvent(() => {
+    startTransition(() => {
+      router.refresh();
+    });
+  });
+
+  const navigateTo = useEffectEvent((href: Route) => {
+    router.push(href);
+  });
 
   useEffect(() => {
     if (typeof EventSource === "undefined") {
@@ -57,13 +67,13 @@ export const SseListener = () => {
         return;
       }
       pendingRefresh = false;
-      router.refresh();
+      refreshPage();
     };
 
     const onVisibilityChange = () => {
       if (pendingRefresh && document.visibilityState === "visible") {
         pendingRefresh = false;
-        router.refresh();
+        refreshPage();
       }
     };
 
@@ -93,7 +103,7 @@ export const SseListener = () => {
           action: {
             label: "Open",
             onClick: () => {
-              router.push(feedHref({}, first.releaseId));
+              navigateTo(feedHref({}, first.releaseId));
             },
           },
         });
@@ -155,7 +165,7 @@ export const SseListener = () => {
           const open = {
             label: "Open",
             onClick: () => {
-              router.push(dependencyProjectHref(event.fullName));
+              navigateTo(dependencyProjectHref(event.fullName));
             },
           };
           const id = depsScanToastId(event.projectId);
@@ -191,7 +201,7 @@ export const SseListener = () => {
             : {
                 label: "Open",
                 onClick: () => {
-                  router.push(dependencyProjectHref(event.fullName));
+                  navigateTo(dependencyProjectHref(event.fullName));
                 },
               };
           if (event.state === "FAILED") {
@@ -244,7 +254,7 @@ export const SseListener = () => {
         clearTimeout(refreshTimer);
       }
     };
-  }, [router]);
+  }, []);
 
   return null;
 };

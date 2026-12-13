@@ -181,6 +181,7 @@ const ProjectSettingsFormContent = async ({
   const { ignoreRules: _ignored, ...settingsValues } = project.settings;
   return (
     <DependencySettingsForm
+      key={JSON.stringify(settingsValues)}
       projectId={project.id}
       fullName={project.fullName}
       values={settingsValues}

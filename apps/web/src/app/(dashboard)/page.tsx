@@ -1,7 +1,7 @@
 import { InboxIcon, PlusIcon, SearchXIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, ViewTransition } from "react";
 import type { ReactNode } from "react";
 
 import { FeedFilterBar } from "@/components/feed/feed-filter-bar";
@@ -189,25 +189,27 @@ const ReleaseFeedPage = async ({ searchParams }: PageProps<"/">) => {
             unreadInView={viewUnread > 0}
           />
 
-          <ReleaseFeedList
-            key={key}
-            initialPage={page}
-            query={key}
-            emptyState={
-              <FeedEmptyState
-                hasSubscriptions={context.subscriptions.length > 0}
-                onlyUnread={filters.onlyUnread}
-                filtered={filtered}
-                hasScope={tag !== null || repository !== null}
-                tags={context.tags.map(({ id, name, slug, colorHex }) => ({
-                  id,
-                  name,
-                  slug,
-                  colorHex,
-                }))}
-              />
-            }
-          />
+          <ViewTransition key={key} enter="auto" default="none">
+            <ReleaseFeedList
+              key={key}
+              initialPage={page}
+              query={key}
+              emptyState={
+                <FeedEmptyState
+                  hasSubscriptions={context.subscriptions.length > 0}
+                  onlyUnread={filters.onlyUnread}
+                  filtered={filtered}
+                  hasScope={tag !== null || repository !== null}
+                  tags={context.tags.map(({ id, name, slug, colorHex }) => ({
+                    id,
+                    name,
+                    slug,
+                    colorHex,
+                  }))}
+                />
+              }
+            />
+          </ViewTransition>
         </div>
 
         {/* Only the rendered markdown crosses to the client; the raw body stays on the server. */}

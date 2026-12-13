@@ -3,8 +3,8 @@
 import { LoaderCircleIcon, PencilIcon, SendIcon, TrashIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useOptimistic, useState, useTransition } from "react";
-import type { ReactNode, SubmitEvent } from "react";
+import { useActionState, useId, useOptimistic, useState, useTransition } from "react";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -41,6 +41,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { Switch } from "@/components/ui/switch";
 import { isEventAllowedForScope, NOTIFICATION_EVENT_LABELS } from "@/lib/notification-events";
 import type { NotificationEventValue } from "@/lib/notification-events";
@@ -382,8 +383,10 @@ const EditRuleForm = ({
   smtpConfigured,
   canConfigureSmtp,
   pending,
-  onPendingChange,
-  onSaved,
+  draft,
+  error,
+  onDraftChange,
+  formAction,
 }: {
   rule: NotificationRuleView;
   label: string;
@@ -391,20 +394,18 @@ const EditRuleForm = ({
   smtpConfigured: boolean;
   canConfigureSmtp: boolean;
   pending: boolean;
-  onPendingChange: (start: () => Promise<void>) => void;
-  onSaved: () => void;
+  draft: EditRuleDraft;
+  error: string | null;
+  onDraftChange: (updater: (current: EditRuleDraft) => EditRuleDraft) => void;
+  formAction: (formData: FormData) => void;
 }) => {
-  const router = useRouter();
   const ids = { scope: useId(), dest: useId(), major: useId() };
   const channel = isDeliverableChannel(rule.channel) ? rule.channel : null;
   const isEmail = channel !== null && CHANNEL_INFO[channel].destination === "email";
   const initial = createRuleDraft(rule, isEmail);
   const scopeTags = resolveEditScopeTags(rule, tags);
 
-  const [draft, setDraft] = useState<EditRuleDraft>(() => createRuleDraft(rule, isEmail));
-  const [error, setError] = useState<string | null>(null);
-
-  const { tagScoped, effectiveEvents, saveBlocked, patch } = computeRulePatch({
+  const { tagScoped, effectiveEvents, saveBlocked } = computeRulePatch({
     rule,
     draft,
     initial,
@@ -413,26 +414,8 @@ const EditRuleForm = ({
     pending,
   });
 
-  const save = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    onPendingChange(async () => {
-      const result = await updateNotificationRuleAction({ ruleId: rule.id, ...patch });
-      if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") {
-          router.push("/login");
-        }
-        setError(result.error.message);
-        toast.error(result.error.message);
-        return;
-      }
-      onSaved();
-      toast.success(`${label} rule updated`);
-    });
-  };
-
   return (
-    <form onSubmit={save} noValidate className="grid gap-4">
+    <form action={formAction} noValidate className="grid gap-4">
       <DialogHeader>
         <DialogTitle>Edit {label} rule</DialogTitle>
         <DialogDescription>
@@ -446,7 +429,7 @@ const EditRuleForm = ({
         tags={scopeTags}
         disabled={pending}
         onChange={(scope) => {
-          setDraft((current) => ({ ...current, scope }));
+          onDraftChange((current) => ({ ...current, scope }));
         }}
       />
 
@@ -456,8 +439,7 @@ const EditRuleForm = ({
         currentDestination={rule.destination}
         value={draft.destination}
         onChange={(destination) => {
-          setDraft((current) => ({ ...current, destination }));
-          setError(null);
+          onDraftChange((current) => ({ ...current, destination }));
         }}
         pending={pending}
         smtpConfigured={smtpConfigured}
@@ -469,8 +451,7 @@ const EditRuleForm = ({
         idPrefix={`rule-${rule.id}-event`}
         value={effectiveEvents}
         onChange={(events) => {
-          setDraft((current) => ({ ...current, events }));
-          setError(null);
+          onDraftChange((current) => ({ ...current, events }));
         }}
         tagScoped={tagScoped}
         disabled={pending}
@@ -481,7 +462,7 @@ const EditRuleForm = ({
         checked={draft.onlyMajor}
         disabled={pending}
         onChange={(onlyMajor) => {
-          setDraft((current) => ({ ...current, onlyMajor }));
+          onDraftChange((current) => ({ ...current, onlyMajor }));
         }}
       />
 
@@ -497,10 +478,9 @@ const EditRuleForm = ({
             Cancel
           </Button>
         </DialogClose>
-        <Button type="submit" disabled={saveBlocked}>
-          {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : null}
-          {pending ? "Saving…" : "Save changes"}
-        </Button>
+        <SubmitButton disabled={saveBlocked} pendingLabel="Saving…">
+          Save changes
+        </SubmitButton>
       </DialogFooter>
     </form>
   );
@@ -519,16 +499,52 @@ const EditRuleButton = ({
   smtpConfigured: boolean;
   canConfigureSmtp: boolean;
 }) => {
+  const router = useRouter();
+  const channel = isDeliverableChannel(rule.channel) ? rule.channel : null;
+  const isEmail = channel !== null && CHANNEL_INFO[channel].destination === "email";
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [draft, setDraft] = useState<EditRuleDraft>(() => createRuleDraft(rule, isEmail));
+
+  const [actionState, formAction, pending] = useActionState(
+    async (): Promise<{ error: string; forDraft: EditRuleDraft } | null> => {
+      const initial = createRuleDraft(rule, isEmail);
+      const { patch } = computeRulePatch({
+        rule,
+        draft,
+        initial,
+        isEmail,
+        smtpConfigured,
+        pending: false,
+      });
+      const result = await updateNotificationRuleAction({ ruleId: rule.id, ...patch });
+      if (!result.ok) {
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
+        toast.error(result.error.message);
+        return { error: result.error.message, forDraft: draft };
+      }
+      setOpen(false);
+      toast.success(`${label} rule updated`);
+      return null;
+    },
+    null,
+  );
+
+  const error =
+    open && actionState !== null && actionState.forDraft === draft ? actionState.error : null;
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!pending) {
-          setOpen(next);
+        if (pending) {
+          return;
         }
+        if (next) {
+          setDraft(createRuleDraft(rule, isEmail));
+        }
+        setOpen(next);
       }}
     >
       <DialogTrigger asChild>
@@ -546,12 +562,10 @@ const EditRuleButton = ({
             smtpConfigured={smtpConfigured}
             canConfigureSmtp={canConfigureSmtp}
             pending={pending}
-            onPendingChange={(run) => {
-              startTransition(run);
-            }}
-            onSaved={() => {
-              setOpen(false);
-            }}
+            draft={draft}
+            error={error}
+            onDraftChange={setDraft}
+            formAction={formAction}
           />
         ) : null}
       </DialogContent>

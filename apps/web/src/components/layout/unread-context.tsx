@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
+import { createContext, use, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { SidebarTag, UnreadByRepository } from "@/server/queries/feed";
@@ -96,4 +96,4 @@ export const UnreadProvider = ({
   return <UnreadContext value={{ ...state, adjustUnread }}>{children}</UnreadContext>;
 };
 
-export const useOptionalUnread = (): UnreadContextValue | null => useContext(UnreadContext);
+export const useOptionalUnread = (): UnreadContextValue | null => use(UnreadContext);

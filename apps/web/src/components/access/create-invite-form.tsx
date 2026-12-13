@@ -1,9 +1,8 @@
 "use client";
 
-import { CheckIcon, CopyIcon, LinkIcon, LoaderCircleIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, LinkIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import type { SubmitEvent } from "react";
+import { useActionState, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -16,46 +15,47 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { INVITE_EXPIRY_DAYS, INVITE_NOTE_MAX_LENGTH } from "@/lib/invites";
 import { createInviteAction } from "@/server/actions/access";
 
 const expiryLabel = (days: number): string => (days === 1 ? "1 day" : `${days} days`);
 
+interface InviteFormState {
+  error: string | null;
+  link: string | null;
+}
+
 export const CreateInviteForm = () => {
   const router = useRouter();
   const [note, setNote] = useState("");
   const [expiresInDays, setExpiresInDays] = useState<string>("7");
-  const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    startTransition(async () => {
+  const [state, formAction] = useActionState(
+    async (prev: InviteFormState): Promise<InviteFormState> => {
       const result = await createInviteAction({ note, expiresInDays: Number(expiresInDays) });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return { ...prev, error: result.error.message };
       }
-      setLink(`${window.location.origin}/invite/${result.data.token}`);
       setCopied(false);
       setNote("");
       toast.success("Invite link created");
-    });
-  };
+      return { error: null, link: `${window.location.origin}/invite/${result.data.token}` };
+    },
+    { error: null, link: null },
+  );
 
   const copy = async () => {
-    if (link === null || link === "") {
+    if (state.link === null || state.link === "") {
       return;
     }
     try {
-      await navigator.clipboard.writeText(link);
+      await navigator.clipboard.writeText(state.link);
       setCopied(true);
       toast.success("Invite link copied");
     } catch {
@@ -65,7 +65,7 @@ export const CreateInviteForm = () => {
 
   return (
     <form
-      onSubmit={submit}
+      action={formAction}
       className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
       aria-labelledby="create-invite-heading"
     >
@@ -111,26 +111,25 @@ export const CreateInviteForm = () => {
         </div>
       </div>
 
-      {error !== null && error !== "" ? (
+      {state.error !== null && state.error !== "" ? (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {state.error}
         </p>
       ) : null}
 
       <div>
-        <Button type="submit" disabled={pending}>
-          {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <LinkIcon />}
+        <SubmitButton idleIcon={<LinkIcon />} pendingLabel="Creating…">
           Create link
-        </Button>
+        </SubmitButton>
       </div>
 
-      {link !== null && link !== "" ? (
+      {state.link !== null && state.link !== "" ? (
         <div className="grid gap-2 rounded-md border border-dashed bg-muted/30 p-3">
           <Label htmlFor="invite-link">New invite link</Label>
           <div className="flex gap-2">
             <Input
               id="invite-link"
-              value={link}
+              value={state.link}
               readOnly
               onFocus={(e) => {
                 e.currentTarget.select();

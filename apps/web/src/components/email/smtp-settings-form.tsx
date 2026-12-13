@@ -2,8 +2,7 @@
 
 import { LoaderCircleIcon, MailCheckIcon, PowerOffIcon, SaveIcon, SendIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import type { SubmitEvent } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { SMTP_SECURITY, SMTP_SECURITY_HINTS, SMTP_SECURITY_LABELS } from "@/lib/smtp";
 import type { SmtpSecurity } from "@/lib/smtp";
 import { cn } from "@/lib/utils";
@@ -188,7 +188,6 @@ const SmtpFormActions = ({
   enabled,
   busy,
   dirty,
-  saving,
   removing,
   confirmingRemove,
   onConfirmChange,
@@ -197,17 +196,15 @@ const SmtpFormActions = ({
   enabled: boolean;
   busy: boolean;
   dirty: boolean;
-  saving: boolean;
   removing: boolean;
   confirmingRemove: boolean;
   onConfirmChange: (confirming: boolean) => void;
   onRemove: () => void;
 }) => (
   <div className="flex flex-wrap items-center gap-2">
-    <Button type="submit" disabled={busy || !dirty}>
-      {saving ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <SaveIcon />}
+    <SubmitButton disabled={removing || !dirty} idleIcon={<SaveIcon />}>
       {enabled ? "Save changes" : "Turn on email"}
-    </Button>
+    </SubmitButton>
     {enabled ? (
       <SmtpRemoveAction
         busy={busy}
@@ -325,13 +322,11 @@ export const SmtpSettingsForm = ({
   const [form, setForm] = useState<FormState>(() => toFormState(settings));
   const [password, setPassword] = useState("");
   const [clearPassword, setClearPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
-  const [saving, startSaving] = useTransition();
   const [removing, startRemoving] = useTransition();
 
   const dirty = isSmtpFormDirty(form, toFormState(saved), password, clearPassword);
-  const busy = saving || removing;
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -344,19 +339,17 @@ export const SmtpSettingsForm = ({
     setClearPassword(false);
   };
 
-  const handleError = (code: string, message: string) => {
+  const notifyError = (code: string, message: string) => {
     if (code === "UNAUTHORIZED") {
       router.push("/login");
     }
-    setError(message);
     toast.error(message);
   };
 
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError(null);
-    setConfirmingRemove(false);
-    startSaving(async () => {
+  const [saveState, formAction, saving] = useActionState(
+    async (): Promise<{ error: string; atSaved: SmtpSettingsView } | null> => {
+      setRemoveError(null);
+      setConfirmingRemove(false);
       const result = await saveSmtpSettingsAction({
         host: form.host,
         // An empty field is NaN, so the server answers "Enter a port" instead of trying port 0.
@@ -368,24 +361,32 @@ export const SmtpSettingsForm = ({
         from: form.from,
       });
       if (!result.ok) {
-        handleError(result.error.code, result.error.message);
-        return;
+        notifyError(result.error.code, result.error.message);
+        return { error: result.error.message, atSaved: saved };
       }
       const wasEnabled = saved.enabled;
       applySaved(result.data);
       toast.success(wasEnabled ? "SMTP settings saved" : "Email is on", {
         description: "Send a test email to check the connection.",
       });
-    });
-  };
+      return null;
+    },
+    null,
+  );
+
+  const busy = saving || removing;
+  const activeSaveError =
+    saveState !== null && saveState.atSaved === saved ? saveState.error : null;
+  const error = removeError ?? activeSaveError;
 
   const remove = () => {
-    setError(null);
+    setRemoveError(null);
     startRemoving(async () => {
       const result = await removeSmtpSettingsAction();
       setConfirmingRemove(false);
       if (!result.ok) {
-        handleError(result.error.code, result.error.message);
+        notifyError(result.error.code, result.error.message);
+        setRemoveError(result.error.message);
         return;
       }
       applySaved(result.data);
@@ -396,7 +397,7 @@ export const SmtpSettingsForm = ({
   return (
     <div className="space-y-6">
       <form
-        onSubmit={submit}
+        action={formAction}
         className="grid gap-5 rounded-lg border bg-card p-4 sm:p-5"
         aria-labelledby="smtp-heading"
       >
@@ -537,7 +538,6 @@ export const SmtpSettingsForm = ({
           enabled={saved.enabled}
           busy={busy}
           dirty={dirty}
-          saving={saving}
           removing={removing}
           confirmingRemove={confirmingRemove}
           onConfirmChange={setConfirmingRemove}
