@@ -159,6 +159,8 @@ export const GitHubAppStatusCard = ({ app }: { app: GitHubAppView }) => {
 interface CreateAppState {
   error: string | null;
   redirecting: boolean;
+  organization: string;
+  name: string;
 }
 
 /**
@@ -176,27 +178,37 @@ export const CreateGitHubAppForm = ({
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const manifestInputRef = useRef<HTMLInputElement>(null);
-  const [organization, setOrganization] = useState("");
-  const [name, setName] = useState("");
 
-  const [{ error, redirecting }, formAction, pending] = useActionState(
-    async (): Promise<CreateAppState> => {
-      const result = await startGitHubAppManifestAction({ organization, name });
+  const [{ error, redirecting, organization, name }, formAction, pending] = useActionState(
+    async (_prev: CreateAppState, formData: FormData): Promise<CreateAppState> => {
+      const rawOrg = formData.get("organization");
+      const rawName = formData.get("name");
+      const nextOrg = typeof rawOrg === "string" ? rawOrg : "";
+      const nextName = typeof rawName === "string" ? rawName : "";
+      const result = await startGitHubAppManifestAction({
+        organization: nextOrg,
+        name: nextName,
+      });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
         toast.error(result.error.message);
-        return { error: result.error.message, redirecting: false };
+        return {
+          error: result.error.message,
+          redirecting: false,
+          organization: nextOrg,
+          name: nextName,
+        };
       }
       if (formRef.current !== null && manifestInputRef.current !== null) {
         formRef.current.action = result.data.formUrl;
         manifestInputRef.current.value = result.data.manifest;
         formRef.current.submit();
       }
-      return { error: null, redirecting: true };
+      return { error: null, redirecting: true, organization: nextOrg, name: nextName };
     },
-    { error: null, redirecting: false },
+    { error: null, redirecting: false, organization: "", name: "" },
   );
 
   return (
@@ -220,10 +232,8 @@ export const CreateGitHubAppForm = ({
             <Label htmlFor="github-app-org">Organization (optional)</Label>
             <Input
               id="github-app-org"
-              value={organization}
-              onChange={(e) => {
-                setOrganization(e.target.value);
-              }}
+              name="organization"
+              defaultValue={organization}
               placeholder="my-org"
               autoComplete="off"
               spellCheck={false}
@@ -239,10 +249,8 @@ export const CreateGitHubAppForm = ({
             <Label htmlFor="github-app-name">App name (optional)</Label>
             <Input
               id="github-app-name"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-              }}
+              name="name"
+              defaultValue={name}
               placeholder="RepoPulse (your host)"
               autoComplete="off"
               maxLength={GITHUB_APP_NAME_MAX}

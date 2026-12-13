@@ -191,7 +191,6 @@ const ReleaseFeedPage = async ({ searchParams }: PageProps<"/">) => {
 
           <ViewTransition key={key} enter="auto" default="none">
             <ReleaseFeedList
-              key={key}
               initialPage={page}
               query={key}
               emptyState={

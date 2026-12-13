@@ -39,19 +39,19 @@ const useAutoMarkRead = (item: FeedItem) => {
   // Auto-mark as read once per open (not again after "Mark as unread" while the drawer stays
   // open). Unmounting when the drawer closes resets this, so reopening marks it read again.
   const autoMarked = useRef(new Set<string>());
-  const markReadOnOpen = useEffectEvent((target: FeedItem) => {
-    if (autoMarked.current.has(target.id)) {
+  const markReadOnOpen = useEffectEvent(() => {
+    if (autoMarked.current.has(item.id)) {
       return;
     }
-    autoMarked.current.add(target.id);
-    if (!isRead(target)) {
-      void setRead(target.id, true, target);
+    autoMarked.current.add(item.id);
+    if (!isRead(item)) {
+      void setRead(item.id, true, item);
     }
   });
 
   useEffect(() => {
-    markReadOnOpen(item);
-  }, [item]);
+    markReadOnOpen();
+  }, [item.id]);
 };
 
 const DrawerHeader = ({

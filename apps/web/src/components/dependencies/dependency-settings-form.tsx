@@ -2,7 +2,7 @@
 
 import { PlusIcon, XIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useActionState, useId, useState, useTransition } from "react";
+import { startTransition, useActionState, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -625,6 +625,16 @@ export const DependencySettingsForm = ({
   );
 };
 
+type IgnoreRuleCommand =
+  | { type: "add"; formData: FormData }
+  | { type: "remove"; rule: IgnoreRuleValue };
+
+interface IgnoreRulesState {
+  error: string | null;
+  name: string;
+  versions: string;
+}
+
 /**
  * Ignore rules: name patterns with `*` at the start and/or end, optionally limited to a
  * version range. Adding applies at once; removing re-checks the project ("Re-checking…").
@@ -638,17 +648,35 @@ export const IgnoreRulesEditor = ({
 }) => {
   const router = useRouter();
   const id = useId();
-  const [name, setName] = useState("");
-  const [versions, setVersions] = useState("");
-  const [removeError, setRemoveError] = useState<string | null>(null);
-  const [removing, startRemove] = useTransition();
-  const inputKey = `${name}\0${versions}`;
 
-  const [addError, formAction, adding] = useActionState(
-    async (): Promise<{ message: string; forInput: string } | null> => {
-      setRemoveError(null);
+  const [state, dispatch, busy] = useActionState(
+    async (prev: IgnoreRulesState, command: IgnoreRuleCommand): Promise<IgnoreRulesState> => {
+      if (command.type === "remove") {
+        const result = await removeIgnoreRuleAction({
+          projectId,
+          name: command.rule.name,
+          versions: command.rule.versions,
+        });
+        if (!result.ok) {
+          if (result.error.code === "UNAUTHORIZED") {
+            router.push("/login");
+          }
+          toast.error(result.error.message);
+          return { ...prev, error: result.error.message };
+        }
+        toast.success(`Removed “${formatIgnoreRule(command.rule)}”`, {
+          description: result.data.rescanQueued ? "Re-checking…" : "The next check applies it.",
+        });
+        return { ...prev, error: null };
+      }
+
+      const rawName = command.formData.get("name");
+      const rawVersions = command.formData.get("versions");
+      const name = typeof rawName === "string" ? rawName : "";
+      const versions = typeof rawVersions === "string" ? rawVersions : "";
+
       if (!name.trim()) {
-        return { message: "Enter a package name or pattern.", forInput: inputKey };
+        return { error: "Enter a package name or pattern.", name, versions };
       }
       const result = await ignoreDependencyAction({
         projectId,
@@ -660,10 +688,8 @@ export const IgnoreRulesEditor = ({
           router.push("/login");
         }
         toast.error(result.error.message);
-        return { message: result.error.message, forInput: inputKey };
+        return { error: result.error.message, name, versions };
       }
-      setName("");
-      setVersions("");
       let description: string | undefined;
       if (result.data.rescanQueued) {
         description = "Re-checking the project…";
@@ -671,35 +697,12 @@ export const IgnoreRulesEditor = ({
         description = `${result.data.ignored} dependenc${result.data.ignored === 1 ? "y is" : "ies are"} now ignored.`;
       }
       toast.success("Ignore rule added", { description });
-      return null;
+      return { error: null, name: "", versions: "" };
     },
-    null,
+    { error: null, name: "", versions: "" },
   );
 
-  const remove = (rule: IgnoreRuleValue) => {
-    setRemoveError(null);
-    startRemove(async () => {
-      const result = await removeIgnoreRuleAction({
-        projectId,
-        name: rule.name,
-        versions: rule.versions,
-      });
-      if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") {
-          router.push("/login");
-        }
-        setRemoveError(result.error.message);
-        toast.error(result.error.message);
-        return;
-      }
-      toast.success(`Removed “${formatIgnoreRule(rule)}”`, {
-        description: result.data.rescanQueued ? "Re-checking…" : "The next check applies it.",
-      });
-    });
-  };
-
-  const error = (addError?.forInput === inputKey ? addError.message : null) ?? removeError;
-  const busy = adding || removing;
+  const error = state.error;
 
   return (
     <div className="grid gap-3">
@@ -721,7 +724,9 @@ export const IgnoreRulesEditor = ({
               <button
                 type="button"
                 onClick={() => {
-                  remove(rule);
+                  startTransition(() => {
+                    dispatch({ type: "remove", rule });
+                  });
                 }}
                 disabled={busy}
                 className="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -734,18 +739,20 @@ export const IgnoreRulesEditor = ({
         </ul>
       )}
       {rules.length < MAX_IGNORE_RULES ? (
-        <form action={formAction} className="flex flex-wrap items-end gap-2">
+        <form
+          action={(formData) => {
+            dispatch({ type: "add", formData });
+          }}
+          className="flex flex-wrap items-end gap-2"
+        >
           <div className="grid gap-1">
             <Label htmlFor={`${id}-name`} className="text-xs">
               Package or pattern
             </Label>
             <Input
               id={`${id}-name`}
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                setRemoveError(null);
-              }}
+              name="name"
+              defaultValue={state.name}
               placeholder="@types/*"
               className="h-8 w-48 font-mono text-xs"
               maxLength={214}
@@ -758,11 +765,8 @@ export const IgnoreRulesEditor = ({
             </Label>
             <Input
               id={`${id}-versions`}
-              value={versions}
-              onChange={(event) => {
-                setVersions(event.target.value);
-                setRemoveError(null);
-              }}
+              name="versions"
+              defaultValue={state.versions}
               placeholder=">=3"
               className="h-8 w-32 font-mono text-xs"
               maxLength={256}

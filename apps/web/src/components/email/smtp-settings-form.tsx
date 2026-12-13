@@ -2,7 +2,7 @@
 
 import { LoaderCircleIcon, MailCheckIcon, PowerOffIcon, SaveIcon, SendIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useActionState, useState, useTransition } from "react";
+import { startTransition, useActionState, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -310,6 +310,12 @@ const SmtpTestEmailSection = ({
   );
 };
 
+interface SmtpActionError {
+  error: string;
+  atSaved: SmtpSettingsView;
+  seq: number;
+}
+
 export const SmtpSettingsForm = ({
   settings,
   adminEmail,
@@ -318,13 +324,12 @@ export const SmtpSettingsForm = ({
   adminEmail: string;
 }) => {
   const router = useRouter();
+  const seqRef = useRef(0);
   const [saved, setSaved] = useState(settings);
   const [form, setForm] = useState<FormState>(() => toFormState(settings));
   const [password, setPassword] = useState("");
   const [clearPassword, setClearPassword] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
-  const [removing, startRemoving] = useTransition();
 
   const dirty = isSmtpFormDirty(form, toFormState(saved), password, clearPassword);
 
@@ -347,8 +352,7 @@ export const SmtpSettingsForm = ({
   };
 
   const [saveState, formAction, saving] = useActionState(
-    async (): Promise<{ error: string; atSaved: SmtpSettingsView } | null> => {
-      setRemoveError(null);
+    async (): Promise<SmtpActionError | null> => {
       setConfirmingRemove(false);
       const result = await saveSmtpSettingsAction({
         host: form.host,
@@ -362,7 +366,7 @@ export const SmtpSettingsForm = ({
       });
       if (!result.ok) {
         notifyError(result.error.code, result.error.message);
-        return { error: result.error.message, atSaved: saved };
+        return { error: result.error.message, atSaved: saved, seq: ++seqRef.current };
       }
       const wasEnabled = saved.enabled;
       applySaved(result.data);
@@ -374,23 +378,37 @@ export const SmtpSettingsForm = ({
     null,
   );
 
-  const busy = saving || removing;
-  const activeSaveError =
-    saveState !== null && saveState.atSaved === saved ? saveState.error : null;
-  const error = removeError ?? activeSaveError;
-
-  const remove = () => {
-    setRemoveError(null);
-    startRemoving(async () => {
+  const [removeState, dispatchRemove, removing] = useActionState(
+    async (): Promise<SmtpActionError | null> => {
       const result = await removeSmtpSettingsAction();
       setConfirmingRemove(false);
       if (!result.ok) {
         notifyError(result.error.code, result.error.message);
-        setRemoveError(result.error.message);
-        return;
+        return { error: result.error.message, atSaved: saved, seq: ++seqRef.current };
       }
       applySaved(result.data);
       toast.success("Email is off", { description: "The SMTP settings were removed." });
+      return null;
+    },
+    null,
+  );
+
+  const busy = saving || removing;
+  const activeSaveError = saveState !== null && saveState.atSaved === saved ? saveState : null;
+  const activeRemoveError =
+    removeState !== null && removeState.atSaved === saved ? removeState : null;
+  let activeError: SmtpActionError | null = activeSaveError;
+  if (
+    activeRemoveError !== null &&
+    (activeError === null || activeRemoveError.seq > activeError.seq)
+  ) {
+    activeError = activeRemoveError;
+  }
+  const error = activeError?.error ?? null;
+
+  const remove = () => {
+    startTransition(() => {
+      dispatchRemove();
     });
   };
 
