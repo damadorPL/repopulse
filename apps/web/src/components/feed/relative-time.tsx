@@ -136,12 +136,7 @@ export const RelativeTime = ({ date, className }: { date: Date | string; classNa
   const label = nowMs !== null ? formatRelativeTime(value, nowMs) : utcFallback;
 
   return (
-    <time
-      dateTime={iso}
-      title={title}
-      className={cn("whitespace-nowrap", className)}
-      suppressHydrationWarning
-    >
+    <time dateTime={iso} title={title} className={cn("whitespace-nowrap", className)}>
       {label}
     </time>
   );
@@ -167,7 +162,7 @@ export const LocalDateTime = ({
     ? formatLocal(value, pattern)
     : `${iso.slice(0, 16).replace("T", " ")} UTC`;
   return (
-    <time dateTime={iso} className={cn("whitespace-nowrap", className)} suppressHydrationWarning>
+    <time dateTime={iso} className={cn("whitespace-nowrap", className)}>
       {label}
     </time>
   );

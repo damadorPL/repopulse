@@ -11,7 +11,17 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { Component, Suspense, use, useDeferredValue, useEffect, useId, useState } from "react";
+import {
+  Component,
+  Suspense,
+  startTransition,
+  use,
+  useDeferredValue,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 import { browser } from "react-dom";
 
@@ -117,7 +127,9 @@ const useDebouncedRepo = (repo: string | null, debounceMs: number): string | nul
       return;
     }
     const timer = setTimeout(() => {
-      setDebounced(normalized);
+      startTransition(() => {
+        setDebounced(normalized);
+      });
     }, debounceMs);
     return () => {
       clearTimeout(timer);
@@ -990,13 +1002,33 @@ const WatchedPathsPickerContent = ({
   );
 };
 
-class TreeErrorBoundary extends Component<
-  { renderFallback: (message: string) => ReactNode; children: ReactNode },
-  { errorMessage: string | null }
-> {
-  override state = { errorMessage: null as string | null };
+interface TreeErrorBoundaryProps {
+  resetKey: string;
+  renderFallback: (message: string) => ReactNode;
+  children: ReactNode;
+}
 
-  static getDerivedStateFromError(error: unknown): { errorMessage: string } {
+interface TreeErrorBoundaryState {
+  resetKey: string;
+  errorMessage: string | null;
+}
+
+class TreeErrorBoundary extends Component<TreeErrorBoundaryProps, TreeErrorBoundaryState> {
+  constructor(props: TreeErrorBoundaryProps) {
+    super(props);
+    this.state = { resetKey: props.resetKey, errorMessage: null };
+  }
+
+  static getDerivedStateFromProps(
+    props: TreeErrorBoundaryProps,
+    state: TreeErrorBoundaryState,
+  ): Partial<TreeErrorBoundaryState> | null {
+    return props.resetKey !== state.resetKey
+      ? { resetKey: props.resetKey, errorMessage: null }
+      : null;
+  }
+
+  static getDerivedStateFromError(error: unknown): Partial<TreeErrorBoundaryState> {
     return {
       errorMessage: error instanceof Error ? error.message : "Could not reach the server.",
     };
@@ -1011,9 +1043,19 @@ class TreeErrorBoundary extends Component<
 }
 
 const ClientTreePicker = ({
+  normalizedRepo,
   activeRepo,
   ...contentProps
-}: Omit<WatchedPathsPickerContentProps, "tree"> & { activeRepo: string }) => {
+}: Omit<WatchedPathsPickerContentProps, "tree"> & {
+  normalizedRepo: string | null;
+  activeRepo: string | null;
+}) => {
+  if (normalizedRepo === null) {
+    return <WatchedPathsPickerContent {...contentProps} tree={{ status: "idle" }} />;
+  }
+  if (activeRepo === null) {
+    return <WatchedPathsPickerContent {...contentProps} tree={{ status: "loading" }} />;
+  }
   use(CLIENT_TREE_FETCH);
   const tree = use(getTreePromise(activeRepo));
   return <WatchedPathsPickerContent {...contentProps} tree={tree} />;
@@ -1059,16 +1101,32 @@ export const WatchedPathsPicker = ({
   const [browsing, setBrowsing] = useState(false);
   const [folder, setFolder] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const focusRestoreRef = useRef<{ start: number | null; end: number | null } | null>(null);
 
   const query = draft.trim().replace(/^(?:\.\/|\/)+/u, "");
   const deferredQuery = useDeferredValue(query);
   const normalizedRepo = repo !== null && repo !== "" && looksLikeRepository(repo) ? repo : null;
   const activeRepo = useDebouncedRepo(repo, debounceMs);
 
-  const setInputRef = (node: HTMLInputElement | null): void => {
-    if (autoFocus && node !== null) {
+  const setInputRef = (node: HTMLInputElement | null): (() => void) | undefined => {
+    if (node === null) {
+      return undefined;
+    }
+    const restore = focusRestoreRef.current;
+    if (restore !== null) {
+      focusRestoreRef.current = null;
+      node.focus();
+      if (restore.start !== null && restore.end !== null) {
+        node.setSelectionRange(restore.start, restore.end);
+      }
+    } else if (autoFocus) {
       node.focus();
     }
+    return () => {
+      if (document.activeElement === node) {
+        focusRestoreRef.current = { start: node.selectionStart, end: node.selectionEnd };
+      }
+    };
   };
 
   const sharedProps: Omit<WatchedPathsPickerContentProps, "tree"> = {
@@ -1098,16 +1156,9 @@ export const WatchedPathsPicker = ({
     onDraftChange,
   };
 
-  if (normalizedRepo === null) {
-    return <WatchedPathsPickerContent {...sharedProps} tree={{ status: "idle" }} />;
-  }
-  if (activeRepo === null) {
-    return <WatchedPathsPickerContent {...sharedProps} tree={{ status: "loading" }} />;
-  }
-
   return (
     <TreeErrorBoundary
-      key={treeKey(activeRepo)}
+      resetKey={activeRepo === null ? "" : treeKey(activeRepo)}
       renderFallback={(message) => (
         <WatchedPathsPickerContent {...sharedProps} tree={{ status: "error", message }} />
       )}
@@ -1115,7 +1166,11 @@ export const WatchedPathsPicker = ({
       <Suspense
         fallback={<WatchedPathsPickerContent {...sharedProps} tree={{ status: "loading" }} />}
       >
-        <ClientTreePicker {...sharedProps} activeRepo={activeRepo} />
+        <ClientTreePicker
+          {...sharedProps}
+          normalizedRepo={normalizedRepo}
+          activeRepo={activeRepo}
+        />
       </Suspense>
     </TreeErrorBoundary>
   );

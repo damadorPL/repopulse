@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { BellOffIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useId, useOptimistic, useState, useTransition } from "react";
+import { startTransition, useActionState, useId, useOptimistic, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -40,6 +40,12 @@ import { updateSubscriptionSettingsAction } from "@/server/actions/repositories"
 
 type Patch = Omit<SubscriptionSettingsInput, "subscriptionId">;
 type FieldErrorState = { field: string; message: string } | null;
+
+interface PatchRequest {
+  field: string;
+  patch: Patch;
+  success: string;
+}
 
 const Row = ({
   anchorId,
@@ -203,7 +209,6 @@ const NoteRow = ({
   noteDraft,
   noteDirty,
   pending,
-  error,
   onChange,
   onSave,
 }: {
@@ -211,7 +216,6 @@ const NoteRow = ({
   noteDraft: string;
   noteDirty: boolean;
   pending: boolean;
-  error: FieldErrorState;
   onChange: (value: string) => void;
   onSave: () => Promise<string | null>;
 }) => {
@@ -225,7 +229,7 @@ const NoteRow = ({
   const noteError =
     actionState !== null && actionState.forDraft === noteDraft
       ? { field: "note", message: actionState.message }
-      : error;
+      : null;
 
   return (
     <Row
@@ -266,7 +270,6 @@ const MyVersionRow = ({
   currentVersion,
   versionStatus,
   pending,
-  error,
   onChange,
   onSave,
   onClear,
@@ -277,14 +280,16 @@ const MyVersionRow = ({
   currentVersion: string | null;
   versionStatus: VersionStatus | null;
   pending: boolean;
-  error: FieldErrorState;
   onChange: (value: string) => void;
   onSave: () => Promise<string | null>;
-  onClear: () => void;
+  onClear: () => Promise<string | null>;
 }) => {
   const [actionState, formAction, versionPending] = useActionState(
-    async (): Promise<{ message: string; forDraft: string } | null> => {
-      const message = await onSave();
+    async (
+      _prev: { message: string; forDraft: string } | null,
+      formData: FormData,
+    ): Promise<{ message: string; forDraft: string } | null> => {
+      const message = formData.get("intent") === "clear" ? await onClear() : await onSave();
       return message !== null ? { message, forDraft: versionDraft } : null;
     },
     null,
@@ -292,7 +297,7 @@ const MyVersionRow = ({
   const versionError =
     actionState !== null && actionState.forDraft === versionDraft
       ? { field: "version", message: actionState.message }
-      : error;
+      : null;
 
   return (
     <Row
@@ -323,7 +328,13 @@ const MyVersionRow = ({
             variant="outline"
             size="sm"
             disabled={pending || versionPending}
-            onClick={onClear}
+            onClick={() => {
+              startTransition(() => {
+                const fd = new FormData();
+                fd.set("intent", "clear");
+                formAction(fd);
+              });
+            }}
           >
             Remove
           </Button>
@@ -367,12 +378,26 @@ export const SubscriptionSettingsForm = ({
   versionStatus: VersionStatus | null;
 }) => {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
   const [level, setLevel] = useOptimistic(notificationLevel);
   const [noteDraft, setNoteDraft] = useState(note ?? "");
   const [versionDraft, setVersionDraft] = useState(currentVersion ?? "");
-  const [error, setError] = useState<FieldErrorState>(null);
   const ids = { level: useId(), note: useId(), version: useId(), snooze: useId() };
+
+  const [error, dispatchPatch, pending] = useActionState(
+    async (_prev: FieldErrorState, req: PatchRequest): Promise<FieldErrorState> => {
+      const result = await updateSubscriptionSettingsAction({ subscriptionId, ...req.patch });
+      if (!result.ok) {
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
+        toast.error(result.error.message);
+        return { field: req.field, message: result.error.message };
+      }
+      toast.success(req.success);
+      return null;
+    },
+    null,
+  );
 
   // Saved values changed (here, or "Set as my version" in the reader): follow them.
   const [saved, setSaved] = useState({ note, currentVersion });
@@ -390,22 +415,18 @@ export const SubscriptionSettingsForm = ({
   // Today in the viewer's time zone; derived on the client so SSR and hydration match.
   const minDate = clientNow ? dateInputValue(clientNow) : undefined;
 
-  const savePatch = async (
-    field: string,
-    patch: Patch,
-    success: string,
-    optimistic?: () => void,
-    inlineError = true,
-  ): Promise<string | null> => {
-    setError(null);
-    optimistic?.();
+  const save = (field: string, patch: Patch, success: string, optimistic?: () => void) => {
+    startTransition(() => {
+      optimistic?.();
+      dispatchPatch({ field, patch, success });
+    });
+  };
+
+  const runFieldPatch = async (patch: Patch, success: string): Promise<string | null> => {
     const result = await updateSubscriptionSettingsAction({ subscriptionId, ...patch });
     if (!result.ok) {
       if (result.error.code === "UNAUTHORIZED") {
         router.push("/login");
-      }
-      if (inlineError) {
-        setError({ field, message: result.error.message });
       }
       toast.error(result.error.message);
       return result.error.message;
@@ -414,35 +435,22 @@ export const SubscriptionSettingsForm = ({
     return null;
   };
 
-  const save = (field: string, patch: Patch, success: string, optimistic?: () => void) => {
-    startTransition(async () => {
-      await savePatch(field, patch, success, optimistic);
-    });
-  };
-
   const saveNote = (): Promise<string | null> =>
-    savePatch(
-      "note",
+    runFieldPatch(
       { note: noteDraft.trim() ? noteDraft : null },
       noteDraft.trim() ? "Note saved" : "Note removed",
-      undefined,
-      false,
     );
 
   const saveVersion = (): Promise<string | null> => {
     const value = versionDraft.trim();
-    return savePatch(
-      "version",
+    return runFieldPatch(
       { currentVersion: value || null },
       value ? `Your version of ${fullName} is ${value}` : `Removed your version of ${fullName}`,
-      undefined,
-      false,
     );
   };
 
-  const clearVersion = () => {
-    save("version", { currentVersion: null }, `Removed your version of ${fullName}`);
-  };
+  const clearVersion = (): Promise<string | null> =>
+    runFieldPatch({ currentVersion: null }, `Removed your version of ${fullName}`);
 
   const levelOption = NOTIFICATION_LEVEL_OPTIONS.find((option) => option.value === level);
 
@@ -513,7 +521,6 @@ export const SubscriptionSettingsForm = ({
         noteDraft={noteDraft}
         noteDirty={noteDraft !== (note ?? "")}
         pending={pending}
-        error={error}
         onChange={setNoteDraft}
         onSave={saveNote}
       />
@@ -526,7 +533,6 @@ export const SubscriptionSettingsForm = ({
           currentVersion={currentVersion}
           versionStatus={versionStatus}
           pending={pending}
-          error={error}
           onChange={setVersionDraft}
           onSave={saveVersion}
           onClear={clearVersion}

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
+import { Suspense, useState, useTransition } from "react";
 import type { ReactNode } from "react";
 
 import { RepoAvatar } from "@/components/feed/repo-avatar";
@@ -33,24 +33,36 @@ import type { TagPill, UnreadByRepository } from "@/server/queries/feed";
 const SEARCH_DEBOUNCE_MS = 300;
 
 /**
- * Watches route transitions only while the mobile menu sheet is open so `TopNavbar` itself does not
+ * Mobile navigation drawer. Isolated into its own `<Suspense>` boundary so `TopNavbar` does not
  * subscribe to `useSearchParams()` and re-render whenever `?release=` toggles.
  */
-const MobileMenuRouteWatcher = ({ onRouteChange }: { onRouteChange: () => void }) => {
+const MobileNavSheet = ({ sidebar }: { sidebar: ReactNode }) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const location = `${pathname}?${searchParams.toString()}`;
-  const prevLocationRef = useRef(location);
-  const handleRouteChange = useEffectEvent(onRouteChange);
+  const [prevLocation, setPrevLocation] = useState(location);
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  useEffect(() => {
-    if (location !== prevLocationRef.current) {
-      prevLocationRef.current = location;
-      handleRouteChange();
+  if (location !== prevLocation) {
+    setPrevLocation(location);
+    if (menuOpen) {
+      setMenuOpen(false);
     }
-  }, [location]);
+  }
 
-  return null;
+  return (
+    <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+      <SheetTrigger asChild>
+        <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Open menu">
+          <MenuIcon />
+        </Button>
+      </SheetTrigger>
+      <SheetContent side="left" className="w-72 bg-sidebar p-0" aria-describedby={undefined}>
+        <SheetTitle className="sr-only">Navigation</SheetTitle>
+        {sidebar}
+      </SheetContent>
+    </Sheet>
+  );
 };
 
 export const TopNavbar = ({
@@ -70,30 +82,18 @@ export const TopNavbar = ({
   const unread = useOptionalUnread();
   const activeTotalUnread = unread?.totalUnread ?? totalUnread;
   const activeUnreadByRepository = unread?.unreadByRepository ?? unreadByRepository;
-  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <header className="sticky top-0 z-40 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur-sm supports-backdrop-filter:bg-background/70 md:gap-3 md:px-6">
-      {menuOpen ? (
-        <Suspense fallback={null}>
-          <MobileMenuRouteWatcher
-            onRouteChange={() => {
-              setMenuOpen(false);
-            }}
-          />
-        </Suspense>
-      ) : null}
-      <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-        <SheetTrigger asChild>
+      <Suspense
+        fallback={
           <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Open menu">
             <MenuIcon />
           </Button>
-        </SheetTrigger>
-        <SheetContent side="left" className="w-72 bg-sidebar p-0" aria-describedby={undefined}>
-          <SheetTitle className="sr-only">Navigation</SheetTitle>
-          {sidebar}
-        </SheetContent>
-      </Sheet>
+        }
+      >
+        <MobileNavSheet sidebar={sidebar} />
+      </Suspense>
 
       <Suspense fallback={<div className="h-9 w-full max-w-md" />}>
         <SearchBox />
@@ -212,8 +212,7 @@ const SearchBox = () => {
     <form
       role="search"
       className="relative w-full max-w-md"
-      onSubmit={(event) => {
-        event.preventDefault();
+      action={() => {
         cancelPush();
         navigate(value, onFeed ? "replace" : "push");
       }}

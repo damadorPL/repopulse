@@ -541,6 +541,11 @@ const WebhookSetupInstructions = ({
   </ol>
 );
 
+interface WebhooksActionState {
+  error: string | null;
+  done: boolean;
+}
+
 /**
  * "Enable webhooks". The action sets the App's webhook URL and secret on GitHub; activating
  * the hook and subscribing to events can't be done through GitHub's API, so the steps are listed.
@@ -553,35 +558,31 @@ export const GitHubAppWebhooksCard = ({
   target: GitHubAppWebhookTarget;
 }) => {
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const links =
-    app.settingsUrl !== null && app.settingsUrl !== ""
-      ? githubAppWebhookSettingsUrls(app.settingsUrl)
-      : null;
-
-  const enable = (rotateSecret: boolean) => {
-    setError(null);
-    startTransition(async () => {
+  const [actionState, formAction, pending] = useActionState(
+    async (prev: WebhooksActionState, formData: FormData): Promise<WebhooksActionState> => {
+      const rotateSecret = formData.get("rotateSecret") === "true";
       const result = await enableGitHubAppWebhooksAction({ rotateSecret });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
-        setError(result.error.message);
         toast.error(result.error.message);
-        return;
+        return { error: result.error.message, done: prev.done };
       }
-      setDone(true);
       toast.success(
         rotateSecret ? "Webhook secret replaced" : "Webhook URL and secret saved on GitHub",
         {
           description: "Finish on GitHub: tick Active, then subscribe to Push and Pull request.",
         },
       );
-    });
-  };
+      return { error: null, done: true };
+    },
+    { error: null, done: false },
+  );
+  const links =
+    app.settingsUrl !== null && app.settingsUrl !== ""
+      ? githubAppWebhookSettingsUrls(app.settingsUrl)
+      : null;
 
   return (
     <section
@@ -606,19 +607,18 @@ export const GitHubAppWebhooksCard = ({
             Delivery URL: <code className="text-[11px] break-all">{target.url}</code>
           </p>
           <WebhookSetupInstructions links={links} webhookSecretSaved={app.webhookSecretSaved} />
-          <ErrorText>{error}</ErrorText>
-          {done ? (
+          <ErrorText>{actionState.error}</ErrorText>
+          {actionState.done ? (
             <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
               GitHub accepted the URL and the secret. Finish steps 2 and 3 on GitHub.
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-2">
+          <form action={formAction} className="flex flex-wrap gap-2">
             <Button
-              type="button"
+              type="submit"
+              name="rotateSecret"
+              value="false"
               disabled={pending || !app.keyReadable}
-              onClick={() => {
-                enable(false);
-              }}
             >
               {pending ? (
                 <LoaderCircleIcon className="motion-safe:animate-spin" />
@@ -629,18 +629,17 @@ export const GitHubAppWebhooksCard = ({
             </Button>
             {app.webhookSecretSaved ? (
               <Button
-                type="button"
+                type="submit"
+                name="rotateSecret"
+                value="true"
                 variant="outline"
                 disabled={pending || !app.keyReadable}
-                onClick={() => {
-                  enable(true);
-                }}
               >
                 <RefreshCwIcon />
                 Replace the secret
               </Button>
             ) : null}
-          </div>
+          </form>
         </>
       ) : (
         <p className="text-sm text-muted-foreground">

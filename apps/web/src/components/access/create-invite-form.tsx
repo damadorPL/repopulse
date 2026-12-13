@@ -24,31 +24,37 @@ const expiryLabel = (days: number): string => (days === 1 ? "1 day" : `${days} d
 interface InviteFormState {
   error: string | null;
   link: string | null;
+  note: string;
 }
 
 export const CreateInviteForm = () => {
   const router = useRouter();
-  const [note, setNote] = useState("");
   const [expiresInDays, setExpiresInDays] = useState<string>("7");
-  const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState<string | null>(null);
 
   const [state, formAction] = useActionState(
-    async (prev: InviteFormState): Promise<InviteFormState> => {
+    async (prev: InviteFormState, formData: FormData): Promise<InviteFormState> => {
+      const rawNote = formData.get("note");
+      const note = typeof rawNote === "string" ? rawNote : "";
       const result = await createInviteAction({ note, expiresInDays: Number(expiresInDays) });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
         }
         toast.error(result.error.message);
-        return { ...prev, error: result.error.message };
+        return { ...prev, error: result.error.message, note };
       }
-      setCopied(false);
-      setNote("");
       toast.success("Invite link created");
-      return { error: null, link: `${window.location.origin}/invite/${result.data.token}` };
+      return {
+        error: null,
+        link: `${window.location.origin}/invite/${result.data.token}`,
+        note: "",
+      };
     },
-    { error: null, link: null },
+    { error: null, link: null, note: "" },
   );
+
+  const copied = copiedLink !== null && copiedLink === state.link;
 
   const copy = async () => {
     if (state.link === null || state.link === "") {
@@ -56,7 +62,7 @@ export const CreateInviteForm = () => {
     }
     try {
       await navigator.clipboard.writeText(state.link);
-      setCopied(true);
+      setCopiedLink(state.link);
       toast.success("Invite link copied");
     } catch {
       toast.error("Couldn't copy. Select the link and copy it manually.");
@@ -85,10 +91,8 @@ export const CreateInviteForm = () => {
           </Label>
           <Input
             id="invite-note"
-            value={note}
-            onChange={(e) => {
-              setNote(e.target.value);
-            }}
+            name="note"
+            defaultValue={state.note}
             placeholder="Who is this for?"
             maxLength={INVITE_NOTE_MAX_LENGTH}
             autoComplete="off"
