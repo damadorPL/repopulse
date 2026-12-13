@@ -1,6 +1,6 @@
 # deps-egress
 
-Allowlist forward proxy for `deps-sandbox` (Slice 08 §3.10.4). `deps-sandbox` sits on the internal `deps_sandbox` network and reaches the internet only through this proxy. [`squid.conf`](./squid.conf) allows HTTPS tunnels (`CONNECT`) on port 443 to these hosts only:
+Allowlist forward proxy for `deps-sandbox`. `deps-sandbox` sits on the internal `deps_sandbox` network and reaches the internet only through this proxy. [`squid.conf`](./squid.conf) allows HTTPS tunnels (`CONNECT`) on port 443 to these hosts only:
 
 - `registry.npmjs.org`, `registry.yarnpkg.com` (npm, pnpm, Bun)
 - `pypi.org`, `files.pythonhosted.org` (uv, Poetry)

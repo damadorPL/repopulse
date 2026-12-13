@@ -11,10 +11,17 @@
 **/*.test-data.ts
 **/vitest.config.*
 apps/deps-worker/src/testing/
+packages/db/src/generated/
 .git
 .env
 .env.*
 !.env.example
+.gitignore
+.gitleaks.toml
+.oxlintrc.json
+.oxfmtrc.json
+knip.json
+CLAUDE.md
 docs/
 README.md
 CHANGELOG.md
@@ -24,8 +31,6 @@ AGENTS.md
 .agents/
 .githooks/
 .gitmessage
-oxlint.config.ts
-oxfmt.config.ts
 scripts/
 deploy/
 .github/

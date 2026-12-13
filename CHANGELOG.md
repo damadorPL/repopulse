@@ -5,6 +5,13 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.8] — 2026-12-13 — Documentation, AGENTS.md, and Dockerignore sync
+
+### Changed
+
+- **Documentation (`docs/`, `README.md`, `deploy/deps-egress/README.md`)**: Synced architecture, coding standards (standalone `.oxlintrc.json`), contracts, web routes/actions/helpers, operations guides, and package `Public Exports` tables (`db`, `deps`, `github`, `notifications`, `queue`) with the current codebase, and removed stale slice/config references.
+- **Agent guides & Docker context (`apps/*/AGENTS.md`, `packages/db/AGENTS.md`, `.dockerignore`)**: Documented transactional notification outboxes, `NotificationDelivery` ledger claiming, and `EDITED` PR polling in `worker`/`deps-worker`/`db` agent guides; updated `.dockerignore` to exclude `.oxlintrc.json`, `.oxfmtrc.json`, `packages/db/src/generated/`, `.gitignore`, `.gitleaks.toml`, `knip.json`, and `CLAUDE.md` instead of removed TS lint/format configs.
+
 ## [0.9.9.7] — 2026-12-13 — Idempotency & concurrency hardening
 
 ### Fixed

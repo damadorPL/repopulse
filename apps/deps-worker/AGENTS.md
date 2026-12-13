@@ -8,8 +8,8 @@ Guidance for coding agents working in the Dependencies BullMQ worker (`apps/deps
 
 - **No Untrusted Tool Execution:** Never invoke package managers, build backends, or repository scripts here; parse/rewrite text in `@repopulse/deps` and delegate lockfile regeneration to `deps-sandbox`. Always validate returned lockfiles via `validateLockfile`.
 - **Per-Job Access & Ownership Checks:** Every `deps-update` job must re-verify `depsEnabled`, mode (`AUTO_PR` for auto jobs), `DependencyPrOwner`, App installation, and collaborator `write`+ permission. Fail closed on unreadable registry configs.
-- **Branch Safety (`EDITED` vs Write Intent):** Never overwrite a bot branch whose head does not match `headSha`, except a persisted `DependencyBranchWriteIntent` SHA from an interrupted write.
-- **Outbox & Redaction:** Persist `DependencyNotificationOutbox` intents in the same transaction that marks digest updates notified. Never expose `deps-sandbox` stderr in PR bodies, SSE events, or notifications (job logs only).
+- **Branch Safety (`EDITED` vs Write Intent):** Never overwrite a bot branch whose head does not match `headSha`, except a persisted `DependencyBranchWriteIntent` SHA from an interrupted write. `deps-scan` also refreshes `EDITED` PRs so merged or closed edited PRs transition while `deps-update` never overwrites them.
+- **Outbox & Redaction:** Persist `DependencyNotificationOutbox` intents in the same transaction for digests, PR events (`opened`/`updated`/`edited`), and `access_lost`, and claim a durable `NotificationDelivery` ledger row in `deps-notify` before dispatching. Never expose `deps-sandbox` stderr in PR bodies, SSE events, or notifications (job logs only).
 - **Boundaries & ESM:** Never import `apps/worker`, and keep `"files": ["dist"]` in `package.json` for minimal `pnpm deploy` runtime packaging (`docker/minimal-runtime`). Exit with `SKIPPED`/`DISABLED` when `depsEnabled` is false. Use `.js` relative imports and rebuild `packages/*` before testing.
 
 ## 2. Commands

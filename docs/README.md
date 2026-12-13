@@ -33,7 +33,7 @@ RepoPulse is a self-hosted tracker for GitHub releases and changelogs. Users sig
 | [packages/notifications.md](./packages/notifications.md) | `@repopulse/notifications`: channel formatters, dispatchers, two-layer SSRF guard, and SMTP                     |
 | [packages/queue.md](./packages/queue.md)                 | `@repopulse/queue`: BullMQ queue factories, deduplication helpers, Redis/SSE contracts, health, and Pino logger |
 
-> Config-only package: `packages/tsconfig` (`@repopulse/tsconfig`) provides shared `base.json` and `nextjs.json` TypeScript configs (no `src/` directory or separate guide; see [ARCHITECTURE.md](./ARCHITECTURE.md#workspaces)).
+> Config-only package: `packages/tsconfig` (`@repopulse/tsconfig`) provides shared `base.json`, `nextjs.json`, and `node.json` TypeScript configs (no `src/` directory or separate guide; see [ARCHITECTURE.md](./ARCHITECTURE.md#workspaces)).
 
 ### Cross-Service Guides (`docs/guides/`)
 

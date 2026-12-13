@@ -28,10 +28,10 @@ pnpm env:setup            # once: writes a git-ignored .env with generated secre
 pnpm services:up          # Postgres + Redis on localhost (docker-compose.dev.yml)
 pnpm db:migrate:deploy    # apply migrations
 pnpm dev                  # http://localhost:3000
-pnpm typecheck && pnpm lint && pnpm test && pnpm build
+pnpm verify               # full static, build, lint, test, and docs checks
 ```
 
-After pulling a slice that introduces new settings, run `pnpm env:sync`. It adds any missing keys to `.env.example` and `.env` and leaves existing values untouched (`pnpm env:sync --check` only reports what's missing).
+After pulling changes that introduce new settings, run `pnpm env:sync`. It adds any missing keys to `.env.example` and `.env` and leaves existing values untouched (`pnpm env:sync --check` only reports what's missing).
 
 The single root `.env` is loaded automatically in non-production runs by `apps/web/next.config.ts`, `packages/db/prisma.config.ts` and the worker's `dev` script. Variables already set in the shell take precedence. `pnpm services:down` stops the dev services (`docker compose -f docker-compose.dev.yml down -v` also wipes their data).
 
@@ -47,19 +47,20 @@ Use the **Docker Compose** build pack with `docker-compose.coolify.yml`. Set the
 
 ### Super admin, access & invites
 
-The first account to sign up is the **super admin** (on existing installs, the oldest account). The super admin manages all instance settings, under **Instance** in the sidebar:
+The first account to sign up is the **super admin** (on existing installs, the oldest account). The super admin manages all instance settings under **Settings → Admin** (`/admin`) in the sidebar:
 
-- **Settings → Access** (`/settings/access`): turn **public registration** off and create **invite links**. Links are single-use, expire after 1, 7 or 30 days and can be revoked. Only a SHA-256 of each token is stored, so a link is shown once. Existing members can always sign in.
-- **Settings → Email** (`/settings/email`): the SMTP server for email notifications (see below).
-- **Admin → Dependencies** & **Admin → Release history**: enable the optional Dependencies module (and configure its GitHub App for update PRs), or tune/apply release-history backfill and inspect GitHub API quota.
+- **Access** (`/admin/access`): turn **public registration** off and create **invite links**. Links are single-use, expire after 1, 7 or 30 days and can be revoked. Only a SHA-256 of each token is stored, so a link is shown once. Existing members can always sign in.
+- **Email (SMTP)** (`/admin/email`): the SMTP server for email notifications (see below).
+- **Polling & history** (`/admin/history`): inspect GitHub API quota, set the repository polling interval, or tune/apply release-history backfill.
+- **GitHub App** (`/admin/github-app`) & **Dependencies** (`/admin/dependencies`): configure the GitHub App for update PRs and enable the optional Dependencies module.
 
 ### Notifications
 
-Users add rules under **Settings → Notifications** (`/settings/notifications`): a channel, an optional tag scope and "only major releases". **Send Test** delivers a sample `v1.0.0` release right away.
+Users add rules under **Settings → Notifications** (`/settings/notifications`): a channel, an optional tag scope, selected events, and "only major releases". **Send Test** delivers a sample `v1.0.0` release right away.
 
-- **Email** needs an SMTP server, which the super admin sets up in **Settings → Email**: host, port, encryption, optional username/password and sender. **Send test email** checks the settings. The password is stored encrypted with `TOKEN_ENCRYPTION_KEY`, and the worker picks up changes without a restart. There are no `SMTP_*` environment variables: after upgrading from a version that used them, enter the values in the UI again.
+- **Email** needs an SMTP server, which the super admin sets up in **Admin → Email**: host, port, encryption, optional username/password and sender. **Send test email** checks the settings. The password is stored encrypted with `TOKEN_ENCRYPTION_KEY`, and the worker picks up changes without a restart. There are no `SMTP_*` environment variables: after upgrading from a version that used them, enter the values in the UI again.
 - **Webhooks** to private or loopback addresses are blocked. To reach a self-hosted Gotify or ntfy on the same network, set `ALLOW_INTERNAL_WEBHOOK_HOSTS=true`, or a host list such as `gotify,ntfy.lan`. Link-local and cloud-metadata addresses (`169.254.0.0/16`) are always blocked.
-- Links in notifications use `APP_BASE_URL` (compose sets it from `SERVICE_URL_WEB`), falling back to `AUTH_URL`.
+- Links in notifications use `APP_BASE_URL` (compose sets it from `SERVICE_URL_WEB`), falling back to `AUTH_URL` / `NEXTAUTH_URL`.
 
 Startup order: `postgres` + `redis` healthy → `migrator` runs `prisma migrate deploy` and exits 0 → `web`, `worker` and `deps-worker` start (`deps-sandbox` runs on an internal network whose only outbound route is `deps-egress`).
 

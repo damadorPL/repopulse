@@ -1,6 +1,6 @@
 # Deployment (Coolify / Docker Compose)
 
-> **Summary:** Coolify's **Docker Compose** build pack deploys `docker-compose.coolify.yml`: `postgres`, `redis`, a one-off `migrator`, `web`, and `worker`, plus the Dependencies services `deps-worker`, `deps-sandbox`, and `deps-egress`. Images build from the repo root via multi-stage `turbo prune` builds (Node 26 Alpine; Debian slim for `deps-sandbox`).
+> **Summary:** Coolify's **Docker Compose** build pack deploys `docker-compose.coolify.yml`: `postgres`, `redis`, a one-off `migrator`, `web`, and `worker`, plus the Dependencies services `deps-worker`, `deps-sandbox`, and `deps-egress`. `deploy/alpine/Dockerfile` builds `migrator`, `worker`, `deps-worker`, and `web` via a unified multi-target Node 26 Alpine build, while `apps/deps-sandbox/Dockerfile` uses `turbo prune` on Debian slim.
 >
 > **Related Docs:** [./configuration.md](./configuration.md) · [../apps/deps-sandbox.md](../apps/deps-sandbox.md) · [../packages/db.md](../packages/db.md#migrations)
 
@@ -23,7 +23,7 @@ Startup order: `postgres` healthy → `migrator` completed successfully; once `p
 
 - `DATABASE_URL` and `REDIS_URL` are built from YAML anchors (`x-database-url` for `migrator` using `POSTGRES_*`, `x-app-database-url` for `web`/`worker`/`deps-worker` using `POSTGRES_APP_USER` + `SERVICE_PASSWORD_64_POSTGRESAPP`, and `x-redis-url`).
 - `web`, `worker`, and `deps-worker` set `DATABASE_APP_NAME` and `DATABASE_POOL_MAX` (`10` / `15` / `10` by default).
-- `web`: `AUTH_*`, `TOKEN_ENCRYPTION_KEY`, `RELEASE_BACKFILL_*`, `ALLOW_INTERNAL_WEBHOOK_HOSTS`, `APP_BASE_URL`, and `NEXTAUTH_URL` (both `${SERVICE_URL_WEB}`).
+- `web`: `AUTH_*`, `TOKEN_ENCRYPTION_KEY`, `POLL_INTERVAL_CRON`, `RELEASE_BACKFILL_*`, `ALLOW_INTERNAL_WEBHOOK_HOSTS`, `APP_BASE_URL`, and `NEXTAUTH_URL` (both `${SERVICE_URL_WEB}`).
 - `worker`: `TOKEN_ENCRYPTION_KEY`, `POLL_INTERVAL_CRON`, concurrency settings, `RELEASE_BACKFILL_*`, `ALLOW_INTERNAL_WEBHOOK_HOSTS`, `APP_BASE_URL`.
 - `deps-worker`: `DATABASE_URL`, `REDIS_URL`, `TOKEN_ENCRYPTION_KEY`, `ALLOW_INTERNAL_WEBHOOK_HOSTS`, `APP_BASE_URL`, `DEPS_SANDBOX_URL`, `DEPS_SANDBOX_TOKEN`, `DEPS_SCAN_CRON`, `DEPS_SCAN_CONCURRENCY`, `DEPS_UPDATE_CONCURRENCY`, `DEPS_HEALTH_PORT`.
 - `deps-sandbox`: **only** `DEPS_SANDBOX_TOKEN` and `DEPS_SANDBOX_TIMEOUT_MS`. No `env_file`, no volumes. Because Coolify injects `env_file: .env` into every generated service, `apps/deps-sandbox/docker-entrypoint.sh` (PID 1) `exec`s `env -i` with an explicit allowlist before `tini` and `node` start (and the healthcheck runs via `env -i` too). Any new sandbox variable must be added to that allowlist.
@@ -31,7 +31,7 @@ Startup order: `postgres` healthy → `migrator` completed successfully; once `p
 
 ## Rules
 
-- **MUST** keep `web`, `worker`, and `deps-worker` on the same `TOKEN_ENCRYPTION_KEY` (used to decrypt user OAuth tokens, SMTP credentials, and GitHub App keys/webhook secrets), and keep `web` and `worker` on the same `RELEASE_BACKFILL_*` values (or override release history in Admin → Release history).
+- **MUST** keep `web`, `worker`, and `deps-worker` on the same `TOKEN_ENCRYPTION_KEY` (used to decrypt user OAuth tokens, SMTP credentials, and GitHub App keys/webhook secrets), and keep `web` and `worker` on the same `RELEASE_BACKFILL_*` values (or override release history in Admin → Polling & history).
 - **MUST** pass every new variable explicitly in each service's `environment:`. Compose does not forward variables implicitly.
 - **MUST** use `SERVICE_URL_WEB` (with scheme) for URLs; `SERVICE_FQDN_WEB` is a bare host in Coolify 4.5.
 - Migrations run automatically on every deploy (`migrator`). A failing migration blocks `web`, `worker`, and `deps-worker`, so test locally first ([../packages/db.md](../packages/db.md#migrations)).
@@ -41,7 +41,7 @@ Startup order: `postgres` healthy → `migrator` completed successfully; once `p
 - **MUST NOT** give `deps-sandbox` extra environment, volumes, `env_file`, or networks, or relax its hardening ([../apps/deps-sandbox.md](../apps/deps-sandbox.md)).
 - **MUST** keep `deps_sandbox` `internal: true`, and verify after first deploy (below).
 - **MUST NOT** bind-mount repository files (`./deploy/...:/path`) in `docker-compose.coolify.yml`: Coolify keeps only the generated compose file and `.env` on the host, so missing source paths turn into empty directories. Bake config files into images via `build:` (as `deploy/deps-egress/Dockerfile` does for `squid.conf`).
-- New containerized apps follow the same `turbo prune @repopulse/<app> --docker` pattern from repo root.
+- New Alpine Node services add a target to `deploy/alpine/Dockerfile`; standalone non-Alpine apps follow the `turbo prune @repopulse/<app> --docker` pattern from repo root.
 
 ## Docker Images (How They Build)
 

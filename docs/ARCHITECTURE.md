@@ -17,11 +17,11 @@
 | `packages/queue`         | `@repopulse/queue`         | Queue and job names, payload types, job options, deduplication helpers, Redis factory, `RealtimeEvent` contract, health server, Pino logger                                   | library (ESM `dist/`)                            |
 | `packages/notifications` | `@repopulse/notifications` | Channel formatters, `dispatchNotification()`, `dispatchDependencyNotification()`, two-layer SSRF guard, SMTP transport                                                        | library (ESM `dist/`)                            |
 | `packages/deps`          | `@repopulse/deps`          | Dependencies module logic: manifest detection and parsing, lockfile readers, npm / PEP 440 versions, registry clients, planning, manifest rewrites, PR text, sandbox contract | library (ESM `dist/`)                            |
-| `packages/tsconfig`      | `@repopulse/tsconfig`      | Shared `base.json` and `nextjs.json`                                                                                                                                          | config                                           |
+| `packages/tsconfig`      | `@repopulse/tsconfig`      | Shared `base.json`, `nextjs.json`, and `node.json`                                                                                                                            | config                                           |
 
 Dependency direction: `apps/*` → `packages/*`. Packages never import apps. `notifications` and `deps` do **not** depend on `db`: their input types are structural, so the apps pass Prisma rows straight in. `deps-worker` and `worker` never import each other.
 
-Stack: Node 26, pnpm 12, Turborepo 2, TypeScript 7, Next.js 16.4, React 19.3 (React Compiler + typed routes), Better Auth 1.7, Prisma 7.10, BullMQ 6, ioredis 6, Tailwind CSS 4 with shadcn/ui on `radix-ui`, Zod 4, Oxlint + `oxlint-tsgolint`, Oxfmt, Pino 10, Vitest 5.
+Stack: Node 26, pnpm 12, Turborepo 2, TypeScript 7, Next.js 16.5, React 19.3 (React Compiler + typed routes), Better Auth 1.7, Prisma 7.10, BullMQ 6, ioredis 6, Tailwind CSS 4 with shadcn/ui on `radix-ui`, Zod 4, Oxlint + `oxlint-tsgolint`, Oxfmt, Pino 10, Vitest 5.
 
 ## Processes and stores
 
@@ -77,7 +77,7 @@ Release tracking (`trackMode`) and "Files / folders" (`trackPaths`) are independ
 
 ### 2. Scheduled polling (worker)
 
-`repo-scheduler` runs on `InstanceSettings.pollIntervalMinutes` (Admin → Polling & history) or `POLL_INTERVAL_CRON` (default `*/30 * * * *`) plus once at startup, enqueueing one `repo-poll` job per due repository (deduplicated with `poll-{repositoryId}`). It also runs a daily `db-maintenance` job (`17 3 * * *`) that prunes expired `Session` / `Verification` rows, unused expired `Invite` rows (> 30 d), `DependencyBranchWriteIntent` rows (> 7 d), and read non-`COMMIT` `UserReleaseState` rows (> 90 d) in bounded `ctid` batches. `repo-poll` makes a conditional request (`If-None-Match: lastEtag`):
+`repo-scheduler` runs on `InstanceSettings.pollIntervalMinutes` (Admin → Polling & history) or `POLL_INTERVAL_CRON` (default `*/30 * * * *`) plus once at startup, enqueueing one `repo-poll` job per due repository (deduplicated with `poll-{repositoryId}`). It also runs a daily `db-maintenance` job (`17 3 * * *`) that prunes expired `Session` / `Verification` rows, unused expired `Invite` rows (> 30 d), `DependencyBranchWriteIntent` rows (> 7 d), read non-`COMMIT` `UserReleaseState` rows (> 90 d), and stale `NotificationDelivery` ledger rows (`SENT` > 90 d, stale `SENDING` > 1 d) in bounded `ctid` batches. `repo-poll` makes a conditional request (`If-None-Match: lastEtag`):
 
 - `304` → only bookkeeping.
 - `200` → insert the new releases, then `planFanOut()`: unread rows for each subscriber (pre-releases only for subscriptions that opt in), SSE `NEW_RELEASE` events, and `notification-dispatch` jobs for matching rules.
@@ -91,7 +91,7 @@ Details: [apps/worker.md](./apps/worker.md).
 
 ### 4. History backfill
 
-`release-backfill` pages through older releases (100 per page) and stores them **without** `UserReleaseState`, which means read: no unread counts and no notifications. It stops at `backfillTarget`, at the end of the history, or at the age limit (automatic runs only). "Load older releases" raises the target by a step (default 200), up to the hard cap. `defaultTarget`, `maxAgeDays`, `hardCap`, and `minQuota` come from `RELEASE_BACKFILL_*` (or defaults), while `deepStep` and `deepCooldownMinutes` (default 5) are admin-setting-only; all six support overrides in Admin → Release history (`InstanceSettings.backfill*`), read by web for "Load older releases" and by the worker via a 15 s in-memory cache (`createCachedLoader`).
+`release-backfill` pages through older releases (100 per page) and stores them **without** `UserReleaseState`, which means read: no unread counts and no notifications. It stops at `backfillTarget`, at the end of the history, or at the age limit (automatic runs only). "Load older releases" raises the target by a step (default 200), up to the hard cap. `defaultTarget`, `maxAgeDays`, `hardCap`, and `minQuota` come from `RELEASE_BACKFILL_*` (or defaults), while `deepStep` and `deepCooldownMinutes` (default 5) are admin-setting-only; all six support overrides in Admin → Polling & history (`InstanceSettings.backfill*`), read by web for "Load older releases" and by the worker via a 15 s in-memory cache (`createCachedLoader`).
 
 ### 5. Live updates
 

@@ -1,6 +1,6 @@
 # Auth, Super Admin & Access
 
-> **Summary:** GitHub OAuth through Better Auth (`better-auth@1.7.28`) with Prisma database sessions. The **first account is the super admin** (`User.isSuperAdmin`), the only role besides "member". The super admin manages every instance setting: registration, invite links, SMTP, the RepoPulse GitHub App, release history settings, and the Dependencies switch. Registration can be invite-only. Writes to users' repositories (update PRs) go through the GitHub App, never the sign-in token.
+> **Summary:** GitHub OAuth through Better Auth (`better-auth`) with Prisma database sessions. The **first account is the super admin** (`User.isSuperAdmin`), the only role besides "member". The super admin manages every instance setting: registration, invite links, SMTP, the RepoPulse GitHub App, release history settings, and the Dependencies switch. Registration can be invite-only. Writes to users' repositories (update PRs) go through the GitHub App, never the sign-in token.
 >
 > **Related Docs:** [../apps/web.md](../apps/web.md) · [../packages/db.md](../packages/db.md) · [./dependencies.md](./dependencies.md) · [./recipes.md](./recipes.md)
 
