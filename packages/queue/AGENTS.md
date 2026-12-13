@@ -6,8 +6,8 @@ Guidance for coding agents working in BullMQ queue definitions, deduplication he
 
 ## 1. Non-Negotiable Invariants
 
-- **Browser-Safe SSE Contract:** `@repopulse/queue/events` (`events.ts`) must never import `node:*`, `ioredis`, or `bullmq`. When changing `RealtimeEvent`, update `parseRealtimeEvent`, `events.test.ts`, worker publishers, and `SseListener`.
-- **BullMQ ID & Priority Rules:** Never put `:` in jobIds or deduplication ids (use `-`). Keep shared job options and explicit priorities aligned across `apps/web`, `apps/worker`, and `apps/deps-worker`.
+- **Browser-Safe SSE Contract (`arch/client-bundle-boundaries`):** `@repopulse/queue/events` (`events.ts`) must never import `node:*`, `ioredis`, or `bullmq`. When changing `RealtimeEvent`, update `parseRealtimeEvent`, `events.test.ts`, worker publishers, and `SseListener`.
+- **BullMQ ID & Priority Rules:** Never put `:` in jobIds or deduplication ids (use `-`). Keep shared job options (`keepLastIfActive: true` for interactive triggers, `false` for periodic sweeps) and explicit priorities aligned across `apps/web`, `apps/worker`, and `apps/deps-worker`.
 - **Health & Logging Hygiene:** Keep health check JSON responses free of connection strings, credentials, or raw driver errors.
 - **ESM & `dist/`:** Use `.js` extensions on relative imports in `src/` and rebuild `packages/*` after edits.
 

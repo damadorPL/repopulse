@@ -58,7 +58,8 @@ interface LoadedCompilerTools {
 }
 
 const TOOL_CACHE = new Map<string, LoadedCompilerTools>();
-const TS_REACT_SIGNAL_RE = /\buse[A-Z]\w*\s*\(|["']use (?:no )?memo["']/u;
+const TS_REACT_SIGNAL_RE =
+  /\buse[A-Z]\w*\s*\(|["']use (?:no )?memo["']|\bimport\s+[^;]*\buse\b[^;]*from\s+["']react["']/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;

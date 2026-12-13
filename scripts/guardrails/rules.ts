@@ -873,7 +873,7 @@ const collectGlobalNpmViolations = (
           filePath: relPath,
           line: entry.line,
           message: `Unpinned global npm install "${clean}" in ${relPath}.`,
-          remediation: "Pin an exact version (e.g. `pnpm@12.26.0` or an ARG-pinned version).",
+          remediation: "Pin an exact version (e.g. `pnpm@12.29.0` or an ARG-pinned version).",
         });
       }
     }
@@ -1040,6 +1040,279 @@ const checkDockerMinimalRuntime = (
   return [];
 };
 
+const CONTEXT_PROVIDER_JSX_RE = /<[A-Z][A-Za-z0-9_]*\.Provider\b/u;
+const REACT_NAMESPACE_LEGACY_RE = /\bReact\.(?:forwardRef|memo|useMemo|useCallback|useContext)\b/u;
+const BROWSER_GLOBAL_CHECK_RE = /\btypeof\s+(?:window|document)\b/u;
+
+const BROWSER_SAFE_PACKAGE_SUBPATHS = new Set([
+  "packages/queue/src/events.ts",
+  "packages/notifications/src/channels.ts",
+  "packages/github/src/watched-paths.ts",
+  "packages/deps/src/limits.ts",
+  "packages/deps/src/sandbox-contract.ts",
+]);
+
+const BROWSER_SAFE_FORBIDDEN_PACKAGES = new Set([
+  "ioredis",
+  "bullmq",
+  "nodemailer",
+  "@repopulse/db",
+]);
+
+const SCHEMA_IMPORT_RE = /(?:^|\/)[^/]+-schema(?:\.[cm]?[jt]s)?$/u;
+const IMPORT_EXPORT_START_RE = /^(?<kind>import|export)\s+(?<typeKw>type\s+)?/u;
+const FROM_SPECIFIER_RE = /\bfrom\s+["'](?<spec>[^"']+)["']/u;
+const SIDE_EFFECT_IMPORT_RE = /^import\s+["'](?<spec>[^"']+)["']/u;
+
+interface StaticModuleImport {
+  specifier: string;
+  isTypeOnly: boolean;
+  line: number;
+}
+
+const isCommentLine = (trimmed: string): boolean =>
+  trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*");
+
+/**
+ * Extracts static ES module import/export-from specifiers with accurate `type`-only tracking,
+ * including multi-line `import {\n  ...\n} from "..."` blocks.
+ */
+const collectStaticModuleImports = (lines: readonly string[]): StaticModuleImport[] => {
+  const results: StaticModuleImport[] = [];
+  let pending: { isTypeOnly: boolean; startLine: number } | null = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    if (!trimmed || isCommentLine(trimmed)) {
+      continue;
+    }
+
+    if (pending === null) {
+      const sideEffectMatch = SIDE_EFFECT_IMPORT_RE.exec(trimmed);
+      const sideEffectSpec = sideEffectMatch?.groups?.spec;
+      if (sideEffectSpec !== undefined) {
+        results.push({ specifier: sideEffectSpec, isTypeOnly: false, line: i + 1 });
+        continue;
+      }
+
+      const startMatch = IMPORT_EXPORT_START_RE.exec(trimmed);
+      if (!startMatch) {
+        continue;
+      }
+      const rest = trimmed.slice(startMatch[0].length);
+      if (startMatch.groups?.kind === "export" && !rest.startsWith("{") && !rest.startsWith("*")) {
+        continue;
+      }
+      const isTypeOnly = startMatch.groups?.typeKw !== undefined;
+      const fromMatch = FROM_SPECIFIER_RE.exec(trimmed);
+      const spec = fromMatch?.groups?.spec;
+      if (spec !== undefined) {
+        results.push({ specifier: spec, isTypeOnly, line: i + 1 });
+      } else if (!trimmed.endsWith(";")) {
+        pending = { isTypeOnly, startLine: i + 1 };
+      }
+      continue;
+    }
+
+    const fromMatch = FROM_SPECIFIER_RE.exec(trimmed);
+    const spec = fromMatch?.groups?.spec;
+    if (spec !== undefined) {
+      results.push({ specifier: spec, isTypeOnly: pending.isTypeOnly, line: i + 1 });
+      pending = null;
+      continue;
+    }
+    if (trimmed.endsWith(";")) {
+      pending = null;
+    }
+  }
+
+  return results;
+};
+
+/**
+ * Rule 9: `react/modern-patterns`
+ * Enforce React 19.3+ authoring patterns in `apps/web/src` (no `<Context.Provider>`, no
+ * `React.forwardRef`/`React.memo`/`React.useMemo`/`React.useCallback`/`React.useContext`, and
+ * no `typeof window`/`typeof document` browser checks in components).
+ */
+const checkReactModernPatterns = (
+  relPath: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
+  if (!relPath.startsWith("apps/web/src/") || relPath.endsWith(".d.ts")) {
+    return [];
+  }
+  if (!/\.(?:ts|tsx)$/u.test(relPath)) {
+    return [];
+  }
+
+  const isComponentFile = relPath.startsWith("apps/web/src/components/");
+  const violations: GuardrailViolation[] = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const trimmed = line.trim();
+    if (!trimmed || isCommentLine(trimmed)) {
+      continue;
+    }
+
+    if (CONTEXT_PROVIDER_JSX_RE.test(line)) {
+      addViolation(violations, lines, {
+        ruleId: "react/modern-patterns",
+        filePath: relPath,
+        line: i + 1,
+        message:
+          "Avoid `<Context.Provider>` in React 19+; render `<Context value={...}>` directly.",
+        remediation: "Replace `<MyContext.Provider value={...}>` with `<MyContext value={...}>`.",
+      });
+    }
+
+    if (REACT_NAMESPACE_LEGACY_RE.test(line)) {
+      addViolation(violations, lines, {
+        ruleId: "react/modern-patterns",
+        filePath: relPath,
+        line: i + 1,
+        message:
+          "Avoid legacy/manual `React.*` APIs (`forwardRef`, `memo`, `useMemo`, `useCallback`, `useContext`) in React 19 with React Compiler.",
+        remediation:
+          "Pass `ref` as a regular prop, use `use(Context)`, and rely on React Compiler instead of manual memoization.",
+      });
+    }
+
+    if (isComponentFile && BROWSER_GLOBAL_CHECK_RE.test(line)) {
+      addViolation(violations, lines, {
+        ruleId: "react/modern-patterns",
+        filePath: relPath,
+        line: i + 1,
+        message:
+          "Avoid `typeof window` / `typeof document` browser checks inside React components.",
+        remediation:
+          "Gate browser-only subtrees with React 19.3 `use(browser())` inside `<Suspense>`, or add `// guardrail-ignore: react/modern-patterns — <reason>` for non-render callbacks.",
+      });
+    }
+  }
+
+  return violations;
+};
+
+const checkWebClientImportSpec = (
+  relPath: string,
+  lines: readonly string[],
+  imp: StaticModuleImport,
+  allowServerActions: boolean,
+  violations: GuardrailViolation[],
+): void => {
+  const { specifier, isTypeOnly, line } = imp;
+
+  if (specifier === "@repopulse/db" || specifier.startsWith("@repopulse/db/")) {
+    addViolation(violations, lines, {
+      ruleId: "arch/client-bundle-boundaries",
+      filePath: relPath,
+      line,
+      message: `Client-reachable module "${relPath}" must not import "${specifier}".`,
+      remediation:
+        "Pass plain serialized data from Server Components or invoke a Server Action instead of importing `@repopulse/db`.",
+    });
+    return;
+  }
+
+  if (specifier === "zod" || specifier.startsWith("zod/")) {
+    addViolation(violations, lines, {
+      ruleId: "arch/client-bundle-boundaries",
+      filePath: relPath,
+      line,
+      message: `Client-reachable module "${relPath}" must not import "${specifier}".`,
+      remediation:
+        'Keep Zod validation in server-only `src/lib/*-schema.ts` modules or inline inside `"use server"` actions.',
+    });
+    return;
+  }
+
+  if (SCHEMA_IMPORT_RE.test(specifier)) {
+    addViolation(violations, lines, {
+      ruleId: "arch/client-bundle-boundaries",
+      filePath: relPath,
+      line,
+      message: `Client-reachable module "${relPath}" must not import server-only schema "${specifier}".`,
+      remediation:
+        "Keep `*-schema` imports inside Server Actions or server-only modules so Zod is never bundled for the browser.",
+    });
+    return;
+  }
+
+  if (!isTypeOnly && specifier.startsWith("@/server/")) {
+    if (allowServerActions && specifier.startsWith("@/server/actions/")) {
+      return;
+    }
+    addViolation(violations, lines, {
+      ruleId: "arch/client-bundle-boundaries",
+      filePath: relPath,
+      line,
+      message: `Client-reachable module "${relPath}" must not value-import server module "${specifier}".`,
+      remediation: allowServerActions
+        ? "Use `import type` for view types from `@/server/*`, or invoke Server Actions under `@/server/actions/*`."
+        : "Use `import type` if only types are needed, or move shared server helpers out of `src/lib/`.",
+    });
+  }
+};
+
+const isForbiddenBrowserSubpathImport = (specifier: string): boolean => {
+  if (specifier.startsWith("node:") || specifier.startsWith("@octokit/")) {
+    return true;
+  }
+  return BROWSER_SAFE_FORBIDDEN_PACKAGES.has(specifier) || specifier.startsWith("@repopulse/db/");
+};
+
+/**
+ * Rule 10: `arch/client-bundle-boundaries`
+ * Keep `@repopulse/db`, `zod`, `*-schema`, and non-action `@/server/*` values out of client-reachable
+ * `apps/web/src/components` and `apps/web/src/lib` modules (except server-only `lib/auth.ts` and
+ * `lib/*-schema.ts`), and keep Node/server packages out of browser-safe package subpaths.
+ */
+const checkClientBundleBoundaries = (
+  relPath: string,
+  lines: readonly string[],
+): GuardrailViolation[] => {
+  if (relPath.endsWith(".d.ts") || !/\.(?:ts|tsx)$/u.test(relPath)) {
+    return [];
+  }
+
+  const isWebComponent = relPath.startsWith("apps/web/src/components/");
+  const isSharedWebLib =
+    relPath.startsWith("apps/web/src/lib/") &&
+    relPath !== "apps/web/src/lib/auth.ts" &&
+    !SCHEMA_IMPORT_RE.test(relPath);
+  const isBrowserSubpath = BROWSER_SAFE_PACKAGE_SUBPATHS.has(relPath);
+
+  if (!isWebComponent && !isSharedWebLib && !isBrowserSubpath) {
+    return [];
+  }
+
+  const imports = collectStaticModuleImports(lines);
+  const violations: GuardrailViolation[] = [];
+
+  for (const imp of imports) {
+    if (isWebComponent || isSharedWebLib) {
+      checkWebClientImportSpec(relPath, lines, imp, isWebComponent, violations);
+      continue;
+    }
+
+    if (isBrowserSubpath && isForbiddenBrowserSubpathImport(imp.specifier)) {
+      addViolation(violations, lines, {
+        ruleId: "arch/client-bundle-boundaries",
+        filePath: relPath,
+        line: imp.line,
+        message: `Browser-safe subpath "${relPath}" must not import server/Node module "${imp.specifier}".`,
+        remediation:
+          "Keep browser-safe subpaths free of `node:*`, `ioredis`, `bullmq`, `nodemailer`, `@octokit/*`, and `@repopulse/db`.",
+      });
+    }
+  }
+
+  return violations;
+};
+
 /** Evaluate a single repository file against all file-level guardrail rules. */
 export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] => {
   const relPath = toPosixPath(input.relPath).replace(/^\.\//u, "");
@@ -1048,6 +1321,7 @@ export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] =
   }
 
   const lines = input.content.split(/\r?\n/u);
+  const skipTestRules = isTestFilePath(relPath);
   return [
     ...checkPinnedVersions(relPath, input.content, lines),
     ...checkNoRawSqlUnsafe(relPath, lines),
@@ -1055,7 +1329,7 @@ export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] =
     ...checkMigrationFolderNaming(relPath, lines),
     ...checkWorkspaceDepIsolation(relPath, input.content, lines),
     ...checkDockerMinimalRuntime(relPath, input.content, lines),
-    ...(isTestFilePath(relPath)
+    ...(skipTestRules
       ? []
       : checkReactCompilerClean({
           repoRoot: input.repoRoot,
@@ -1064,5 +1338,7 @@ export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] =
           lines,
           isLineIgnored,
         })),
+    ...(skipTestRules ? [] : checkReactModernPatterns(relPath, lines)),
+    ...(skipTestRules ? [] : checkClientBundleBoundaries(relPath, lines)),
   ];
 };

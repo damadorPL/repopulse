@@ -3,15 +3,7 @@
 import { format } from "date-fns";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  Suspense,
-  ViewTransition,
-  startTransition,
-  use,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { Suspense, ViewTransition, startTransition, use, useState } from "react";
 import { browser } from "react-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -128,6 +120,13 @@ const ActivityHeatmap = ({
   </div>
 );
 
+// Newest week in view on narrow screens.
+const scrollToEnd = (el: HTMLDivElement | null): void => {
+  if (el) {
+    el.scrollLeft = el.scrollWidth;
+  }
+};
+
 const ClientActivityHeatmap = ({
   repositoryId,
   items,
@@ -137,23 +136,14 @@ const ClientActivityHeatmap = ({
 }) => {
   use(CLIENT_ACTIVITY_GRID);
   const router = useRouter();
-  const scrollRef = useRef<HTMLDivElement>(null);
   const now = useBrowserNow();
   const buckets = bucketByLocalDay(items);
   const weeks = buildWeeks(now);
   const months = monthLabels(weeks);
   const thresholds = activityThresholds([...buckets.values()].map((b) => b.count));
 
-  // Newest week in view on narrow screens.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el) {
-      el.scrollLeft = el.scrollWidth;
-    }
-  }, []);
-
   return (
-    <div ref={scrollRef} className="overflow-x-auto pb-1">
+    <div ref={scrollToEnd} className="overflow-x-auto pb-1">
       <ActivityHeatmap
         weeks={weeks}
         months={months}

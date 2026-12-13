@@ -9,7 +9,6 @@ export * from "./registry-config.js";
 export * from "./manifests/errors.js";
 export * from "./manifests/package-json.js";
 export * from "./manifests/pnpm-workspace.js";
-export * from "./manifests/pnpm-workspace.js";
 export * from "./manifests/requirements.js";
 export * from "./manifests/pyproject.js";
 
@@ -25,7 +24,6 @@ export * from "./plan.js";
 
 export * from "./rewrite/common.js";
 export * from "./rewrite/package-json.js";
-export * from "./rewrite/pnpm-workspace.js";
 export * from "./rewrite/pnpm-workspace.js";
 export * from "./rewrite/requirements.js";
 export * from "./rewrite/pyproject.js";

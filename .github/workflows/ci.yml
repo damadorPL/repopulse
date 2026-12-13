@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   ci:
-    name: Guardrails, Build, Lint, Doctor & Test
+    name: Guardrails, Build, Lint, Docs & Test
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

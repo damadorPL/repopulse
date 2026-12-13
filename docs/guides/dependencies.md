@@ -50,4 +50,4 @@ GitHub App credentials are **not** environment variables: they live encrypted on
 - pnpm 12's minimum release age may reject very new targets (`COMMAND_FAILED`). `uv` with a `requires-python` that excludes 3.13 is untested.
 - Squid filters by hostname only (domain fronting through an allowed CDN is not prevented; there are no secrets inside the sandbox to steal).
 - GitHub's API cannot activate the App webhook or subscribe to events: the super admin ticks them on GitHub (Admin → GitHub App lists the steps).
-- A force-push between the branch check and the ref update can be overwritten (GitHub's ref API has no compare-and-swap). A second "edited" notice for the same PR within 7 days is deduplicated.
+- A force-push between the branch check and the ref update can be overwritten (GitHub's ref API has no compare-and-swap). A second "edited" notice for the same PR is deduplicated for 7 days via BullMQ jobId retention and for 90 days via the durable PostgreSQL `NotificationDelivery` ledger.

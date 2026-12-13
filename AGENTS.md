@@ -15,7 +15,7 @@ Root guidance and reference router for coding agents working in **RepoPulse** (s
 ```sh
 pnpm verify                        # Run full static, build, lint, test, and docs gates
 pnpm docs:check                    # Validate markdown links, anchors, AGENTS.md hygiene & workspace coverage
-pnpm check:guardrails              # Run RepoPulse architectural, security, migration, and Docker guardrails
+pnpm check:guardrails              # Run architectural, client-bundle, security, migration, Docker & React guardrails
 pnpm --filter "./packages/*" build # Rebuild workspace packages' dist/ outputs
 pnpm typecheck                     # tsc --noEmit across all workspaces and scripts/
 pnpm lint                          # oxlint . (.oxlintrc.json)
@@ -33,7 +33,8 @@ pnpm services:up                   # Start local Postgres/Redis via docker-compo
 ## 3. Non-Negotiable Invariants
 
 - **Auth & Scoping:** Filter every user-scoped query by the signed-in user (`getCurrentUserOrThrow()` / `requireUser()`). Guard instance settings with `getSuperAdminOrThrow()` / `requireSuperAdmin()`.
-- **Server Actions:** Return `ActionResult<T>` (`toActionError`), validate with Zod, and keep Zod schemas in server-only `*-schema.ts` modules away from client bundles.
+- **Server Actions:** Return `ActionResult<T>` (`toActionError`), validate with Zod, and keep Zod schemas in server-only `*-schema.ts` modules away from client bundles (`arch/client-bundle-boundaries`).
+- **Modern React 19 & Compiler (`apps/web`):** Follow `.agents/skills/modern-react-guidance/SKILL.md`: rely on React Compiler (`react/compiler-clean`), use `use()` + `<Suspense>`, `use(browser())`, `<form action>` + `useActionState`/`useFormStatus`/`useOptimistic`, `useEffectEvent`, `<Activity>`, `<ViewTransition>`, `ref` as prop, and `<Context value={...}>`. Never introduce `forwardRef`, `useContext`, `<Context.Provider>`, manual `useMemo`/`useCallback`/`React.memo`, `"use no memo"`, or `typeof window`/`document` in components (`.oxlintrc.json`, `react/modern-patterns`).
 - **Feed & Read State:** Route every feed/unread query through `visibleReleasesWhere()`. Missing `UserReleaseState` means "read" (except `COMMIT` rows, which are visible only via a state row). History backfill creates no unread rows.
 - **Secrets, SQL & SSRF:** Encrypt tokens, SMTP passwords, and GitHub App secrets (`encryptToken`, Prisma `GLOBAL_OMIT`), never return raw secrets or webhook URLs (`maskDestination`), pass webhook URLs through the two-layer SSRF guard, and never use `$queryRawUnsafe`/`$executeRawUnsafe` outside `packages/db/src/bootstrap-app-role.ts` (use tagged `$queryRaw`/`$executeRaw`).
 - **Migrations:** Every schema change needs a new migration in `packages/db/prisma/migrations/`. Never edit a shipped migration.

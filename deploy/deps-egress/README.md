@@ -9,7 +9,7 @@ Everything else is denied: plain HTTP, other hosts or ports, raw IPs, and any na
 
 ## Image
 
-[`Dockerfile`](./Dockerfile) copies `squid.conf` into the pinned `ubuntu/squid:6.6-24.04_edge` image (by digest), and `docker-compose.coolify.yml` builds it with `context: ./deploy/deps-egress`. The config is baked in rather than bind-mounted because Coolify does not keep repository files on the host for compose deployments: a `./deploy/deps-egress/squid.conf` bind mount gets an empty directory as its source and the container fails with "Are you trying to mount a directory onto a file". Changing `squid.conf` therefore needs a redeploy (rebuild).
+[`Dockerfile`](./Dockerfile) copies `squid.conf` and `docker-entrypoint.sh` (`/usr/local/bin/deps-egress-entrypoint`, which forwards `SIGTERM`/`SIGINT` and tails logs) into the pinned `ubuntu/squid:6.6-24.04_edge` image (by digest), and `docker-compose.coolify.yml` builds it with `context: ./deploy/deps-egress`. The config is baked in rather than bind-mounted because Coolify does not keep repository files on the host for compose deployments: a `./deploy/deps-egress/squid.conf` bind mount gets an empty directory as its source and the container fails with "Are you trying to mount a directory onto a file". Changing `squid.conf` therefore needs a redeploy (rebuild).
 
 Squid drops to the `proxy` user, so it writes its logs to `/var/log/squid/`. The image's entrypoint tails those files to stdout, so `docker logs` shows them.
 

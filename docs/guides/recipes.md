@@ -38,7 +38,7 @@ Only for things fixed per deployment (URLs, secrets, capacity). Runtime-editable
 
 1. `packages/queue/src/names.ts` (or `deps.ts`): queue name, job name, payload interface, jobId / deduplication helper (no `:`), job options, and explicit priority if shared. Export from `src/index.ts`.
 2. Worker: create the queue in `apps/worker/src/queues/index.ts` (and `closeQueues`), write `src/processors/<name>.processor.ts` taking a `deps` object, and register a `Worker` in `startWorkers` in `src/index.ts` (for `apps/deps-worker`, add the queue in `apps/deps-worker/src/queues.ts` and register the `Worker` in `main()` in `apps/deps-worker/src/index.ts`). Use `deduplicatedJobOptions` / `enqueueDeduplicated` (`packages/queue/src/queues.ts`) for deduplicated jobs.
-3. Web producer (if any): a cached `Queue` using `getRedis()` + `withRedisTimeout` from `apps/web/src/server/realtime.ts` (release queues live in `server/realtime.ts`; `deps-*` queues live alongside their callers in `server/actions/dependencies.ts` and `server/deps-webhook-queue.ts`).
+3. Web producer (if any): a cached `Queue` using `getRedis()` + `withRedisTimeout` from `apps/web/src/server/realtime.ts` (cached release `Queue` accessors live in `server/realtime.ts` with enqueue helpers in `server/repo-poll-queue.ts` and `server/backfill-queue.ts`; `deps-*` queues live alongside their callers in `server/actions/dependencies.ts` and `server/deps-webhook-queue.ts`).
 4. Permanent failures throw `UnrecoverableError`; rate limits use `queue.rateLimit()` + `Worker.RateLimitError()`, or `job.moveToDelayed()` + `DelayedError`.
 5. Document it in [../CONTRACTS.md](../CONTRACTS.md#bullmq-queues--job-contracts) and [../apps/worker.md](../apps/worker.md) (or [../apps/deps-worker.md](../apps/deps-worker.md)).
 
@@ -72,7 +72,7 @@ Background: [./dependencies.md](./dependencies.md). Everything that parses or pl
 
 **A new ecosystem** (e.g., Cargo), on top of the steps above:
 
-1. Enum value in `DependencyEcosystem` (schema + migration), `types.ts` (`DependencyEcosystem`, `RangeSyntax`, `ecosystemOfSyntax`), and `DEPENDENCY_ECOSYSTEMS` in `lib/dependency-settings.ts` (plus registry link there and in `pull-request.ts`).
+1. Enum value in `DependencyEcosystem` (schema + migration), `types.ts` (`DependencyEcosystem`, `RangeSyntax`), and `DEPENDENCY_ECOSYSTEMS` in `lib/dependency-settings.ts` (plus registry link there and in `pull-request.ts`).
 2. Versions: module in `src/versions/` (parse, compare, pre-release, satisfies, max satisfying, lower bound, bump keeping operator and precision), wired into `versions/index.ts`, unit-tested.
 3. Manifest parser (`src/manifests/`, located spans) and rewriter (`src/rewrite/`, span edits + structural re-check), `ManifestFormat`, `manifestFormatOf`, and `toCandidate` in `detect.ts`, barrel exports in `packages/deps/src/index.ts`, parsing dispatch in `apps/deps-worker/src/analysis.ts` (`analyzeProject`), and rewrite dispatch in `deps-update.processor.ts`.
 4. Registry client in `src/registries/` (fixed host constant, `cachedGet` with ETag, publish dates, deprecated/yanked, source repo URL), a `RegistryCacheNamespace` and `RegistryUnavailableError.registry` / `cachedGet` union entry in `src/registries/cache.ts`, `fetchRegistryPackage` + re-export in `src/registries/index.ts`, `registryMessage` in `apps/deps-worker/src/processors/deps-scan.processor.ts`, and range syntax wiring in `packages/deps/src/plan.ts` (`isValidIgnoreVersions`) and `apps/web/src/server/actions/dependencies.ts` (`rangeSyntaxes`).

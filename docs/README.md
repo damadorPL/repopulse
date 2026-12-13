@@ -73,5 +73,6 @@ Other sources:
 
 - [`AGENTS.md`](../AGENTS.md): root agent guidance and per-workspace `AGENTS.md` router.
 - [`apps/web/AGENTS.md`](../apps/web/AGENTS.md): includes the Next.js 16 bundled-docs notice maintained by `next dev`.
+- [`modern-react-guidance`](../.agents/skills/modern-react-guidance/SKILL.md): authoritative modern React 19.3+ rules and patterns for `apps/web`.
 - [`README.md`](../README.md): repository overview and quick start.
 - [`CHANGELOG.md`](../CHANGELOG.md): Keep a Changelog release history (**update `## [Unreleased]` with every user-visible change**).

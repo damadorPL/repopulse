@@ -523,5 +523,134 @@ describe("guardrail file rules", () => {
     // Test files and files outside apps/web/src are not checked.
     expect(evalRel("apps/web/src/components/bad.test.tsx", refInRender)).toStrictEqual([]);
     expect(evalRel("packages/github/src/bad.tsx", refInRender)).toStrictEqual([]);
+
+    // `.ts` hook file using React hooks and `"use no memo"` is also checked.
+    const hookOptOutInTs = [
+      'import { use, useState } from "react";',
+      "export const useFlag = (p: Promise<boolean>) => {",
+      '  "use no memo";',
+      "  const [ready] = useState(() => use(p));",
+      "  return ready;",
+      "};",
+    ].join("\n");
+    expect(
+      evalRel("apps/web/src/components/use-flag.ts", hookOptOutInTs).map((v) => v.ruleId),
+    ).toStrictEqual(["react/compiler-clean"]);
+  });
+
+  it("enforces react/modern-patterns across apps/web/src", () => {
+    const legacyPatterns = [
+      "export const ProviderWrap = () => <MyContext.Provider value={1}>x</MyContext.Provider>;",
+      "export const RefComp = React.forwardRef(() => null);",
+      "export const MemoVal = () => React.useMemo(() => 1, []);",
+      "export const CtxVal = () => React.useContext(MyContext);",
+      'export const isBrowser = () => typeof window !== "undefined" && typeof document !== "undefined";',
+    ].join("\n");
+    const violations = evalRel("apps/web/src/components/legacy.tsx", legacyPatterns);
+    expect(violations.map((v) => ({ ruleId: v.ruleId, line: v.line }))).toStrictEqual([
+      { ruleId: "react/modern-patterns", line: 1 },
+      { ruleId: "react/modern-patterns", line: 2 },
+      { ruleId: "react/modern-patterns", line: 3 },
+      { ruleId: "react/modern-patterns", line: 4 },
+      { ruleId: "react/modern-patterns", line: 5 },
+    ]);
+
+    const cleanPatterns = [
+      'import { use } from "react";',
+      'import { browser } from "react-dom";',
+      "export const ProviderWrap = () => <MyContext value={1}>x</MyContext>;",
+      "export const BrowserOnly = () => { use(browser()); return <div />; };",
+    ].join("\n");
+    expect(evalRel("apps/web/src/components/modern.tsx", cleanPatterns)).toStrictEqual([]);
+
+    const ignoredLegacy = [
+      "// guardrail-ignore: react/modern-patterns — intentional non-render callback check",
+      'export const hasDoc = () => typeof document !== "undefined";',
+    ].join("\n");
+    expect(evalRel("apps/web/src/components/callback.tsx", ignoredLegacy)).toStrictEqual([]);
+
+    // Non-component server helper may check typeof window if needed, and test files are skipped.
+    expect(
+      evalRel("apps/web/src/server/env.ts", 'export const w = typeof window === "undefined";'),
+    ).toStrictEqual([]);
+    expect(evalRel("apps/web/src/components/legacy.test.tsx", legacyPatterns)).toStrictEqual([]);
+  });
+
+  it("enforces arch/client-bundle-boundaries for web client modules and browser-safe subpaths", () => {
+    const badComponent = [
+      'import { prisma } from "@repopulse/db";',
+      'import { z } from "zod";',
+      'import { smtpSchema } from "@/lib/smtp-schema";',
+      "import {",
+      "  getReleaseFeed,",
+      '} from "@/server/queries/feed";',
+      "import type {",
+      "  FeedItem,",
+      '} from "@/server/queries/feed";',
+      "import {",
+      "  markAllReadAction,",
+      '} from "@/server/actions/release-state";',
+    ].join("\n");
+    const componentViolations = evalRel("apps/web/src/components/bad-client.tsx", badComponent);
+    expect(componentViolations.map((v) => ({ ruleId: v.ruleId, line: v.line }))).toStrictEqual([
+      { ruleId: "arch/client-bundle-boundaries", line: 1 },
+      { ruleId: "arch/client-bundle-boundaries", line: 2 },
+      { ruleId: "arch/client-bundle-boundaries", line: 3 },
+      { ruleId: "arch/client-bundle-boundaries", line: 6 },
+    ]);
+
+    const badSharedLib = [
+      'import { prisma } from "@repopulse/db";',
+      'import { z } from "zod";',
+      'import { doThingAction } from "@/server/actions/tags";',
+      'import type { FeedItem } from "@/server/queries/feed";',
+    ].join("\n");
+    expect(
+      evalRel("apps/web/src/lib/feed-filters.ts", badSharedLib).map((v) => ({
+        ruleId: v.ruleId,
+        line: v.line,
+      })),
+    ).toStrictEqual([
+      { ruleId: "arch/client-bundle-boundaries", line: 1 },
+      { ruleId: "arch/client-bundle-boundaries", line: 2 },
+      { ruleId: "arch/client-bundle-boundaries", line: 3 },
+    ]);
+
+    // Server-only `lib/auth.ts` and `lib/*-schema.ts` are exempt.
+    expect(
+      evalRel(
+        "apps/web/src/lib/auth.ts",
+        'import { prisma } from "@repopulse/db";\nimport { admitNewGitHubUser } from "@/server/registration";\n',
+      ),
+    ).toStrictEqual([]);
+    expect(evalRel("apps/web/src/lib/smtp-schema.ts", 'import { z } from "zod";\n')).toStrictEqual(
+      [],
+    );
+
+    const badSubpath = [
+      'import { createHmac } from "node:crypto";',
+      'import Redis from "ioredis";',
+      'import { Queue } from "bullmq";',
+      'import nodemailer from "nodemailer";',
+      'import { Octokit } from "@octokit/rest";',
+      'import { prisma } from "@repopulse/db";',
+    ].join("\n");
+    expect(
+      evalRel("packages/queue/src/events.ts", badSubpath).map((v) => ({
+        ruleId: v.ruleId,
+        line: v.line,
+      })),
+    ).toStrictEqual([
+      { ruleId: "arch/client-bundle-boundaries", line: 1 },
+      { ruleId: "arch/client-bundle-boundaries", line: 2 },
+      { ruleId: "arch/client-bundle-boundaries", line: 3 },
+      { ruleId: "arch/client-bundle-boundaries", line: 4 },
+      { ruleId: "arch/client-bundle-boundaries", line: 5 },
+      { ruleId: "arch/client-bundle-boundaries", line: 6 },
+    ]);
+
+    expect(
+      evalRel("packages/github/src/watched-paths.ts", 'import { normalize } from "./text.js";\n'),
+    ).toStrictEqual([]);
   });
 });

@@ -33,7 +33,7 @@ pnpm verify               # full static, build, lint, test, and docs checks
 
 After pulling changes that introduce new settings, run `pnpm env:sync`. It adds any missing keys to `.env.example` and `.env` and leaves existing values untouched (`pnpm env:sync --check` only reports what's missing).
 
-The single root `.env` is loaded automatically in non-production runs by `apps/web/next.config.ts`, `packages/db/prisma.config.ts` and the worker's `dev` script. Variables already set in the shell take precedence. `pnpm services:down` stops the dev services (`docker compose -f docker-compose.dev.yml down -v` also wipes their data).
+The single root `.env` is loaded automatically in non-production runs by `apps/web/next.config.ts`, `packages/db/prisma.config.ts`, and the `dev` scripts of `worker`, `deps-worker`, and `deps-sandbox`. Variables already set in the shell take precedence. `pnpm services:down` stops the dev services (`docker compose -f docker-compose.dev.yml down -v` also wipes their data).
 
 The database layer uses **Prisma 7**: the client is generated into `packages/db/src/generated` (git-ignored; `pnpm db:generate` recreates it) and connects through the `@prisma/adapter-pg` driver adapter. CLI settings live in `packages/db/prisma.config.ts`.
 
@@ -47,7 +47,7 @@ Use the **Docker Compose** build pack with `docker-compose.coolify.yml`. Set the
 
 ### Super admin, access & invites
 
-The first account to sign up is the **super admin** (on existing installs, the oldest account). The super admin manages all instance settings under **Settings → Admin** (`/admin`) in the sidebar:
+The first account to sign up is the **super admin**. The super admin manages all instance settings under **Settings → Admin** (`/admin`) in the sidebar:
 
 - **Access** (`/admin/access`): turn **public registration** off and create **invite links**. Links are single-use, expire after 1, 7 or 30 days and can be revoked. Only a SHA-256 of each token is stored, so a link is shown once. Existing members can always sign in.
 - **Email (SMTP)** (`/admin/email`): the SMTP server for email notifications (see below).
@@ -64,11 +64,11 @@ Users add rules under **Settings → Notifications** (`/settings/notifications`)
 
 Startup order: `postgres` + `redis` healthy → `migrator` runs `prisma migrate deploy` and exits 0 → `web`, `worker` and `deps-worker` start (`deps-sandbox` runs on an internal network whose only outbound route is `deps-egress`).
 
-Local smoke test of the full stack:
+Local smoke test of the full stack (no host ports are published by default; use `pnpm env:setup` so `POSTGRES_APP_PASSWORD` and `DEPS_SANDBOX_TOKEN` are generated):
 
 ```sh
-cp .env.example .env      # fill in secrets
-docker compose -f docker-compose.coolify.yml up --build
+pnpm env:setup            # generates required secrets (or fill POSTGRES_APP_PASSWORD & DEPS_SANDBOX_TOKEN in .env)
+docker compose -f docker-compose.coolify.yml up --build -d
 ```
 
 ## License

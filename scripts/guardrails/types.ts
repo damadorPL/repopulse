@@ -7,7 +7,9 @@ export type GuardrailRuleId =
   | "migrations/no-shipped-migration-edits"
   | "arch/workspace-dep-isolation"
   | "docker/minimal-runtime"
-  | "react/compiler-clean";
+  | "react/compiler-clean"
+  | "react/modern-patterns"
+  | "arch/client-bundle-boundaries";
 
 type GuardrailSeverity = "error";
 

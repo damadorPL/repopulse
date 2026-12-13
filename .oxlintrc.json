@@ -19,9 +19,46 @@
   "rules": {
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/no-noninteractive-element-to-interactive-role": "off",
-    "nextjs/no-img-element": "off"
+    "nextjs/no-img-element": "off",
+    "react/rules-of-hooks": "error",
+    "react/hooks": "error",
+    "react/exhaustive-effect-dependencies": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/no-danger": "error",
+    "react/no-unstable-nested-components": "error",
+    "react/jsx-no-script-url": "error",
+    "react/iframe-missing-sandbox": "error",
+    "react/no-clone-element": "error",
+    "react/no-react-children": "error"
   },
   "overrides": [
+    {
+      "files": ["apps/web/src/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react",
+                "importNames": ["forwardRef"],
+                "message": "Pass `ref` as a regular prop in React 19+ instead of wrapping with `forwardRef`."
+              },
+              {
+                "name": "react",
+                "importNames": ["useContext"],
+                "message": "Use React 19 `use(Context)` instead of `useContext`."
+              },
+              {
+                "name": "react",
+                "importNames": ["useMemo", "useCallback", "memo"],
+                "message": "React Compiler auto-memoizes components, values, and callbacks; avoid manual memoization unless profiling proves necessity."
+              }
+            ]
+          }
+        ]
+      }
+    },
     {
       "files": ["**/*.test.{ts,tsx}", "scripts/tests/**/*.ts"],
       "plugins": ["vitest"],

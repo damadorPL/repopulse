@@ -5,9 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.9] — 2026-12-13 — Modern React 19.3 patterns, guardrails, and docs sync
+
 ### Changed
 
-- **Modern React 19.3 patterns (`apps/web`)**: Migrated contexts to `use(...)`, adopted `use(browser(...))` + `<Suspense>` in `WatchedPathsPicker` and `ActivityStats`, refactored mutation forms to `useActionState` + `<form action>` + `<SubmitButton>`, added `useEffectEvent` + `startTransition` to `SseListener` and `DepsServicesRefresh`, wrapped `SearchBox` navigations in `useTransition`, added `<ViewTransition>` animations for feed filters, activity source filters, and dependency modal tabs, and keyed `DependencySettingsForm` and `TagEditForm` cleanly.
+- **Modern React 19.3 patterns (`apps/web`)**: Migrated contexts to `use(...)`, adopted `use(browser(...))` + `<Suspense>` in `WatchedPathsPicker` and `ActivityStats`, refactored mutation forms to `useActionState` + `<form action>` + `<SubmitButton>`, added `useEffectEvent` + `startTransition` to `SseListener` and `DepsServicesRefresh`, wrapped `SearchBox` navigations in `useTransition`, added `<ViewTransition>` animations for feed filters, activity source filters, and dependency modal tabs, replaced `ActivityGrid`'s mount `useLayoutEffect` scroll with a callback ref, moved `ChangelogDrawer` (`useAutoMarkRead`) to lazy ref initialization, and keyed `DependencySettingsForm` and `TagEditForm` cleanly.
+- **Guardrails, Oxlint & Docs sync (`.oxlintrc.json`, `scripts/guardrails/`, `AGENTS.md`, `docs/`)**: Enabled strict modern React 19.3+ and security Oxlint rules (`react/rules-of-hooks`, `react/hooks`, `react/exhaustive-effect-dependencies`, `react/no-deriving-state-in-effects`, `react/no-danger`, `react/no-unstable-nested-components`, `react/jsx-no-script-url`, `react/iframe-missing-sandbox`, `react/no-clone-element`, `react/no-react-children`, plus `apps/web/src` `no-restricted-imports` banning `forwardRef`, `useContext`, `useMemo`, `useCallback`, `memo`); added `react/modern-patterns` and `arch/client-bundle-boundaries` guardrails; fixed `turbo.json` lint input path and duplicate exports in `packages/deps/src/index.ts`; and synchronized all `AGENTS.md` and `docs/` guides with the current codebase.
 
 ### Fixed
 
