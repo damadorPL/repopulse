@@ -293,38 +293,66 @@ export const CreateGitHubAppForm = ({
   );
 };
 
+interface ManualAppState {
+  error: string | null;
+  appId: string;
+  slug: string;
+  privateKey: string;
+  webhookSecret: string;
+}
+
 /** Manual setup: an existing App (id, slug, private key), validated against GitHub before saving. */
 export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
   const router = useRouter();
-  const [appId, setAppId] = useState(
-    app.appId !== null && app.appId !== 0 ? String(app.appId) : "",
-  );
-  const [slug, setSlug] = useState(app.slug ?? "");
-  const [privateKey, setPrivateKey] = useState("");
-  const [webhookSecret, setWebhookSecret] = useState("");
 
-  const [error, formAction, pending] = useActionState(async (): Promise<string | null> => {
-    const result = await saveGitHubAppSettingsAction({
-      // An empty field is NaN, so the server answers "Enter the App ID".
-      appId: appId.trim() === "" ? Number.NaN : Number(appId),
-      slug,
-      privateKey,
-      webhookSecret,
-    });
-    if (!result.ok) {
-      if (result.error.code === "UNAUTHORIZED") {
-        router.push("/login");
+  const [state, formAction, pending] = useActionState(
+    async (_prev: ManualAppState, formData: FormData): Promise<ManualAppState> => {
+      const rawAppId = formData.get("appId");
+      const rawSlug = formData.get("slug");
+      const rawPrivateKey = formData.get("privateKey");
+      const rawWebhookSecret = formData.get("webhookSecret");
+
+      const appIdText = (typeof rawAppId === "string" ? rawAppId : "").trim();
+      const slug = typeof rawSlug === "string" ? rawSlug : "";
+      const privateKey = typeof rawPrivateKey === "string" ? rawPrivateKey : "";
+      const webhookSecret = typeof rawWebhookSecret === "string" ? rawWebhookSecret : "";
+
+      const result = await saveGitHubAppSettingsAction({
+        // An empty or non-numeric field is NaN, so the server answers "Enter the App ID".
+        appId: /^\d+$/u.test(appIdText) ? Number(appIdText) : Number.NaN,
+        slug,
+        privateKey,
+        webhookSecret,
+      });
+      if (!result.ok) {
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
+        toast.error(result.error.message);
+        return { error: result.error.message, appId: appIdText, slug, privateKey, webhookSecret };
       }
-      toast.error(result.error.message);
-      return result.error.message;
-    }
-    setPrivateKey("");
-    setWebhookSecret("");
-    toast.success("GitHub App saved", {
-      description: `${result.data.slug} (owner: ${result.data.owner ?? "unknown"}) answered with this key.`,
-    });
-    return null;
-  }, null);
+      toast.success("GitHub App saved", {
+        description: `${result.data.slug} (owner: ${result.data.owner ?? "unknown"}) answered with this key.`,
+      });
+      return {
+        error: null,
+        appId:
+          result.data.appId !== null && result.data.appId !== 0
+            ? String(result.data.appId)
+            : appIdText,
+        slug: result.data.slug ?? slug,
+        privateKey: "",
+        webhookSecret: "",
+      };
+    },
+    {
+      error: null,
+      appId: app.appId !== null && app.appId !== 0 ? String(app.appId) : "",
+      slug: app.slug ?? "",
+      privateKey: "",
+      webhookSecret: "",
+    },
+  );
 
   return (
     <form
@@ -346,11 +374,11 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
           <Label htmlFor="github-app-id">App ID</Label>
           <Input
             id="github-app-id"
+            name="appId"
             inputMode="numeric"
-            value={appId}
-            onChange={(e) => {
-              setAppId(e.target.value.replaceAll(/\D/gu, ""));
-            }}
+            pattern="[0-9]+"
+            title="Enter the numeric GitHub App ID"
+            defaultValue={state.appId}
             placeholder="123456"
             autoComplete="off"
             required
@@ -361,10 +389,8 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
           <Label htmlFor="github-app-slug">Slug</Label>
           <Input
             id="github-app-slug"
-            value={slug}
-            onChange={(e) => {
-              setSlug(e.target.value);
-            }}
+            name="slug"
+            defaultValue={state.slug}
             placeholder="repopulse-example"
             autoComplete="off"
             spellCheck={false}
@@ -380,11 +406,9 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
         <Label htmlFor="github-app-key">Private key (.pem)</Label>
         <textarea
           id="github-app-key"
+          name="privateKey"
           className={textareaClass}
-          value={privateKey}
-          onChange={(e) => {
-            setPrivateKey(e.target.value);
-          }}
+          defaultValue={state.privateKey}
           placeholder="Paste the .pem private key downloaded from GitHub"
           autoComplete="off"
           spellCheck={false}
@@ -402,11 +426,9 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
         <Label htmlFor="github-app-webhook-secret">Webhook secret (optional)</Label>
         <Input
           id="github-app-webhook-secret"
+          name="webhookSecret"
           type="password"
-          value={webhookSecret}
-          onChange={(e) => {
-            setWebhookSecret(e.target.value);
-          }}
+          defaultValue={state.webhookSecret}
           autoComplete="new-password"
           disabled={pending}
         />
@@ -416,13 +438,9 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
             : "Only for an App whose webhook already has a secret. Otherwise leave it empty: “Enable webhooks” generates one."}
         </p>
       </div>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText>{state.error}</ErrorText>
       <div>
-        <SubmitButton
-          disabled={!appId || !slug.trim() || !privateKey.trim()}
-          idleIcon={<SaveIcon />}
-          pendingLabel="Checking with GitHub…"
-        >
+        <SubmitButton idleIcon={<SaveIcon />} pendingLabel="Checking with GitHub…">
           Save App
         </SubmitButton>
       </div>

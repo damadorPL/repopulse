@@ -16,6 +16,7 @@ import type { FeedItem } from "@/server/queries/feed";
 
 import {
   clearDrawerEntryCache,
+  evictFailedDrawerEntry,
   getOrFetchDrawerEntry,
   getResolvedDrawerDetail,
 } from "./drawer-cache";
@@ -33,6 +34,7 @@ const currentHrefWithRelease = (releaseId: string | null): Route => {
 };
 
 const closeRelease = () => {
+  evictFailedDrawerEntry();
   window.history.pushState(null, "", currentHrefWithRelease(null));
 };
 
@@ -78,6 +80,7 @@ export const ReaderProvider = ({
   const selectedId = urlReleaseId;
 
   const openRelease = (item: FeedItem) => {
+    evictFailedDrawerEntry(item.id);
     void getOrFetchDrawerEntry(item.id);
     setPreview(item);
     window.history.pushState(null, "", currentHrefWithRelease(item.id));

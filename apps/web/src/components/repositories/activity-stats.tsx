@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { computeActivityStats } from "@/lib/activity-grid";
 import type { ActivityItem } from "@/lib/activity-grid";
 
-import { getClientNow, useClientNow } from "./use-client-now";
+import { useBrowserNow } from "./use-client-now";
 
 const CLIENT_ACTIVITY_STATS = browser("Activity stats bucket updates by the viewer's local day");
 
@@ -39,7 +39,7 @@ const ActivityStatsSkeleton = () => (
 
 const ClientActivityStats = ({ items }: { items: ActivityItem[] }) => {
   use(CLIENT_ACTIVITY_STATS);
-  const now = useClientNow() ?? getClientNow();
+  const now = useBrowserNow();
   const stats = computeActivityStats(items, now);
 
   return (

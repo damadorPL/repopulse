@@ -27,7 +27,7 @@ import type { ActivityItem, ActivitySource, DayBucket } from "@/lib/activity-gri
 import { feedHref } from "@/lib/feed-filters";
 import { cn } from "@/lib/utils";
 
-import { getClientNow, useClientNow } from "./use-client-now";
+import { useBrowserNow } from "./use-client-now";
 
 const CLIENT_ACTIVITY_GRID = browser("Activity heatmap buckets updates by the viewer's local day");
 
@@ -138,7 +138,7 @@ const ClientActivityHeatmap = ({
   use(CLIENT_ACTIVITY_GRID);
   const router = useRouter();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const now = useClientNow() ?? getClientNow();
+  const now = useBrowserNow();
   const buckets = bucketByLocalDay(items);
   const weeks = buildWeeks(now);
   const months = monthLabels(weeks);
@@ -181,7 +181,7 @@ const ClientActivityHistoryNote = ({
   showHistoryLink: boolean;
 }) => {
   use(CLIENT_ACTIVITY_GRID);
-  const weeks = buildWeeks(useClientNow() ?? getClientNow());
+  const weeks = buildWeeks(useBrowserNow());
   // "Shallow" history: the stored rows start inside the grid window, so older squares are empty for lack of data.
   const firstDay = weeks[0]?.[0];
   const firstStored =

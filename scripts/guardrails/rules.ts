@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
+import { checkReactCompilerClean } from "./react-compiler.ts";
 import type {
   FileEvaluationInput,
   GitChangeStatus,
@@ -1054,5 +1055,14 @@ export const evaluateFile = (input: FileEvaluationInput): GuardrailViolation[] =
     ...checkMigrationFolderNaming(relPath, lines),
     ...checkWorkspaceDepIsolation(relPath, input.content, lines),
     ...checkDockerMinimalRuntime(relPath, input.content, lines),
+    ...(isTestFilePath(relPath)
+      ? []
+      : checkReactCompilerClean({
+          repoRoot: input.repoRoot,
+          relPath,
+          content: input.content,
+          lines,
+          isLineIgnored,
+        })),
   ];
 };

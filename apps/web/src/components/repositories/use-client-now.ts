@@ -74,7 +74,7 @@ const subscribe = (listener: () => void): (() => void) => {
   };
 };
 
-export const getClientNow = (): Date => (cachedClientNow ??= new Date());
+const getClientNow = (): Date => (cachedClientNow ??= new Date());
 const getServerNow = (): null => null;
 
 /**
@@ -83,3 +83,10 @@ const getServerNow = (): null => null;
  */
 export const useClientNow = (): Date | null =>
   useSyncExternalStore(subscribe, getClientNow, getServerNow);
+
+/**
+ * The current time inside a `use(browser(...))` subtree. Because `browser()` suspends on the
+ * server, `useSyncExternalStore` always returns a `Date`.
+ */
+export const useBrowserNow = (): Date =>
+  useSyncExternalStore(subscribe, getClientNow, getClientNow);

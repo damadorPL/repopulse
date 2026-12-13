@@ -306,38 +306,31 @@ const MyVersionRow = ({
       htmlFor={id}
       hint="The version you currently run. Marked as “Your version” in the feed, with newer releases labeled “Newer than yours” and your status shown on Tracked Repositories (filter by “My version”)."
     >
-      <form action={formAction} className="flex flex-wrap items-center gap-2">
-        <Input
-          id={id}
-          value={versionDraft}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
-          maxLength={CURRENT_VERSION_MAX_LENGTH}
-          placeholder="v2.4.1"
-          autoComplete="off"
-          spellCheck={false}
-          className="h-8 w-48 font-mono"
-        />
-        <SubmitButton size="sm" disabled={pending || !versionDirty}>
-          Save
-        </SubmitButton>
-        {currentVersion !== null && currentVersion !== "" ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending || versionPending}
-            onClick={() => {
-              startTransition(() => {
-                const fd = new FormData();
-                fd.set("intent", "clear");
-                formAction(fd);
-              });
+      <div className="flex flex-wrap items-center gap-2">
+        <form action={formAction} className="flex flex-wrap items-center gap-2">
+          <Input
+            id={id}
+            value={versionDraft}
+            onChange={(event) => {
+              onChange(event.target.value);
             }}
-          >
-            Remove
-          </Button>
+            maxLength={CURRENT_VERSION_MAX_LENGTH}
+            placeholder="v2.4.1"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-8 w-48 font-mono"
+          />
+          <SubmitButton size="sm" disabled={pending || versionPending || !versionDirty}>
+            Save
+          </SubmitButton>
+        </form>
+        {currentVersion !== null && currentVersion !== "" ? (
+          <form action={formAction}>
+            <input type="hidden" name="intent" value="clear" />
+            <SubmitButton variant="outline" size="sm" disabled={pending || versionPending}>
+              Remove
+            </SubmitButton>
+          </form>
         ) : null}
         {currentVersion !== null && currentVersion !== "" ? (
           <span className="text-sm text-muted-foreground">
@@ -346,7 +339,7 @@ const MyVersionRow = ({
               : "No stored release matches this version."}
           </span>
         ) : null}
-      </form>
+      </div>
       <FieldError error={versionError} field="version" />
     </Row>
   );

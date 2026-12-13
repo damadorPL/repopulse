@@ -476,4 +476,52 @@ describe("guardrail file rules", () => {
     ].join("\n");
     expect(evalRel("deploy/alpine/Dockerfile", validAlpineDockerfile)).toStrictEqual([]);
   });
+
+  it("enforces react/compiler-clean across apps/web/src", () => {
+    const cleanComponent = [
+      'import { useState } from "react";',
+      "export const Counter = () => {",
+      "  const [count, setCount] = useState(0);",
+      "  return <button onClick={() => setCount((n) => n + 1)}>{count}</button>;",
+      "};",
+    ].join("\n");
+    expect(evalRel("apps/web/src/components/example.tsx", cleanComponent)).toStrictEqual([]);
+
+    const refInRender = [
+      'import { useRef } from "react";',
+      "export const Bad = () => {",
+      "  const ref = useRef(0);",
+      "  ref.current = 1;",
+      "  return <div>{ref.current}</div>;",
+      "};",
+    ].join("\n");
+    const refViolations = evalRel("apps/web/src/components/bad.tsx", refInRender);
+    expect(refViolations.map((v) => ({ ruleId: v.ruleId, line: v.line }))).toStrictEqual([
+      { ruleId: "react/compiler-clean", line: 4 },
+      { ruleId: "react/compiler-clean", line: 5 },
+    ]);
+
+    const optOut = [
+      "export const Skipped = () => {",
+      '  "use no memo";',
+      "  return <div />;",
+      "};",
+    ].join("\n");
+    expect(evalRel("apps/web/src/components/skip.tsx", optOut).map((v) => v.ruleId)).toStrictEqual([
+      "react/compiler-clean",
+    ]);
+
+    const ignoredOptOut = [
+      "export const Skipped = () => {",
+      "  // guardrail-ignore: react/compiler-clean — intentional opt-out",
+      '  "use no memo";',
+      "  return <div />;",
+      "};",
+    ].join("\n");
+    expect(evalRel("apps/web/src/components/skip.tsx", ignoredOptOut)).toStrictEqual([]);
+
+    // Test files and files outside apps/web/src are not checked.
+    expect(evalRel("apps/web/src/components/bad.test.tsx", refInRender)).toStrictEqual([]);
+    expect(evalRel("packages/github/src/bad.tsx", refInRender)).toStrictEqual([]);
+  });
 });

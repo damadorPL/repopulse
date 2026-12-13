@@ -6,7 +6,8 @@ export type GuardrailRuleId =
   | "migrations/folder-naming"
   | "migrations/no-shipped-migration-edits"
   | "arch/workspace-dep-isolation"
-  | "docker/minimal-runtime";
+  | "docker/minimal-runtime"
+  | "react/compiler-clean";
 
 type GuardrailSeverity = "error";
 
