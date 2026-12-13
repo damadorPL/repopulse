@@ -2,7 +2,7 @@
 
 import { LoaderCircleIcon, MailCheckIcon, PowerOffIcon, SaveIcon, SendIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useOptimistic, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -304,10 +304,17 @@ const SmtpTestEmailSection = ({
   );
 };
 
+interface SmtpDraft {
+  form: FormState;
+  password: string;
+  clearPassword: boolean;
+}
+
+type SmtpCommand = FormData | { type: "remove" };
+
 interface SmtpActionError {
   error: string;
   atSaved: SmtpSettingsView;
-  seq: number;
 }
 
 export const SmtpSettingsForm = ({
@@ -318,24 +325,45 @@ export const SmtpSettingsForm = ({
   adminEmail: string;
 }) => {
   const router = useRouter();
-  const seqRef = useRef(0);
-  const [saved, setSaved] = useState(settings);
-  const [form, setForm] = useState<FormState>(() => toFormState(settings));
-  const [password, setPassword] = useState("");
-  const [clearPassword, setClearPassword] = useState(false);
+  const [savedOverride, setSavedOverride] = useState<{
+    base: SmtpSettingsView;
+    value: SmtpSettingsView;
+  } | null>(null);
+  const saved = savedOverride?.base === settings ? savedOverride.value : settings;
+  const savedForm = toFormState(saved);
+  const [draftOverride, setDraftOverride] = useState<{
+    base: SmtpSettingsView;
+    value: SmtpDraft;
+  } | null>(null);
+  const draft: SmtpDraft =
+    draftOverride?.base === saved
+      ? draftOverride.value
+      : { form: savedForm, password: "", clearPassword: false };
+  const { form, password, clearPassword } = draft;
   const [confirmingRemove, setConfirmingRemove] = useState(false);
 
-  const dirty = isSmtpFormDirty(form, toFormState(saved), password, clearPassword);
+  const dirty = isSmtpFormDirty(form, savedForm, password, clearPassword);
+
+  const updateDraft = (updater: (current: SmtpDraft) => SmtpDraft) => {
+    setDraftOverride((prev) => {
+      const current =
+        prev?.base === saved ? prev.value : { form: savedForm, password: "", clearPassword: false };
+      const next = updater(current);
+      const isClean =
+        FORM_STATE_KEYS.every((key) => next.form[key] === savedForm[key]) &&
+        next.password === "" &&
+        !next.clearPassword;
+      return isClean ? null : { base: saved, value: next };
+    });
+  };
 
   const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((current) => ({ ...current, [key]: value }));
+    updateDraft((current) => ({ ...current, form: { ...current.form, [key]: value } }));
   };
 
   const applySaved = (view: SmtpSettingsView) => {
-    setSaved(view);
-    setForm(toFormState(view));
-    setPassword("");
-    setClearPassword(false);
+    setSavedOverride({ base: settings, value: view });
+    setDraftOverride(null);
   };
 
   const notifyError = (code: string, message: string) => {
@@ -345,8 +373,24 @@ export const SmtpSettingsForm = ({
     toast.error(message);
   };
 
-  const [saveState, formAction, saving] = useActionState(
-    async (): Promise<SmtpActionError | null> => {
+  const [activeCommand, setActiveCommand] = useOptimistic<"remove" | null>(null);
+  const [actionState, dispatch, busy] = useActionState(
+    async (
+      _prev: SmtpActionError | null,
+      command: SmtpCommand,
+    ): Promise<SmtpActionError | null> => {
+      if (!(command instanceof FormData)) {
+        const result = await removeSmtpSettingsAction();
+        setConfirmingRemove(false);
+        if (!result.ok) {
+          notifyError(result.error.code, result.error.message);
+          return { error: result.error.message, atSaved: saved };
+        }
+        applySaved(result.data);
+        toast.success("Email is off", { description: "The SMTP settings were removed." });
+        return null;
+      }
+
       setConfirmingRemove(false);
       const result = await saveSmtpSettingsAction({
         host: form.host,
@@ -360,7 +404,7 @@ export const SmtpSettingsForm = ({
       });
       if (!result.ok) {
         notifyError(result.error.code, result.error.message);
-        return { error: result.error.message, atSaved: saved, seq: ++seqRef.current };
+        return { error: result.error.message, atSaved: saved };
       }
       const wasEnabled = saved.enabled;
       applySaved(result.data);
@@ -372,44 +416,20 @@ export const SmtpSettingsForm = ({
     null,
   );
 
-  const [removeState, dispatchRemove, removing] = useActionState(
-    async (): Promise<SmtpActionError | null> => {
-      const result = await removeSmtpSettingsAction();
-      setConfirmingRemove(false);
-      if (!result.ok) {
-        notifyError(result.error.code, result.error.message);
-        return { error: result.error.message, atSaved: saved, seq: ++seqRef.current };
-      }
-      applySaved(result.data);
-      toast.success("Email is off", { description: "The SMTP settings were removed." });
-      return null;
-    },
-    null,
-  );
-
-  const busy = saving || removing;
-  const activeSaveError = saveState !== null && saveState.atSaved === saved ? saveState : null;
-  const activeRemoveError =
-    removeState !== null && removeState.atSaved === saved ? removeState : null;
-  let activeError: SmtpActionError | null = activeSaveError;
-  if (
-    activeRemoveError !== null &&
-    (activeError === null || activeRemoveError.seq > activeError.seq)
-  ) {
-    activeError = activeRemoveError;
-  }
-  const error = activeError?.error ?? null;
+  const removing = busy && activeCommand === "remove";
+  const error = actionState !== null && actionState.atSaved === saved ? actionState.error : null;
 
   const remove = () => {
     startTransition(() => {
-      dispatchRemove();
+      setActiveCommand("remove");
+      dispatch({ type: "remove" });
     });
   };
 
   return (
     <div className="space-y-6">
       <form
-        action={formAction}
+        action={dispatch}
         className="grid gap-5 rounded-lg border bg-card p-4 sm:p-5"
         aria-labelledby="smtp-heading"
       >
@@ -508,12 +528,15 @@ export const SmtpSettingsForm = ({
           onUserChange={(value) => {
             update("user", value);
           }}
-          onPasswordChange={setPassword}
+          onPasswordChange={(value) => {
+            updateDraft((current) => ({ ...current, password: value }));
+          }}
           onClearPasswordChange={(checked) => {
-            setClearPassword(checked);
-            if (checked) {
-              setPassword("");
-            }
+            updateDraft((current) => ({
+              ...current,
+              clearPassword: checked,
+              password: checked ? "" : current.password,
+            }));
           }}
         />
 

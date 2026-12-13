@@ -19,7 +19,6 @@ import { toast } from "sonner";
 
 import { LocalDateTime } from "@/components/feed/relative-time";
 import { useBrowserNow } from "@/components/repositories/use-client-now";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -107,104 +106,132 @@ const CLIENT_SNOOZE = browser("Snooze status and minimum date depend on the view
 /** Local `YYYY-MM-DD` of a date, for `<input type="date">`. */
 const dateInputValue = (date: Date): string => format(date, "yyyy-MM-dd");
 
+type SnoozeActionState = { message: string; forDate: string | null } | null;
+
 const ClientSnoozeBody = ({
   id,
   fullName,
   snoozedUntil,
   pending,
-  onSave,
+  onRunPatch,
 }: {
   id: string;
   fullName: string;
   snoozedUntil: string | null;
   pending: boolean;
-  onSave: (field: string, patch: Patch, success: string) => void;
+  onRunPatch: (patch: Patch, success: string) => Promise<string | null>;
 }) => {
   use(CLIENT_SNOOZE);
   const now = useBrowserNow();
   const [snoozeDate, setSnoozeDate] = useState("");
+
+  const [actionState, formAction, snoozePending] = useActionState(
+    async (_prev: SnoozeActionState, formData: FormData): Promise<SnoozeActionState> => {
+      const intent = formData.get("intent");
+      if (intent === "end") {
+        const message = await onRunPatch({ snoozedUntil: null }, "Snooze ended");
+        return message !== null ? { message, forDate: null } : null;
+      }
+      if (intent === "preset") {
+        const preset = SNOOZE_PRESETS.find((p) => p.days === Number(formData.get("days")));
+        if (!preset) {
+          return null;
+        }
+        const until = snoozeUntil(preset.days);
+        const message = await onRunPatch(
+          { snoozedUntil: until.toISOString() },
+          `Notifications of ${fullName} snoozed for ${preset.label}`,
+        );
+        return message !== null ? { message, forDate: null } : null;
+      }
+      if (!snoozeDate) {
+        return null;
+      }
+      const [y, m, d] = snoozeDate.split("-").map(Number);
+      if (y === undefined || m === undefined || d === undefined) {
+        return null;
+      }
+      // Through the end of the chosen day, in the viewer's time zone.
+      const until = new Date(y, m - 1, d + 1);
+      const message = await onRunPatch(
+        { snoozedUntil: until.toISOString() },
+        `Notifications of ${fullName} snoozed until ${format(until, "PPp")}`,
+      );
+      if (message !== null) {
+        return { message, forDate: snoozeDate };
+      }
+      setSnoozeDate("");
+      return null;
+    },
+    null,
+  );
 
   const snoozed =
     snoozedUntil !== null &&
     snoozedUntil !== "" &&
     new Date(snoozedUntil).getTime() > now.getTime();
   const minDate = dateInputValue(now);
-
-  const snoozeUntilDate = () => {
-    if (!snoozeDate) {
-      return;
-    }
-    const [y, m, d] = snoozeDate.split("-").map(Number);
-    if (y === undefined || m === undefined || d === undefined) {
-      return;
-    }
-    // Through the end of the chosen day, in the viewer's time zone.
-    const until = new Date(y, m - 1, d + 1);
-    onSave(
-      "snooze",
-      { snoozedUntil: until.toISOString() },
-      `Notifications of ${fullName} snoozed until ${format(until, "PPp")}`,
-    );
-  };
+  const snoozeError =
+    actionState !== null && (actionState.forDate === null || actionState.forDate === snoozeDate)
+      ? { field: "snooze", message: actionState.message }
+      : null;
 
   if (snoozed && snoozedUntil !== null && snoozedUntil !== "") {
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/10 px-2 py-1 text-sm text-amber-800 dark:text-amber-300">
-          <BellOffIcon className="size-3.5" aria-hidden />
-          Snoozed until <LocalDateTime date={snoozedUntil} />
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={() => {
-            onSave("snooze", { snoozedUntil: null }, "Snooze ended");
-          }}
-        >
-          End snooze
-        </Button>
-      </div>
+      <>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/10 px-2 py-1 text-sm text-amber-800 dark:text-amber-300">
+            <BellOffIcon className="size-3.5" aria-hidden />
+            Snoozed until <LocalDateTime date={snoozedUntil} />
+          </span>
+          <form action={formAction}>
+            <input type="hidden" name="intent" value="end" />
+            <SubmitButton variant="outline" size="sm" disabled={pending || snoozePending}>
+              End snooze
+            </SubmitButton>
+          </form>
+        </div>
+        <FieldError error={snoozeError} field="snooze" />
+      </>
     );
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {SNOOZE_PRESETS.map((preset) => (
-        <Button
-          key={preset.key}
-          variant="outline"
-          size="sm"
-          disabled={pending}
-          onClick={() => {
-            const until = snoozeUntil(preset.days);
-            onSave(
-              "snooze",
-              { snoozedUntil: until.toISOString() },
-              `Notifications of ${fullName} snoozed for ${preset.label}`,
-            );
-          }}
-        >
-          {preset.label}
-        </Button>
-      ))}
-      <form action={snoozeUntilDate} className="flex items-center gap-2">
-        <Input
-          id={id}
-          type="date"
-          value={snoozeDate}
-          min={minDate}
-          onChange={(event) => {
-            setSnoozeDate(event.target.value);
-          }}
-          className="h-8 w-40"
-          aria-label="Snooze until the end of"
-        />
-        <SubmitButton variant="outline" size="sm" disabled={pending || !snoozeDate}>
-          Snooze until
-        </SubmitButton>
-      </form>
-    </div>
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {SNOOZE_PRESETS.map((preset) => (
+          <form key={preset.key} action={formAction}>
+            <input type="hidden" name="intent" value="preset" />
+            <input type="hidden" name="days" value={preset.days} />
+            <SubmitButton variant="outline" size="sm" disabled={pending || snoozePending}>
+              {preset.label}
+            </SubmitButton>
+          </form>
+        ))}
+        <form action={formAction} className="flex items-center gap-2">
+          <input type="hidden" name="intent" value="date" />
+          <Input
+            id={id}
+            type="date"
+            value={snoozeDate}
+            min={minDate}
+            onChange={(event) => {
+              setSnoozeDate(event.target.value);
+            }}
+            className="h-8 w-40"
+            aria-label="Snooze until the end of"
+          />
+          <SubmitButton
+            variant="outline"
+            size="sm"
+            disabled={pending || snoozePending || !snoozeDate}
+          >
+            Snooze until
+          </SubmitButton>
+        </form>
+      </div>
+      <FieldError error={snoozeError} field="snooze" />
+    </>
   );
 };
 
@@ -213,15 +240,13 @@ const SnoozeControl = ({
   fullName,
   snoozedUntil,
   pending,
-  error,
-  onSave,
+  onRunPatch,
 }: {
   id: string;
   fullName: string;
   snoozedUntil: string | null;
   pending: boolean;
-  error: FieldErrorState;
-  onSave: (field: string, patch: Patch, success: string) => void;
+  onRunPatch: (patch: Patch, success: string) => Promise<string | null>;
 }) => (
   <Row
     label="Snooze"
@@ -234,10 +259,9 @@ const SnoozeControl = ({
         fullName={fullName}
         snoozedUntil={snoozedUntil}
         pending={pending}
-        onSave={onSave}
+        onRunPatch={onRunPatch}
       />
     </Suspense>
-    <FieldError error={error} field="snooze" />
   </Row>
 );
 
@@ -529,8 +553,7 @@ export const SubscriptionSettingsForm = ({
         fullName={fullName}
         snoozedUntil={snoozedUntil}
         pending={pending}
-        error={error}
-        onSave={save}
+        onRunPatch={runFieldPatch}
       />
 
       <NoteRow
