@@ -75,14 +75,6 @@ const subscribe = (listener: () => void): (() => void) => {
 };
 
 const getClientNow = (): Date => (cachedClientNow ??= new Date());
-const getServerNow = (): null => null;
-
-/**
- * The current time on the client. `null` during the server render and hydration: bucketing by
- * local day needs the browser's time zone, so nothing date-dependent is rendered on the server.
- */
-export const useClientNow = (): Date | null =>
-  useSyncExternalStore(subscribe, getClientNow, getServerNow);
 
 /**
  * The current time inside a `use(browser(...))` subtree. Because `browser()` suspends on the

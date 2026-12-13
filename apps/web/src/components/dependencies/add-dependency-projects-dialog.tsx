@@ -576,8 +576,8 @@ export const AddDependencyProjectsDialog = ({
             }}
           />
 
-          <ViewTransition enter="auto" exit="auto" default="none">
-            <Activity mode={tab === "tracked" ? "visible" : "hidden"}>
+          <Activity mode={tab === "tracked" ? "visible" : "hidden"}>
+            <ViewTransition enter="auto" exit="auto" default="none">
               <TrackedReposTabPanel
                 ids={ids}
                 subscriptions={subscriptions}
@@ -588,13 +588,13 @@ export const AddDependencyProjectsDialog = ({
                 onToggle={toggle}
                 onToggleAll={toggleAll}
               />
-            </Activity>
-          </ViewTransition>
-          <ViewTransition enter="auto" exit="auto" default="none">
-            <Activity mode={tab === "url" ? "visible" : "hidden"}>
+            </ViewTransition>
+          </Activity>
+          <Activity mode={tab === "url" ? "visible" : "hidden"}>
+            <ViewTransition enter="auto" exit="auto" default="none">
               <RepoUrlTabPanel ids={ids} repo={repo} onRepoChange={setRepo} />
-            </Activity>
-          </ViewTransition>
+            </ViewTransition>
+          </Activity>
 
           <UpdateModeFieldset
             ids={ids}

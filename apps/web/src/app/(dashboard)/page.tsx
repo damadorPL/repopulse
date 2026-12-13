@@ -189,7 +189,7 @@ const ReleaseFeedPage = async ({ searchParams }: PageProps<"/">) => {
             unreadInView={viewUnread > 0}
           />
 
-          <ViewTransition key={key} enter="auto" default="none">
+          <ViewTransition key={key} name="release-feed" share="auto" enter="auto" default="none">
             <ReleaseFeedList
               initialPage={page}
               query={key}
