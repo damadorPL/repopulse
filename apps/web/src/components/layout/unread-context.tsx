@@ -22,29 +22,32 @@ interface UnreadContextValue extends UnreadSnapshot {
 
 const UnreadContext = createContext<UnreadContextValue | null>(null);
 
+const matchesBase = (base: UnreadSnapshot, current: UnreadSnapshot): boolean =>
+  base.tags === current.tags &&
+  base.totalUnread === current.totalUnread &&
+  base.unreadByRepository === current.unreadByRepository;
+
 export const UnreadProvider = ({
   tags,
   totalUnread,
   unreadByRepository,
   children,
 }: UnreadSnapshot & { children: ReactNode }) => {
-  const serverSource = { tags, totalUnread, unreadByRepository };
-  const [prevSource, setPrevSource] = useState(serverSource);
-  const [state, setState] = useState<UnreadSnapshot>(serverSource);
+  const serverSource: UnreadSnapshot = { tags, totalUnread, unreadByRepository };
+  const [override, setOverride] = useState<{
+    base: UnreadSnapshot;
+    value: UnreadSnapshot;
+  } | null>(null);
 
-  // Resync whenever server props update (after navigation, router.refresh(), or markAllRead).
-  if (
-    prevSource.tags !== tags ||
-    prevSource.totalUnread !== totalUnread ||
-    prevSource.unreadByRepository !== unreadByRepository
-  ) {
-    setPrevSource(serverSource);
-    setState(serverSource);
-  }
+  // Resync automatically whenever server props update (after navigation, router.refresh(), or markAllRead).
+  const state =
+    override !== null && matchesBase(override.base, serverSource) ? override.value : serverSource;
 
   const adjustUnread = (item: UnreadTarget, delta: 1 | -1) => {
     const tagIds = new Set(item.tags.map((t) => t.id));
-    setState((current) => {
+    setOverride((prev) => {
+      const current =
+        prev !== null && matchesBase(prev.base, serverSource) ? prev.value : serverSource;
       const nextTotal = Math.max(0, current.totalUnread + delta);
       const nextTags =
         tagIds.size === 0
@@ -89,7 +92,10 @@ export const UnreadProvider = ({
                 );
       }
 
-      return { tags: nextTags, totalUnread: nextTotal, unreadByRepository: nextRepos };
+      return {
+        base: serverSource,
+        value: { tags: nextTags, totalUnread: nextTotal, unreadByRepository: nextRepos },
+      };
     });
   };
 

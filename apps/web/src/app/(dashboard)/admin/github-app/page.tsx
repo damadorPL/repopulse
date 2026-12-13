@@ -5,11 +5,11 @@ import { resolveAppBaseUrl } from "@repopulse/notifications";
 
 import {
   CreateGitHubAppForm,
-  GitHubAppStatusCard,
   GitHubAppWebhooksCard,
   ManualGitHubAppForm,
   RemoveGitHubAppButton,
 } from "@/components/admin/github-app-settings";
+import { GitHubAppStatusCard } from "@/components/admin/github-app-status-card";
 import { callbackErrorMessage, githubAppWebhookTarget } from "@/lib/github-app";
 import { getGitHubAppView } from "@/server/queries/github-app";
 import { requireSuperAdmin } from "@/server/session";

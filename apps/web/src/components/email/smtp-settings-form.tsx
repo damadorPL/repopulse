@@ -2,7 +2,7 @@
 
 import { LoaderCircleIcon, MailCheckIcon, PowerOffIcon, SaveIcon, SendIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useRef, useState, useTransition } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -227,11 +227,11 @@ const SmtpTestEmailSection = ({
   adminEmail: string;
 }) => {
   const router = useRouter();
-  const [testTo, setTestTo] = useState("");
-  const [testing, startTesting] = useTransition();
 
-  const sendTest = () => {
-    startTesting(async () => {
+  const [recipient, formAction] = useActionState(
+    async (_prev: string, formData: FormData): Promise<string> => {
+      const rawTo = formData.get("to");
+      const testTo = typeof rawTo === "string" ? rawTo : "";
       const id = toast.loading("Sending a test email…");
       const result = await sendSmtpTestEmailAction({ to: testTo });
       if (result.ok) {
@@ -239,7 +239,7 @@ const SmtpTestEmailSection = ({
           id,
           description: `Accepted by the SMTP server for ${result.data.to}. Check the inbox.`,
         });
-        return;
+        return testTo;
       }
       if (result.error.code === "UNAUTHORIZED") {
         router.push("/login");
@@ -251,8 +251,10 @@ const SmtpTestEmailSection = ({
           description: result.error.code === "DELIVERY_FAILED" ? result.error.message : undefined,
         },
       );
-    });
-  };
+      return testTo;
+    },
+    "",
+  );
 
   let testHint = "Turn on email first.";
   if (enabled) {
@@ -274,34 +276,26 @@ const SmtpTestEmailSection = ({
           Delivers the sample v1.0.0 release through the saved settings.
         </p>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <form action={formAction} className="flex flex-col gap-2 sm:flex-row">
         <Label htmlFor="smtp-test-to" className="sr-only">
           Recipient
         </Label>
         <Input
           id="smtp-test-to"
+          name="to"
           type="email"
           inputMode="email"
-          value={testTo}
-          onChange={(e) => {
-            setTestTo(e.target.value);
-          }}
+          defaultValue={recipient}
           placeholder={adminEmail}
           autoComplete="off"
           spellCheck={false}
           disabled={!enabled}
           className="sm:max-w-sm"
         />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!enabled || dirty || testing}
-          onClick={sendTest}
-        >
-          {testing ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <SendIcon />}
+        <SubmitButton variant="outline" disabled={!enabled || dirty} idleIcon={<SendIcon />}>
           Send test email
-        </Button>
-      </div>
+        </SubmitButton>
+      </form>
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <MailCheckIcon className="size-3.5 shrink-0" aria-hidden />
         {testHint}

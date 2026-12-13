@@ -163,20 +163,15 @@ const PollIntervalControls = ({
 
 export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) => {
   const router = useRouter();
-  const [prevSettings, setPrevSettings] = useState(() => settings);
-  const [saved, setSaved] = useState(() => settings);
-  const [draft, setDraft] = useState(() => toDraftValue(settings.overrideMinutes));
-
+  const [savedOverride, setSavedOverride] = useState<{
+    base: PollSettingsView;
+    value: PollSettingsView;
+  } | null>(null);
+  const saved = savedOverride?.base === settings ? savedOverride.value : settings;
   const savedDraft = toDraftValue(saved.overrideMinutes);
+  const [draftOverride, setDraftOverride] = useState<string | null>(null);
+  const draft = draftOverride ?? savedDraft;
   const dirty = draft.trim() !== savedDraft;
-
-  if (settings !== prevSettings) {
-    setPrevSettings(settings);
-    setSaved(settings);
-    if (!dirty) {
-      setDraft(toDraftValue(settings.overrideMinutes));
-    }
-  }
 
   const fallbackLabel = formatFallbackLabel(saved);
 
@@ -191,8 +186,8 @@ export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) =
         toast.error(result.error.message);
         return { error: result.error.message, forDraft: draft };
       }
-      setSaved(result.data);
-      setDraft(toDraftValue(result.data.overrideMinutes));
+      setSavedOverride({ base: settings, value: result.data });
+      setDraftOverride(null);
       toast.success("Default recheck interval saved", {
         description:
           result.data.overrideMinutes === null
@@ -225,7 +220,9 @@ export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) =
           draft={draft}
           fallbackLabel={fallbackLabel}
           saving={saving}
-          onChangeDraft={setDraft}
+          onChangeDraft={(next) => {
+            setDraftOverride(next === savedDraft ? null : next);
+          }}
         />
 
         {error !== null && error !== "" ? (
@@ -241,7 +238,7 @@ export const PollSettingsForm = ({ settings }: { settings: PollSettingsView }) =
               variant="ghost"
               size="sm"
               onClick={() => {
-                setDraft(savedDraft);
+                setDraftOverride(null);
               }}
               disabled={saving}
             >

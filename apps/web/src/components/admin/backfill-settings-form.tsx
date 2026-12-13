@@ -450,21 +450,24 @@ export const BackfillSettingsForm = ({
   reapplyCandidates?: number;
 }) => {
   const router = useRouter();
-  const [prevSettings, setPrevSettings] = useState(settings);
-  const [saved, setSaved] = useState(settings);
-  const [draft, setDraft] = useState<Draft>(() => toDraft(settings));
+  const [savedOverride, setSavedOverride] = useState<{
+    base: BackfillSettingView[];
+    value: BackfillSettingView[];
+  } | null>(null);
+  const saved = savedOverride?.base === settings ? savedOverride.value : settings;
+  const savedDraft = toDraft(saved);
+  const [draftOverride, setDraftOverride] = useState<Draft | null>(null);
+  const draft = draftOverride ?? savedDraft;
 
   const byKey = new Map(saved.map((s) => [s.key, s]));
-  const savedDraft = toDraft(saved);
   const dirty = ALL_KEYS.some((key) => draft[key].trim() !== savedDraft[key]);
 
-  if (settings !== prevSettings) {
-    setPrevSettings(settings);
-    setSaved(settings);
-    if (!dirty) {
-      setDraft(toDraft(settings));
-    }
-  }
+  const updateDraftField = (key: Key, value: string) => {
+    setDraftOverride((current) => {
+      const next: Draft = { ...(current ?? savedDraft), [key]: value };
+      return ALL_KEYS.every((k) => next[k] === savedDraft[k]) ? null : next;
+    });
+  };
 
   const candidateCount = candidates.length > 0 ? candidates.length : (reapplyCandidates ?? 0);
   const effectiveTarget = resolveEffectiveTarget(
@@ -487,8 +490,8 @@ export const BackfillSettingsForm = ({
         toast.error(result.error.message);
         return { error: result.error.message, draft };
       }
-      setSaved(result.data);
-      setDraft(toDraft(result.data));
+      setSavedOverride({ base: settings, value: result.data });
+      setDraftOverride(null);
       toast.success("Release history settings saved", {
         description: "They apply to the next import, without a restart.",
       });
@@ -521,10 +524,10 @@ export const BackfillSettingsForm = ({
                   setting={setting}
                   value={draft[key]}
                   onChange={(value) => {
-                    setDraft((current) => ({ ...current, [key]: value }));
+                    updateDraftField(key, value);
                   }}
                   onReset={() => {
-                    setDraft((current) => ({ ...current, [key]: "" }));
+                    updateDraftField(key, "");
                   }}
                 />
               );
@@ -545,7 +548,7 @@ export const BackfillSettingsForm = ({
               variant="ghost"
               size="sm"
               onClick={() => {
-                setDraft(savedDraft);
+                setDraftOverride(null);
               }}
               disabled={saving}
             >

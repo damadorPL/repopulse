@@ -1,7 +1,8 @@
 "use client";
 
 import { TagsIcon } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useFormStatus } from "react-dom";
 import { toast } from "sonner";
 
 import { TagDot } from "@/components/feed/tag-pill";
@@ -9,8 +10,23 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { assignTagsAction } from "@/server/actions/tags";
 import type { TagPill } from "@/server/queries/feed";
+
+const AssignTagsFooter = ({ changed, onCancel }: { changed: boolean; onCancel: () => void }) => {
+  const { pending } = useFormStatus();
+  return (
+    <div className="mt-3 flex justify-end gap-2">
+      <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
+        Cancel
+      </Button>
+      <SubmitButton size="sm" disabled={!changed} pendingLabel="Saving…">
+        Save
+      </SubmitButton>
+    </div>
+  );
+};
 
 export const AssignTagsPopover = ({
   subscriptionId,
@@ -25,7 +41,6 @@ export const AssignTagsPopover = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>(assignedTagIds);
-  const [pending, startTransition] = useTransition();
 
   const assignedTagIdSet = new Set(assignedTagIds);
   const changed =
@@ -36,16 +51,14 @@ export const AssignTagsPopover = ({
     setSelected((current) => (checked ? [...current, id] : current.filter((t) => t !== id)));
   };
 
-  const save = () => {
-    startTransition(async () => {
-      const result = await assignTagsAction({ subscriptionId, tagIds: selected });
-      if (!result.ok) {
-        toast.error(result.error.message);
-        return;
-      }
-      toast.success(`Updated tags for ${repositoryName}`);
-      setOpen(false);
-    });
+  const saveAction = async () => {
+    const result = await assignTagsAction({ subscriptionId, tagIds: selected });
+    if (!result.ok) {
+      toast.error(result.error.message);
+      return;
+    }
+    toast.success(`Updated tags for ${repositoryName}`);
+    setOpen(false);
   };
 
   return (
@@ -72,46 +85,37 @@ export const AssignTagsPopover = ({
             Create a tag from the sidebar (“New Tag”) first.
           </p>
         ) : (
-          <div className="grid max-h-64 gap-1 overflow-y-auto">
-            {allTags.map((tag) => {
-              const id = `assign-${subscriptionId}-${tag.id}`;
-              return (
-                <Label
-                  key={tag.id}
-                  htmlFor={id}
-                  className="rounded-md p-1.5 font-normal hover:bg-accent"
-                >
-                  <Checkbox
-                    id={id}
-                    checked={selectedSet.has(tag.id)}
-                    onCheckedChange={(checked) => {
-                      toggle(tag.id, checked === true);
-                    }}
-                  />
-                  <TagDot color={tag.colorHex} />
-                  <span className="truncate">{tag.name}</span>
-                </Label>
-              );
-            })}
-          </div>
-        )}
-        {allTags.length > 0 ? (
-          <div className="mt-3 flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
+          <form action={saveAction}>
+            <div className="grid max-h-64 gap-1 overflow-y-auto">
+              {allTags.map((tag) => {
+                const id = `assign-${subscriptionId}-${tag.id}`;
+                return (
+                  <Label
+                    key={tag.id}
+                    htmlFor={id}
+                    className="rounded-md p-1.5 font-normal hover:bg-accent"
+                  >
+                    <Checkbox
+                      id={id}
+                      checked={selectedSet.has(tag.id)}
+                      onCheckedChange={(checked) => {
+                        toggle(tag.id, checked === true);
+                      }}
+                    />
+                    <TagDot color={tag.colorHex} />
+                    <span className="truncate">{tag.name}</span>
+                  </Label>
+                );
+              })}
+            </div>
+            <AssignTagsFooter
+              changed={changed}
+              onCancel={() => {
                 setOpen(false);
               }}
-              disabled={pending}
-            >
-              Cancel
-            </Button>
-            <Button size="sm" onClick={save} disabled={pending || !changed}>
-              {pending ? "Saving…" : "Save"}
-            </Button>
-          </div>
-        ) : null}
+            />
+          </form>
+        )}
       </PopoverContent>
     </Popover>
   );

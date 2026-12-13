@@ -32,23 +32,8 @@ import type { TagPill, UnreadByRepository } from "@/server/queries/feed";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-/**
- * Mobile navigation drawer. Isolated into its own `<Suspense>` boundary so `TopNavbar` does not
- * subscribe to `useSearchParams()` and re-render whenever `?release=` toggles.
- */
-const MobileNavSheet = ({ sidebar }: { sidebar: ReactNode }) => {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const location = `${pathname}?${searchParams.toString()}`;
-  const [prevLocation, setPrevLocation] = useState(location);
+const MobileNavSheetInner = ({ sidebar }: { sidebar: ReactNode }) => {
   const [menuOpen, setMenuOpen] = useState(false);
-
-  if (location !== prevLocation) {
-    setPrevLocation(location);
-    if (menuOpen) {
-      setMenuOpen(false);
-    }
-  }
 
   return (
     <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
@@ -63,6 +48,18 @@ const MobileNavSheet = ({ sidebar }: { sidebar: ReactNode }) => {
       </SheetContent>
     </Sheet>
   );
+};
+
+/**
+ * Mobile navigation drawer. Isolated into its own `<Suspense>` boundary so `TopNavbar` does not
+ * subscribe to `useSearchParams()` and re-render whenever `?release=` toggles.
+ */
+const MobileNavSheet = ({ sidebar }: { sidebar: ReactNode }) => {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const location = `${pathname}?${searchParams.toString()}`;
+
+  return <MobileNavSheetInner key={location} sidebar={sidebar} />;
 };
 
 export const TopNavbar = ({

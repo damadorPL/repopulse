@@ -1,60 +1,15 @@
-"use client";
-
-import { ExternalLinkIcon, GitPullRequestIcon, LoaderCircleIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useTransition } from "react";
-import { toast } from "sonner";
+import { ExternalLinkIcon } from "lucide-react";
 
 import { RelativeTime } from "@/components/feed/relative-time";
 import { SemverBadge } from "@/components/feed/semver-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { PR_STATE_LABELS } from "@/lib/dependency-settings";
 import { cn } from "@/lib/utils";
-import { createDependencyPullRequestAction } from "@/server/actions/dependencies";
 import type { DependencyPullRequestView, PlannedPullRequest } from "@/server/queries/dependencies";
 
+import { CreatePrButton } from "./create-pr-button";
+
 const SHOWN_UPDATES = 8;
-
-const CreatePrButton = ({ projectId, plan }: { projectId: string; plan: PlannedPullRequest }) => {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const update = plan.pullRequest?.state === "OPEN";
-
-  const create = () => {
-    startTransition(async () => {
-      const result = await createDependencyPullRequestAction({
-        projectId,
-        groupKey: plan.groupKey,
-      });
-      if (!result.ok) {
-        if (result.error.code === "UNAUTHORIZED") {
-          router.push("/login");
-        }
-        toast.error(result.error.message);
-        return;
-      }
-      toast.info(update ? "Updating the pull request…" : "Opening a pull request…", {
-        description:
-          plan.lockfiles.length > 0
-            ? "Regenerating the lockfile can take a few minutes."
-            : "This takes a moment.",
-      });
-    });
-  };
-
-  return (
-    <Button
-      size="sm"
-      variant={update ? "outline" : "default"}
-      onClick={create}
-      disabled={pending || plan.disabledReason !== null}
-    >
-      {pending ? <LoaderCircleIcon className="motion-safe:animate-spin" /> : <GitPullRequestIcon />}
-      {update ? "Update PR" : "Create PR"}
-    </Button>
-  );
-};
 
 const STATE_TONE: Record<DependencyPullRequestView["state"], string> = {
   OPEN: "border-emerald-300/60 text-emerald-700 dark:text-emerald-300",

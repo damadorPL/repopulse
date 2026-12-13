@@ -1,16 +1,12 @@
 "use client";
 
 import { format } from "date-fns";
-import { useSyncExternalStore } from "react";
+import { Suspense, use, useSyncExternalStore } from "react";
+import { browser } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
-const noop = (): void => {
-  // Intentionally empty unsubscribe for a static client snapshot.
-};
-const emptySubscribe = (): (() => void) => noop;
-const getClientTrue = () => true;
-const getServerFalse = () => false;
+const CLIENT_LOCAL_TIME = browser("Timestamps use the viewer's local clock and time zone");
 
 const INTL_FORMATTERS: Record<string, Intl.DateTimeFormat> = {
   PPpp: new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" }),
@@ -30,7 +26,6 @@ let clockInterval: ReturnType<typeof setInterval> | null = null;
 let listeningClockVisibility = false;
 
 const getClientMinuteNow = (): number => (cachedNowMs ??= Date.now());
-const getServerMinuteNow = (): null => null;
 
 const tickClock = (): void => {
   const next = Date.now();
@@ -43,7 +38,7 @@ const tickClock = (): void => {
 };
 
 const handleClockVisibilityChange = (): void => {
-  if (typeof document !== "undefined" && document.visibilityState === "visible") {
+  if (document.visibilityState === "visible") {
     tickClock();
   }
 };
@@ -55,7 +50,7 @@ const subscribeClientMinuteNow = (listener: () => void): (() => void) => {
       cachedNowMs = Date.now();
     }
     clockInterval ??= setInterval(tickClock, MINUTE_MS);
-    if (!listeningClockVisibility && typeof document !== "undefined") {
+    if (!listeningClockVisibility) {
       document.addEventListener("visibilitychange", handleClockVisibilityChange);
       listeningClockVisibility = true;
     }
@@ -67,7 +62,7 @@ const subscribeClientMinuteNow = (listener: () => void): (() => void) => {
         clearInterval(clockInterval);
         clockInterval = null;
       }
-      if (listeningClockVisibility && typeof document !== "undefined") {
+      if (listeningClockVisibility) {
         document.removeEventListener("visibilitychange", handleClockVisibilityChange);
         listeningClockVisibility = false;
       }
@@ -75,8 +70,8 @@ const subscribeClientMinuteNow = (listener: () => void): (() => void) => {
   };
 };
 
-const useClientMinuteNow = (): number | null =>
-  useSyncExternalStore(subscribeClientMinuteNow, getClientMinuteNow, getServerMinuteNow);
+const useClientMinuteNow = (): number =>
+  useSyncExternalStore(subscribeClientMinuteNow, getClientMinuteNow, getClientMinuteNow);
 
 const formatLocal = (value: Date, pattern: string): string => {
   const formatter = INTL_FORMATTERS[pattern];
@@ -120,31 +115,72 @@ const formatRelativeTime = (value: Date, nowMs: number): string => {
   return past ? `${distance} ago` : `in ${distance}`;
 };
 
-const useIsClient = (): boolean =>
-  useSyncExternalStore(emptySubscribe, getClientTrue, getServerFalse);
+const ClientRelativeTime = ({
+  value,
+  iso,
+  className,
+}: {
+  value: Date;
+  iso: string;
+  className?: string | undefined;
+}) => {
+  use(CLIENT_LOCAL_TIME);
+  const nowMs = useClientMinuteNow();
+  return (
+    <time
+      dateTime={iso}
+      title={formatLocal(value, "PPpp")}
+      className={cn("whitespace-nowrap", className)}
+    >
+      {formatRelativeTime(value, nowMs)}
+    </time>
+  );
+};
 
 /**
  * "3 days ago" with the exact timestamp on hover. Uses a UTC fallback on the server and switches
- * to the viewer's localized timestamp on the client to avoid hydration mismatches.
+ * to the viewer's localized timestamp on the client via `use(browser(...))` + `<Suspense>`.
  */
 export const RelativeTime = ({ date, className }: { date: Date | string; className?: string }) => {
-  const nowMs = useClientMinuteNow();
   const value = typeof date === "string" ? new Date(date) : date;
   const iso = value.toISOString();
   const utcFallback = `${iso.slice(0, 16).replace("T", " ")} UTC`;
-  const title = nowMs !== null ? formatLocal(value, "PPpp") : utcFallback;
-  const label = nowMs !== null ? formatRelativeTime(value, nowMs) : utcFallback;
 
   return (
-    <time dateTime={iso} title={title} className={cn("whitespace-nowrap", className)}>
-      {label}
+    <Suspense
+      fallback={
+        <time dateTime={iso} title={utcFallback} className={cn("whitespace-nowrap", className)}>
+          {utcFallback}
+        </time>
+      }
+    >
+      <ClientRelativeTime value={value} iso={iso} className={className} />
+    </Suspense>
+  );
+};
+
+const ClientLocalDateTime = ({
+  value,
+  iso,
+  pattern,
+  className,
+}: {
+  value: Date;
+  iso: string;
+  pattern: string;
+  className?: string | undefined;
+}) => {
+  use(CLIENT_LOCAL_TIME);
+  return (
+    <time dateTime={iso} className={cn("whitespace-nowrap", className)}>
+      {formatLocal(value, pattern)}
     </time>
   );
 };
 
 /**
  * An absolute date and time ("Oct 14, 2026, 11:30 PM") in the viewer's time zone. The server
- * renders it in UTC and the client replaces it once mounted, so hydration never mismatches.
+ * renders it in UTC and the client streams the localized timestamp via `use(browser(...))`.
  */
 export const LocalDateTime = ({
   date,
@@ -155,15 +191,19 @@ export const LocalDateTime = ({
   pattern?: string;
   className?: string;
 }) => {
-  const isClient = useIsClient();
   const value = typeof date === "string" ? new Date(date) : date;
   const iso = value.toISOString();
-  const label = isClient
-    ? formatLocal(value, pattern)
-    : `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  const utcFallback = `${iso.slice(0, 16).replace("T", " ")} UTC`;
+
   return (
-    <time dateTime={iso} className={cn("whitespace-nowrap", className)}>
-      {label}
-    </time>
+    <Suspense
+      fallback={
+        <time dateTime={iso} className={cn("whitespace-nowrap", className)}>
+          {utcFallback}
+        </time>
+      }
+    >
+      <ClientLocalDateTime value={value} iso={iso} pattern={pattern} className={className} />
+    </Suspense>
   );
 };

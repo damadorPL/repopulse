@@ -40,7 +40,7 @@ const scheduleMidnight = (): void => {
 };
 
 const handleVisibilityChange = (): void => {
-  if (typeof document !== "undefined" && document.visibilityState === "visible") {
+  if (document.visibilityState === "visible") {
     refreshClientNow();
     scheduleMidnight();
   }
@@ -52,7 +52,7 @@ const subscribe = (listener: () => void): (() => void) => {
     if (cachedClientNow !== null && localDayKey(new Date()) !== localDayKey(cachedClientNow)) {
       cachedClientNow = new Date();
     }
-    if (!listeningVisibility && typeof document !== "undefined") {
+    if (!listeningVisibility) {
       document.addEventListener("visibilitychange", handleVisibilityChange);
       listeningVisibility = true;
     }
@@ -66,7 +66,7 @@ const subscribe = (listener: () => void): (() => void) => {
         clearTimeout(midnightTimer);
         midnightTimer = null;
       }
-      if (listeningVisibility && typeof document !== "undefined") {
+      if (listeningVisibility) {
         document.removeEventListener("visibilitychange", handleVisibilityChange);
         listeningVisibility = false;
       }

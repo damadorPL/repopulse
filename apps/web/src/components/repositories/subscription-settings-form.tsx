@@ -188,7 +188,7 @@ const ClientSnoozeBody = ({
           {preset.label}
         </Button>
       ))}
-      <div className="flex items-center gap-2">
+      <form action={snoozeUntilDate} className="flex items-center gap-2">
         <Input
           id={id}
           type="date"
@@ -200,15 +200,10 @@ const ClientSnoozeBody = ({
           className="h-8 w-40"
           aria-label="Snooze until the end of"
         />
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={pending || !snoozeDate}
-          onClick={snoozeUntilDate}
-        >
+        <SubmitButton variant="outline" size="sm" disabled={pending || !snoozeDate}>
           Snooze until
-        </Button>
-      </div>
+        </SubmitButton>
+      </form>
     </div>
   );
 };
@@ -414,8 +409,13 @@ export const SubscriptionSettingsForm = ({
 }) => {
   const router = useRouter();
   const [level, setLevel] = useOptimistic(notificationLevel);
-  const [noteDraft, setNoteDraft] = useState(note ?? "");
-  const [versionDraft, setVersionDraft] = useState(currentVersion ?? "");
+  const [noteEdit, setNoteEdit] = useState<{ base: string | null; value: string } | null>(null);
+  const [versionEdit, setVersionEdit] = useState<{ base: string | null; value: string } | null>(
+    null,
+  );
+  const noteDraft = noteEdit?.base === note ? noteEdit.value : (note ?? "");
+  const versionDraft =
+    versionEdit?.base === currentVersion ? versionEdit.value : (currentVersion ?? "");
   const ids = { level: useId(), note: useId(), version: useId(), snooze: useId() };
 
   const [error, dispatchPatch, pending] = useActionState(
@@ -433,14 +433,6 @@ export const SubscriptionSettingsForm = ({
     },
     null,
   );
-
-  // Saved values changed (here, or "Set as my version" in the reader): follow them.
-  const [saved, setSaved] = useState({ note, currentVersion });
-  if (saved.note !== note || saved.currentVersion !== currentVersion) {
-    setSaved({ note, currentVersion });
-    setNoteDraft(note ?? "");
-    setVersionDraft(currentVersion ?? "");
-  }
 
   const save = (field: string, patch: Patch, success: string, optimistic?: () => void) => {
     startTransition(() => {
@@ -546,7 +538,9 @@ export const SubscriptionSettingsForm = ({
         noteDraft={noteDraft}
         noteDirty={noteDraft !== (note ?? "")}
         pending={pending}
-        onChange={setNoteDraft}
+        onChange={(value) => {
+          setNoteEdit({ base: note, value });
+        }}
         onSave={saveNote}
       />
 
@@ -558,7 +552,9 @@ export const SubscriptionSettingsForm = ({
           currentVersion={currentVersion}
           versionStatus={versionStatus}
           pending={pending}
-          onChange={setVersionDraft}
+          onChange={(value) => {
+            setVersionEdit({ base: currentVersion, value });
+          }}
           onSave={saveVersion}
           onClear={clearVersion}
         />

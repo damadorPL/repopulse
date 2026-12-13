@@ -186,6 +186,144 @@ const ReleaseModeRow = ({
   </div>
 );
 
+const useWatchedPathsEditor = ({
+  watchedPaths,
+  enabling,
+  trackMode,
+  onSave,
+}: {
+  watchedPaths: string[];
+  enabling: { mode: TrackModeValue | null } | null;
+  trackMode: TrackModeValue;
+  onSave: (next: Tracking, nextPaths: string[]) => Promise<string | null>;
+}) => {
+  const [pathsEdit, setPathsEdit] = useState<{
+    base: string[];
+    paths: string[];
+    draft: string;
+  } | null>(null);
+
+  // Server data changed (saved here or elsewhere): start the editor from it again.
+  const isCurrentEdit = pathsEdit !== null && samePaths(pathsEdit.base, watchedPaths);
+  const paths = isCurrentEdit ? pathsEdit.paths : watchedPaths;
+  const draft = isCurrentEdit ? pathsEdit.draft : "";
+
+  const setPaths = (nextPaths: string[]) => {
+    setPathsEdit((current) => ({
+      base: watchedPaths,
+      paths: nextPaths,
+      draft: current !== null && samePaths(current.base, watchedPaths) ? current.draft : "",
+    }));
+  };
+
+  const setDraft = (nextDraft: string) => {
+    setPathsEdit((current) => ({
+      base: watchedPaths,
+      paths:
+        current !== null && samePaths(current.base, watchedPaths) ? current.paths : watchedPaths,
+      draft: nextDraft,
+    }));
+  };
+
+  const reset = () => {
+    setPathsEdit(null);
+  };
+
+  const pathsKey = buildWatchedPathsKey(paths, draft, enabling);
+
+  const [actionState, formAction, pending] = useActionState(
+    async (): Promise<{ error: string; forKey: string } | null> => {
+      // Include text typed but not yet added as a chip.
+      const validation = validateWatchedPaths([...paths, draft]);
+      if (!validation.ok) {
+        return { error: validation.message, forKey: pathsKey };
+      }
+      const error = await onSave(
+        { trackMode: enabling?.mode ?? trackMode, trackPaths: true },
+        validation.paths,
+      );
+      return error !== null ? { error, forKey: pathsKey } : null;
+    },
+    null,
+  );
+
+  const error = actionState !== null && actionState.forKey === pathsKey ? actionState.error : null;
+  const dirty = enabling !== null || !samePaths(paths, watchedPaths) || draft.trim() !== "";
+
+  return { paths, draft, dirty, error, pending, formAction, setPaths, setDraft, reset };
+};
+
+const WatchedPathsRow = ({
+  switchId,
+  pathsId,
+  fullName,
+  editorOpen,
+  enabling,
+  locked,
+  paths,
+  draft,
+  pathsError,
+  dirty,
+  pending,
+  onToggle,
+  onPathsChange,
+  onDraftChange,
+  formAction,
+  onCancel,
+}: {
+  switchId: string;
+  pathsId: string;
+  fullName: string;
+  editorOpen: boolean;
+  enabling: boolean;
+  locked: boolean;
+  paths: string[];
+  draft: string;
+  pathsError: string | null;
+  dirty: boolean;
+  pending: boolean;
+  onToggle: (checked: boolean) => void;
+  onPathsChange: (next: string[]) => void;
+  onDraftChange: (next: string) => void;
+  formAction: (formData: FormData) => void;
+  onCancel: () => void;
+}) => (
+  <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
+    <div>
+      <div className="flex items-center gap-2">
+        <Switch
+          id={switchId}
+          checked={editorOpen}
+          onCheckedChange={onToggle}
+          disabled={pending || locked}
+        />
+        <Label htmlFor={switchId}>{PATHS_OPTION.label}</Label>
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {locked ? "Choose a release mode first to stop watching paths." : PATHS_OPTION.hint}
+      </p>
+    </div>
+    {editorOpen ? (
+      <WatchedPathsForm
+        pathsId={pathsId}
+        fullName={fullName}
+        enabling={enabling}
+        paths={paths}
+        draft={draft}
+        pathsError={pathsError}
+        dirty={dirty}
+        pending={pending}
+        onPathsChange={onPathsChange}
+        onDraftChange={onDraftChange}
+        formAction={formAction}
+        onCancel={onCancel}
+      />
+    ) : (
+      <p className="text-sm text-muted-foreground">Off</p>
+    )}
+  </div>
+);
+
 /**
  * The Tracking section of the repository settings page: release mode, "Files / folders"
  * with the watched paths editor inline, and "Include pre-releases". Saves via
@@ -213,22 +351,10 @@ export const TrackingSettings = ({
   const [prereleases, setPrereleases] = useOptimistic(includePrereleases);
   /** The paths editor is open for turning "Files / folders" on (with an optional release mode to save along). */
   const [enabling, setEnabling] = useState<{ mode: TrackModeValue | null } | null>(null);
-  const [paths, setPaths] = useState<string[]>(watchedPaths);
-  const [draft, setDraft] = useState("");
   const modeId = useId();
   const pathsId = useId();
   const pathsSwitchId = useId();
   const prereleaseId = useId();
-
-  // Server data changed (saved here or elsewhere): start the editor from it again.
-  const [savedPaths, setSavedPaths] = useState(watchedPaths);
-  if (!samePaths(savedPaths, watchedPaths)) {
-    setSavedPaths(watchedPaths);
-    setPaths(watchedPaths);
-    setDraft("");
-  }
-
-  const editorOpen = optimistic.trackPaths || enabling !== null;
 
   const handleError = (code: string, message: string) => {
     if (code === "UNAUTHORIZED") {
@@ -257,6 +383,16 @@ export const TrackingSettings = ({
     return null;
   };
 
+  const pathsEditor = useWatchedPathsEditor({
+    watchedPaths,
+    enabling,
+    trackMode: optimistic.trackMode,
+    onSave: async (next, nextPaths) =>
+      await saveTracking(next, nextPaths, () => {
+        setEnabling(null);
+      }),
+  });
+
   const save = (next: Tracking, nextPaths?: string[], onDone?: () => void) => {
     startTransition(async () => {
       await saveTracking(next, nextPaths, onDone);
@@ -278,8 +414,7 @@ export const TrackingSettings = ({
   const togglePaths = (checked: boolean) => {
     if (checked) {
       setEnabling({ mode: null });
-      setPaths(watchedPaths);
-      setDraft("");
+      pathsEditor.reset();
       return;
     }
     if (enabling) {
@@ -288,33 +423,6 @@ export const TrackingSettings = ({
     }
     save({ ...optimistic, trackPaths: false });
   };
-
-  const pathsKey = buildWatchedPathsKey(paths, draft, enabling);
-
-  const [pathsActionState, pathsFormAction, pathsPending] = useActionState(
-    async (): Promise<{ error: string; forKey: string } | null> => {
-      // Include text typed but not yet added as a chip.
-      const validation = validateWatchedPaths([...paths, draft]);
-      if (!validation.ok) {
-        return { error: validation.message, forKey: pathsKey };
-      }
-      const error = await saveTracking(
-        { trackMode: enabling?.mode ?? optimistic.trackMode, trackPaths: true },
-        validation.paths,
-        () => {
-          setEnabling(null);
-        },
-      );
-      return error !== null ? { error, forKey: pathsKey } : null;
-    },
-    null,
-  );
-
-  const pathsError =
-    pathsActionState !== null && pathsActionState.forKey === pathsKey
-      ? pathsActionState.error
-      : null;
-  const anyPending = pending || pathsPending;
 
   const togglePrereleases = (checked: boolean) => {
     startTransition(async () => {
@@ -335,8 +443,9 @@ export const TrackingSettings = ({
     });
   };
 
+  const anyPending = pending || pathsEditor.pending;
+  const editorOpen = optimistic.trackPaths || enabling !== null;
   const pathsLocked = optimistic.trackPaths && optimistic.trackMode === "NONE";
-  const dirty = enabling !== null || !samePaths(paths, watchedPaths) || draft.trim() !== "";
   const modeOption = TRACK_MODE_OPTIONS.find((option) => option.value === optimistic.trackMode);
 
   return (
@@ -350,46 +459,27 @@ export const TrackingSettings = ({
         onChange={changeMode}
       />
 
-      <div className="grid gap-1.5 sm:grid-cols-[14rem_1fr] sm:items-start sm:gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <Switch
-              id={pathsSwitchId}
-              checked={editorOpen}
-              onCheckedChange={togglePaths}
-              disabled={anyPending || pathsLocked}
-            />
-            <Label htmlFor={pathsSwitchId}>{PATHS_OPTION.label}</Label>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {pathsLocked
-              ? "Choose a release mode first to stop watching paths."
-              : PATHS_OPTION.hint}
-          </p>
-        </div>
-        {editorOpen ? (
-          <WatchedPathsForm
-            pathsId={pathsId}
-            fullName={fullName}
-            enabling={enabling !== null}
-            paths={paths}
-            draft={draft}
-            pathsError={pathsError}
-            dirty={dirty}
-            pending={anyPending}
-            onPathsChange={setPaths}
-            onDraftChange={setDraft}
-            formAction={pathsFormAction}
-            onCancel={() => {
-              setEnabling(null);
-              setPaths(watchedPaths);
-              setDraft("");
-            }}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">Off</p>
-        )}
-      </div>
+      <WatchedPathsRow
+        switchId={pathsSwitchId}
+        pathsId={pathsId}
+        fullName={fullName}
+        editorOpen={editorOpen}
+        enabling={enabling !== null}
+        locked={pathsLocked}
+        paths={pathsEditor.paths}
+        draft={pathsEditor.draft}
+        pathsError={pathsEditor.error}
+        dirty={pathsEditor.dirty}
+        pending={anyPending}
+        onToggle={togglePaths}
+        onPathsChange={pathsEditor.setPaths}
+        onDraftChange={pathsEditor.setDraft}
+        formAction={pathsEditor.formAction}
+        onCancel={() => {
+          setEnabling(null);
+          pathsEditor.reset();
+        }}
+      />
 
       {optimistic.trackMode === "NONE" ? null : (
         <PrereleaseToggleRow
