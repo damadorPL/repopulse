@@ -5,6 +5,10 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **PostgreSQL image (`docker-compose.coolify.yml`, `docker-compose.dev.yml`, `docs/operations/deployment.md`)**: Switched PostgreSQL from `postgres:19-alpine3.25` to `postgres:19-alpine`.
+
 ## [0.9.9.9] — 2026-12-13 — Modern React 19.3 patterns, guardrails, and docs sync
 
 ### Changed

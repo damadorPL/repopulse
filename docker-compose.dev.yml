@@ -6,7 +6,7 @@ name: repopulse-dev
 
 services:
   postgres:
-    image: postgres:19-alpine3.25
+    image: postgres:19-alpine
     restart: unless-stopped
     command:
       - postgres
