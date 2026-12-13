@@ -17,6 +17,7 @@ const currentUser = { id: "admin1", isSuperAdmin: true };
 const prisma = {
   instanceSettings: { upsert: vi.fn() },
   repository: { findMany: vi.fn(), updateMany: vi.fn() },
+  $queryRaw: vi.fn(),
 };
 
 const enqueueReleaseBackfill = vi.fn();
@@ -141,32 +142,25 @@ describe("backfill-settings actions", () => {
 
   describe("reapplyBackfillSettingsAction", () => {
     it("returns queued: 0 fast-path when there are no candidates", async () => {
-      prisma.repository.findMany.mockResolvedValueOnce([]);
+      prisma.$queryRaw.mockResolvedValueOnce([]);
       const result = await reapplyBackfillSettingsAction();
       expect(result).toStrictEqual({ ok: true, data: { queued: 0 } });
-      expect(prisma.repository.updateMany).not.toHaveBeenCalled();
       expect(enqueueReleaseBackfill).not.toHaveBeenCalled();
     });
 
-    it("updates candidates to QUEUED, enqueues jobs, and tolerates a mid-loop queue error", async () => {
+    it("atomically transitions candidates to QUEUED via RETURNING, enqueues jobs, and tolerates a mid-loop queue error", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      prisma.repository.findMany.mockResolvedValueOnce([{ id: "r1" }, { id: "r2" }, { id: "r3" }]);
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: "r1" }, { id: "r2" }, { id: "r3" }]);
       enqueueReleaseBackfill
         .mockResolvedValueOnce(undefined)
         .mockRejectedValueOnce(new Error("Redis timeout"));
 
       const result = await reapplyBackfillSettingsAction();
       expect(result).toStrictEqual({ ok: true, data: { queued: 3 } });
-      expect(prisma.repository.updateMany).toHaveBeenCalledWith({
-        where: {
-          subscriptions: { some: {} },
-          backfillStatus: "DONE",
-          backfillNextPage: { not: null },
-          backfillTarget: { lte: 200 },
-          id: { in: ["r1", "r2", "r3"] },
-        },
-        data: { backfillTarget: 200, backfillStatus: "QUEUED" },
-      });
+      const [rawCall] = prisma.$queryRaw.mock.calls;
+      const sql = ((rawCall?.[0] as string[] | undefined) ?? []).join("");
+      expect(sql).toContain('UPDATE "Repository"');
+      expect(sql).toContain("RETURNING");
       expect(enqueueReleaseBackfill).toHaveBeenCalledTimes(2);
       expect(enqueueReleaseBackfill).toHaveBeenNthCalledWith(
         1,

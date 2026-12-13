@@ -28,7 +28,7 @@ const log = createLogger("release-backfill");
 const GITHUB_REQUEST_TIMEOUT_MS = 30_000;
 
 export type ReleaseBackfillOutcome =
-  | { status: "SKIPPED"; reason: "REPOSITORY_GONE" | "NO_SUBSCRIBERS" }
+  | { status: "SKIPPED"; reason: "REPOSITORY_GONE" | "NO_SUBSCRIBERS" | "ALREADY_DONE" }
   | {
       status: "FINISHED";
       backfillStatus: BackfillStop["status"];
@@ -137,42 +137,68 @@ const storeBackfillPageReleases = async (
   if (insert.length === 0) {
     return 0;
   }
-  // A release whose tag is stored as a tag row promotes it in place (quietly: this is history).
-  const tagRows = await prisma.release.findMany({
-    where: { repositoryId, source: "TAG", tagName: { in: insert.map((r) => r.tagName) } },
-    select: { id: true, tagName: true },
-  });
-  const tagRowByName = new Map(tagRows.map((r) => [r.tagName, r.id]));
-  const toPromote = insert.flatMap((release) => {
-    const tagRowId = tagRowByName.get(release.tagName);
-    return tagRowId === undefined ? [] : [{ release, tagRowId }];
-  });
-  let added = 0;
-  if (toPromote.length > 0) {
-    await prisma.$transaction(
-      // oxlint-disable-next-line typescript/promise-function-async -- prisma.$transaction requires PrismaPromise[], not async Promise[].
-      toPromote.map(({ release, tagRowId }) =>
-        prisma.release.update({
-          where: { id: tagRowId },
-          data: { ...release, source: "RELEASE", tagSha: null },
-          select: { id: true },
-        }),
-      ),
+  const pageTagNames = [...new Set(insert.map((r) => r.tagName))];
+  return await prisma.$transaction(async (tx) => {
+    // A release whose tag is stored as a tag row promotes it in place (quietly: this is history).
+    const sameTag = await tx.release.findMany({
+      where: {
+        repositoryId,
+        source: { in: ["RELEASE", "TAG"] },
+        tagName: { in: pageTagNames },
+      },
+      select: { id: true, tagName: true, source: true },
+    });
+    const tagRowByName = new Map(
+      sameTag.filter((r) => r.source === "TAG").map((r) => [r.tagName, r.id]),
     );
-    added += toPromote.length;
-  }
-  // Idempotent through the (repositoryId, githubReleaseId) unique key. No UserReleaseState rows.
-  const createData = [];
-  for (const release of insert) {
-    if (!tagRowByName.has(release.tagName)) {
-      createData.push({ ...release, repositoryId });
+    const releaseTagNames = new Set(
+      sameTag.filter((r) => r.source === "RELEASE").map((r) => r.tagName),
+    );
+
+    const seenPromoteTags = new Set<string>();
+    const toPromote: {
+      release: FetchReleasesPageResult["releases"][number];
+      tagRowId: string;
+    }[] = [];
+    const seenCreateTags = new Set<string>();
+    const createData = [];
+
+    for (const release of insert) {
+      if (releaseTagNames.has(release.tagName)) {
+        continue;
+      }
+      const tagRowId = tagRowByName.get(release.tagName);
+      if (tagRowId !== undefined) {
+        if (!seenPromoteTags.has(release.tagName)) {
+          seenPromoteTags.add(release.tagName);
+          toPromote.push({ release, tagRowId });
+        }
+        continue;
+      }
+      if (!seenCreateTags.has(release.tagName)) {
+        seenCreateTags.add(release.tagName);
+        createData.push({ ...release, repositoryId });
+      }
     }
-  }
-  const { count } = await prisma.release.createMany({
-    data: createData,
-    skipDuplicates: true,
+
+    let added = 0;
+    for (const { release, tagRowId } of toPromote) {
+      const { count } = await tx.release.updateMany({
+        where: { id: tagRowId, source: "TAG" },
+        data: { ...release, source: "RELEASE", tagSha: null },
+      });
+      added += count;
+    }
+    // Idempotent through the (repositoryId, githubReleaseId) unique key. No UserReleaseState rows.
+    if (createData.length > 0) {
+      const { count } = await tx.release.createMany({
+        data: createData,
+        skipDuplicates: true,
+      });
+      added += count;
+    }
+    return added;
   });
-  return added + count;
 };
 
 const handleBackfillError = async (params: {
@@ -251,6 +277,7 @@ export const processReleaseBackfill = async (
       owner: true,
       name: true,
       fullName: true,
+      backfillStatus: true,
       backfillNextPage: true,
       backfilledAt: true,
       _count: { select: { subscriptions: true } },
@@ -258,6 +285,9 @@ export const processReleaseBackfill = async (
   });
   if (!row) {
     return { status: "SKIPPED", reason: "REPOSITORY_GONE" };
+  }
+  if (trigger === "sweep" && (row.backfillStatus === "DONE" || row.backfillStatus === "PARTIAL")) {
+    return { status: "SKIPPED", reason: "ALREADY_DONE" };
   }
   const repo: BackfillTarget = row;
   const setStatus = async (data: Parameters<PrismaClient["repository"]["update"]>[0]["data"]) =>

@@ -94,6 +94,38 @@ describe(dispatchNotification, () => {
     expect(sent.every((m) => m.from === "Releases <r@example.com>")).toBeTruthy();
   });
 
+  it("emits Idempotency-Key / X-RepoPulse-Delivery on custom webhooks and deterministic Message-ID on email", async () => {
+    const sendWebhook = vi.fn<WebhookSender>(async () => ({ status: 204, body: "" }));
+    await dispatchNotification(input("CUSTOM_WEBHOOK", "https://example.com/hook"), {
+      env: {},
+      appBaseUrl: "https://pulse.example.com",
+      idempotencyKey: "notify-rule1-rel1",
+      sendWebhook,
+    });
+    const [request] = getCall(sendWebhook);
+    expect(request.headers["Idempotency-Key"]).toBe("notify-rule1-rel1");
+    expect(request.headers["X-RepoPulse-Delivery"]).toBe("notify-rule1-rel1");
+
+    const sendMail = vi.fn(async () => {});
+    const smtp = {
+      host: "smtp.example.com",
+      port: 587,
+      secure: false,
+      user: undefined,
+      pass: undefined,
+      from: "Releases <r@example.com>",
+    };
+    await dispatchNotification(input("EMAIL_INSTANT", null), {
+      env: {},
+      appBaseUrl: "https://pulse.example.com",
+      idempotencyKey: "notify-rule1-rel1",
+      smtp,
+      sendMail,
+    });
+    const [email] = sendMail.mock.calls[0] as unknown as [{ messageId?: string }];
+    expect(email.messageId).toBe("<notify-rule1-rel1@pulse.example.com>");
+  });
+
   it("fails permanently when SMTP is not configured or the channel is not deliverable", async () => {
     await expect(
       dispatchNotification(input("EMAIL_INSTANT", null), { env: {} }),

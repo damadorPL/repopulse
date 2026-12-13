@@ -28,6 +28,7 @@ export const enqueueReleaseBackfill = async (
       data,
       deduplicationId: releaseBackfillJobId(data.repositoryId),
       priority,
+      queueIfActive: true,
     }),
   );
 };

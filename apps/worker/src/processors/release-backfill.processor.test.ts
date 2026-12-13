@@ -33,19 +33,22 @@ const range = (from: number, to: number) =>
 /** In-memory stand-in for the Prisma calls the processor makes. Any other call throws. */
 const fakeDb = (options: {
   stored: number[];
+  backfillStatus?: string;
   nextPage?: number | null;
   target?: number;
   backfilledAt?: Date | null;
   subscribers?: string[];
   /** Tag rows ("Releases + tags") by tag name. */
   tagRows?: string[];
+  /** Existing RELEASE rows by tag name (for cross-source dedup tests). */
+  releaseTagRows?: string[];
 }) => {
   const repo = {
     id: "repo1",
     owner: "acme",
     name: "widget",
     fullName: "acme/widget",
-    backfillStatus: "QUEUED" as string,
+    backfillStatus: options.backfillStatus ?? ("QUEUED" as string),
     backfillNextPage: options.nextPage ?? null,
     backfillTarget: options.target ?? 100,
     backfilledAt: options.backfilledAt ?? null,
@@ -53,6 +56,7 @@ const fakeDb = (options: {
   const releases = new Map(options.stored.map((id) => [BigInt(id), rel(id)]));
   const subscribers = options.subscribers ?? ["u1", "u2"];
   const tagRows = new Set(options.tagRows);
+  const releaseTagRows = new Set(options.releaseTagRows);
   const promoted: string[] = [];
   const statuses: string[] = [];
 
@@ -81,7 +85,7 @@ const fakeDb = (options: {
         }: {
           where: {
             githubReleaseId?: { in: bigint[] };
-            source?: string;
+            source?: string | { in: string[] };
             tagName?: { in: string[] };
           };
         }) => {
@@ -90,24 +94,33 @@ const fakeDb = (options: {
               .filter((id) => releases.has(id))
               .map((githubReleaseId) => ({ githubReleaseId }));
           }
-          return (where.tagName?.in ?? [])
-            .filter((name) => tagRows.has(name))
-            .map((tagName) => ({ id: `tag-${tagName}`, tagName }));
+          return (where.tagName?.in ?? []).flatMap((tagName) => {
+            if (releaseTagRows.has(tagName)) {
+              return [{ id: `rel-${tagName}`, tagName, source: "RELEASE" }];
+            }
+            if (tagRows.has(tagName)) {
+              return [{ id: `tag-${tagName}`, tagName, source: "TAG" }];
+            }
+            return [];
+          });
         },
       ),
-      update: vi.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
         }: {
-          where: { id: string };
+          where: { id: string; source: string };
           data: MappedRelease & { source: string };
         }) => {
           const name = where.id.replace(/^tag-/u, "");
+          if (!tagRows.has(name) || where.source !== "TAG") {
+            return { count: 0 };
+          }
           tagRows.delete(name);
           promoted.push(name);
           releases.set(data.githubReleaseId, data);
-          return data;
+          return { count: 1 };
         },
       ),
       createMany: vi.fn(async ({ data }: { data: MappedRelease[] }) => {
@@ -155,9 +168,9 @@ const fakeGitHub = (
     };
   });
 
-const job = (attemptsMade = 0) =>
+const job = (attemptsMade = 0, trigger: ReleaseBackfillJobData["trigger"] = "add") =>
   ({
-    data: { repositoryId: "repo1", trigger: "add" },
+    data: { repositoryId: "repo1", trigger },
     attemptsMade,
     opts: { attempts: 3 },
     moveToDelayed: vi.fn(async () => {}),
@@ -441,6 +454,52 @@ describe(processReleaseBackfill, () => {
     expect(db.prisma.$transaction).toHaveBeenCalledOnce();
     expect(outcome).toMatchObject({ reason: "COMPLETE", added: 45 });
     expect(db.releases.size).toBe(50);
+  });
+
+  it("skips sweep jobs immediately when backfillStatus is already DONE or PARTIAL", async () => {
+    const github = fakeGitHub(50);
+    for (const backfillStatus of ["DONE", "PARTIAL"] as const) {
+      const db = fakeDb({ stored: range(50, 1), backfillStatus, backfilledAt: NOW });
+      await expect(
+        processReleaseBackfill(job(0, "sweep"), "token", deps(db, github)),
+      ).resolves.toStrictEqual({ status: "SKIPPED", reason: "ALREADY_DONE" });
+      expect(db.prisma.repository.update).not.toHaveBeenCalled();
+    }
+    expect(github).not.toHaveBeenCalled();
+
+    // Deep backfill still runs on DONE repositories.
+    const deepDb = fakeDb({
+      stored: range(150, 51),
+      backfillStatus: "DONE",
+      nextPage: 2,
+      target: 150,
+      backfilledAt: NOW,
+    });
+    await expect(
+      processReleaseBackfill(job(0, "deep"), "token", deps(deepDb, fakeGitHub(150))),
+    ).resolves.toMatchObject({ status: "FINISHED", backfillStatus: "DONE", added: 50 });
+  });
+
+  it("skips tags that already have a RELEASE row and counts only promotions with count > 0", async () => {
+    const db = fakeDb({
+      stored: range(50, 46),
+      tagRows: ["v45", "v44"],
+      releaseTagRows: ["v43"],
+    });
+    // Simulate v44 already promoted concurrently before our updateMany runs.
+    const baseImpl = db.prisma.release.updateMany.getMockImplementation();
+    db.prisma.release.updateMany.mockImplementation(async (args) => {
+      if (args.where.id === "tag-v44") {
+        return { count: 0 };
+      }
+      return baseImpl ? await baseImpl(args) : { count: 0 };
+    });
+
+    const outcome = await processReleaseBackfill(job(), "token", deps(db, fakeGitHub(50)));
+
+    expect(db.promoted).toStrictEqual(["v45"]);
+    // 45 missing releases (v45..v1): v44 skipped (count 0), v43 skipped (existing RELEASE row) => 43 added.
+    expect(outcome).toMatchObject({ reason: "COMPLETE", added: 43 });
   });
 
   it("falls back past a rejected (401) token", async () => {

@@ -26,7 +26,7 @@ const prisma = {
     findMany: vi.fn(),
     findFirst: vi.fn(),
     count: vi.fn(),
-    create: vi.fn(),
+    createManyAndReturn: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
     deleteMany: vi.fn(),
@@ -34,6 +34,7 @@ const prisma = {
   dependencyPrOwner: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   dependencyUpdate: { findMany: vi.fn(), updateMany: vi.fn() },
   repository: { findMany: vi.fn() },
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
 };
 
@@ -129,20 +130,23 @@ describe("dependencies actions", () => {
     prisma.dependencyProject.findMany.mockResolvedValue([]);
     prisma.dependencyProject.count.mockResolvedValue(0);
     prisma.dependencyProject.updateMany.mockResolvedValue({ count: 1 });
+    prisma.$queryRaw.mockResolvedValue([]);
     prisma.repository.findMany.mockResolvedValue([]);
     prisma.dependencyPrOwner.findUnique.mockResolvedValue(null);
     prisma.dependencyUpdate.findMany.mockResolvedValue([]);
     prisma.dependencyUpdate.updateMany.mockResolvedValue({ count: 0 });
     checkRepoAccess.mockResolvedValue({ ok: true, installationId: 7 });
     let n = 0;
-    prisma.dependencyProject.create.mockImplementation(
-      async ({ data }: { data: { fullName: string } }) => {
-        n += 1;
-        return {
-          id: `p${n}`,
-          fullName: data.fullName,
-        };
-      },
+    prisma.dependencyProject.createManyAndReturn.mockImplementation(
+      async ({ data }: { data: { fullName: string; githubRepoId: bigint }[] }) =>
+        data.map((row) => {
+          n += 1;
+          return {
+            id: `p${n}`,
+            fullName: row.fullName,
+            githubRepoId: row.githubRepoId,
+          };
+        }),
     );
   });
 
@@ -180,17 +184,38 @@ describe("dependencies actions", () => {
       expect(prisma.userSubscription.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: { in: ["s1", "s2", "s3"] }, userId: "u1" } }),
       );
-      expect(prisma.dependencyProject.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          userId: "u1",
-          fullName: "acme/web",
-          repositoryId: "r-web",
-          updateMode: "NOTIFY",
-          scanIntervalHours: 6,
-          notifyOnFirstScan: true,
-          scanStatus: "QUEUED",
-        }),
-        select: { id: true, fullName: true },
+      expect(prisma.dependencyProject.createManyAndReturn).toHaveBeenCalledTimes(1);
+      expect(prisma.dependencyProject.createManyAndReturn).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            userId: "u1",
+            fullName: "acme/web",
+            repositoryId: "r-web",
+            updateMode: "NOTIFY",
+            scanIntervalHours: 6,
+            notifyOnFirstScan: true,
+            scanStatus: "QUEUED",
+          }),
+          expect.objectContaining({
+            userId: "u1",
+            fullName: "acme/api",
+            repositoryId: null,
+            updateMode: "NOTIFY",
+            scanIntervalHours: 6,
+            notifyOnFirstScan: true,
+            scanStatus: "QUEUED",
+          }),
+          expect.objectContaining({
+            userId: "u1",
+            fullName: "acme/cli",
+            repositoryId: null,
+            updateMode: "NOTIFY",
+            scanIntervalHours: 6,
+            notifyOnFirstScan: true,
+            scanStatus: "QUEUED",
+          }),
+        ],
+        select: { id: true, fullName: true, githubRepoId: true },
       });
     });
 
@@ -222,7 +247,7 @@ describe("dependencies actions", () => {
       });
       expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       expect(repoGet).not.toHaveBeenCalled();
-      expect(prisma.dependencyProject.create).not.toHaveBeenCalled();
+      expect(prisma.dependencyProject.createManyAndReturn).not.toHaveBeenCalled();
     });
 
     it("validates the input", async () => {
@@ -282,7 +307,7 @@ describe("dependencies actions", () => {
           scansQueued: false,
         },
       });
-      expect(prisma.dependencyProject.create).not.toHaveBeenCalled();
+      expect(prisma.dependencyProject.createManyAndReturn).not.toHaveBeenCalled();
     });
 
     it("enforces the per-user project limit", async () => {
@@ -292,7 +317,7 @@ describe("dependencies actions", () => {
         sources: [{ repoUrlOrSlug: "acme/web" }],
       });
       expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
-      expect(prisma.dependencyProject.create).not.toHaveBeenCalled();
+      expect(prisma.dependencyProject.createManyAndReturn).not.toHaveBeenCalled();
     });
 
     it("needs read access through the App for a private repository, and falls back to the App when user token gets 404", async () => {
@@ -347,7 +372,7 @@ describe("dependencies actions", () => {
 
     it("maps P2002 unique constraint violations to CONFLICT", async () => {
       repoGet.mockResolvedValueOnce(repoData(5, "acme/web"));
-      prisma.dependencyProject.create.mockRejectedValueOnce({ code: "P2002" });
+      prisma.dependencyProject.createManyAndReturn.mockRejectedValueOnce({ code: "P2002" });
       const res = await actions.addDependencyProjectsAction({
         sources: [{ repoUrlOrSlug: "acme/web" }],
       });
@@ -391,6 +416,22 @@ describe("dependencies actions", () => {
       if (!conflict.ok) {
         expect(conflict.error.message).toContain("bob");
       }
+
+      // Concurrent P2002 on claimPrOwnership maps to PrOwnerConflictError (CONFLICT)
+      prisma.dependencyPrOwner.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        project: { user: { githubLogin: "carol", name: null } },
+      });
+      prisma.dependencyPrOwner.create.mockRejectedValueOnce({ code: "P2002" });
+      const raceConflict = await actions.addDependencyProjectsAction({
+        sources: [{ repoUrlOrSlug: "acme/web" }],
+        updateMode: "MANUAL_PR",
+      });
+      expect(raceConflict).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      if (!raceConflict.ok) {
+        expect(raceConflict.error.message).toContain("carol");
+      }
+      const [lockCall] = prisma.$queryRaw.mock.calls;
+      expect(((lockCall?.[0] as string[] | undefined) ?? []).join("")).toContain("FOR UPDATE");
     });
   });
 
@@ -424,14 +465,16 @@ describe("dependencies actions", () => {
     owner: "acme",
     name: "web",
     githubRepoId: 5,
-    updateMode: "NOTIFY",
-    maxUpdateLevel: "MINOR",
+    updateMode: "NOTIFY" as const,
+    maxUpdateLevel: "MINOR" as const,
     includePrereleases: false,
     minReleaseAgeDays: 3,
-    rangeStrategy: "BUMP",
+    groupMode: "SEPARATE_MAJORS" as const,
+    rangeStrategy: "BUMP" as const,
     ignoreRules: [],
     manifestPaths: [],
     lastScannedAt: null,
+    scanStatus: "IDLE" as const,
     prOwnership: null,
   };
 
@@ -476,6 +519,7 @@ describe("dependencies actions", () => {
 
     it("claims the PR ownership when switching to a PR mode", async () => {
       prisma.dependencyProject.findFirst.mockResolvedValue(storedProject);
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
       const result = await actions.updateDependencyProjectSettingsAction({
         projectId: "p1",
         updateMode: "AUTO_PR",
@@ -490,8 +534,27 @@ describe("dependencies actions", () => {
       });
     });
 
+    it("rejects with CONFLICT if prOwnership was released concurrently before the lock", async () => {
+      prisma.dependencyProject.findFirst.mockResolvedValue({
+        ...storedProject,
+        updateMode: "MANUAL_PR",
+        prOwnership: { projectId: "p1" },
+      });
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
+      prisma.dependencyPrOwner.findUnique.mockResolvedValueOnce(null);
+
+      const result = await actions.updateDependencyProjectSettingsAction({
+        projectId: "p1",
+        updateMode: "AUTO_PR",
+      });
+      expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      expect(checkRepoAccess).not.toHaveBeenCalled();
+      expect(prisma.dependencyProject.update).not.toHaveBeenCalled();
+    });
+
     it("is a CONFLICT naming the owner when another project owns the PRs", async () => {
       prisma.dependencyProject.findFirst.mockResolvedValue(storedProject);
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
       prisma.dependencyPrOwner.findUnique.mockResolvedValue({
         projectId: "p9",
         project: { user: { githubLogin: null, name: "Bob Builder" } },
@@ -519,11 +582,13 @@ describe("dependencies actions", () => {
     });
 
     it("releases the ownership when switching back to NOTIFY", async () => {
-      prisma.dependencyProject.findFirst.mockResolvedValue({
+      const owned = {
         ...storedProject,
-        updateMode: "MANUAL_PR",
+        updateMode: "MANUAL_PR" as const,
         prOwnership: { projectId: "p1" },
-      });
+      };
+      prisma.dependencyProject.findFirst.mockResolvedValue(owned);
+      prisma.$queryRaw.mockResolvedValueOnce([owned]);
       await expect(
         actions.updateDependencyProjectSettingsAction({ projectId: "p1", updateMode: "NOTIFY" }),
       ).resolves.toMatchObject({ ok: true });
@@ -533,8 +598,9 @@ describe("dependencies actions", () => {
       expect(checkRepoAccess).not.toHaveBeenCalled();
     });
 
-    it("queues a re-check when the policy changes", async () => {
+    it("queues a re-check when the policy changes and reverts QUEUED if enqueue fails", async () => {
       prisma.dependencyProject.findFirst.mockResolvedValue(storedProject);
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
       const result = await actions.updateDependencyProjectSettingsAction({
         projectId: "p1",
         maxUpdateLevel: "MAJOR",
@@ -555,6 +621,20 @@ describe("dependencies actions", () => {
         expect.objectContaining({ trigger: "manual" }),
         expect.anything(),
       );
+
+      // Enqueue failure reverts QUEUED back to previous scanStatus ("ERROR").
+      prisma.dependencyProject.findFirst.mockResolvedValueOnce(storedProject);
+      prisma.$queryRaw.mockResolvedValueOnce([{ ...storedProject, scanStatus: "ERROR" }]);
+      queueAdd.mockRejectedValueOnce(new Error("redis down"));
+      const failedRescan = await actions.updateDependencyProjectSettingsAction({
+        projectId: "p1",
+        maxUpdateLevel: "PATCH",
+      });
+      expect(failedRescan).toMatchObject({ ok: true, data: { rescanQueued: false } });
+      expect(prisma.dependencyProject.updateMany).toHaveBeenLastCalledWith({
+        where: { id: "p1", userId: "u1", scanStatus: "QUEUED" },
+        data: { scanStatus: "ERROR" },
+      });
     });
   });
 
@@ -572,11 +652,41 @@ describe("dependencies actions", () => {
       );
     });
 
+    it("returns CONFLICT when the project is already QUEUED or SCANNING", async () => {
+      prisma.dependencyProject.findFirst.mockResolvedValueOnce({
+        id: "p1",
+        fullName: "acme/web",
+        lastScannedAt: null,
+        scanStatus: "QUEUED",
+      });
+      await expect(actions.triggerDependencyScanAction({ projectId: "p1" })).resolves.toMatchObject(
+        {
+          ok: false,
+          error: { code: "CONFLICT" },
+        },
+      );
+
+      prisma.dependencyProject.findFirst.mockResolvedValueOnce({
+        id: "p1",
+        fullName: "acme/web",
+        lastScannedAt: null,
+        scanStatus: "SCANNING",
+      });
+      await expect(actions.triggerDependencyScanAction({ projectId: "p1" })).resolves.toMatchObject(
+        {
+          ok: false,
+          error: { code: "CONFLICT" },
+        },
+      );
+      expect(queueAdd).not.toHaveBeenCalled();
+    });
+
     it("applies the 5-minute cooldown", async () => {
       prisma.dependencyProject.findFirst.mockResolvedValue({
         id: "p1",
         fullName: "acme/web",
         lastScannedAt: new Date(Date.now() - 60_000),
+        scanStatus: "IDLE",
       });
       const result = await actions.triggerDependencyScanAction({ projectId: "p1" });
       expect(result).toMatchObject({
@@ -589,11 +699,12 @@ describe("dependencies actions", () => {
       expect(queueAdd).not.toHaveBeenCalled();
     });
 
-    it("queues a priority scan and marks the project QUEUED", async () => {
+    it("marks the project QUEUED before enqueueing, passes queueIfActive: false, and reverts if enqueue fails", async () => {
       prisma.dependencyProject.findFirst.mockResolvedValue({
         id: "p1",
         fullName: "acme/web",
         lastScannedAt: new Date(Date.now() - 10 * 60_000),
+        scanStatus: "IDLE",
       });
       await expect(actions.triggerDependencyScanAction({ projectId: "p1" })).resolves.toStrictEqual(
         {
@@ -601,15 +712,47 @@ describe("dependencies actions", () => {
           data: { status: "QUEUED", fullName: "acme/web" },
         },
       );
+      expect(prisma.dependencyProject.updateMany).toHaveBeenCalledWith({
+        where: { id: "p1", userId: "u1", scanStatus: { notIn: ["QUEUED", "SCANNING"] } },
+        data: { scanStatus: "QUEUED" },
+      });
+      expect(prisma.dependencyProject.updateMany).toHaveBeenCalledBefore(queueAdd);
       expect(queueAdd).toHaveBeenCalledWith(
         "deps-scan",
         "scan-dependency-project",
         { projectId: "p1", trigger: "manual", requestedByUserId: "u1" },
         { deduplication: { id: "deps-scan-p1", keepLastIfActive: true }, priority: 1 },
       );
-      expect(prisma.dependencyProject.updateMany).toHaveBeenCalledWith({
-        where: { id: "p1", userId: "u1", scanStatus: { not: "SCANNING" } },
-        data: { scanStatus: "QUEUED" },
+
+      // Active job is NOT re-queued (queueIfActive: false)
+      queueAdd.mockClear();
+      queueGetDeduplicationJobId.mockResolvedValueOnce("42");
+      queueGetJob.mockResolvedValueOnce({ getState: vi.fn(async () => "active") });
+      await expect(actions.triggerDependencyScanAction({ projectId: "p1" })).resolves.toStrictEqual(
+        {
+          ok: true,
+          data: { status: "QUEUED", fullName: "acme/web" },
+        },
+      );
+      expect(queueAdd).not.toHaveBeenCalled();
+
+      // Revert on enqueue error
+      prisma.dependencyProject.findFirst.mockResolvedValueOnce({
+        id: "p1",
+        fullName: "acme/web",
+        lastScannedAt: null,
+        scanStatus: "ERROR",
+      });
+      queueAdd.mockRejectedValueOnce(new Error("Redis unavailable"));
+      await expect(actions.triggerDependencyScanAction({ projectId: "p1" })).resolves.toMatchObject(
+        {
+          ok: false,
+          error: { code: "INTERNAL" },
+        },
+      );
+      expect(prisma.dependencyProject.updateMany).toHaveBeenLastCalledWith({
+        where: { id: "p1", userId: "u1", scanStatus: "QUEUED" },
+        data: { scanStatus: "ERROR" },
       });
     });
   });
@@ -794,15 +937,37 @@ describe("dependencies actions", () => {
       );
 
       const changePriority = vi.fn();
+      const updateData = vi.fn();
       queueGetDeduplicationJobId.mockResolvedValueOnce("42");
-      queueGetJob.mockResolvedValueOnce({ getState: vi.fn(async () => "waiting"), changePriority });
+      queueGetJob.mockResolvedValueOnce({
+        getState: vi.fn(async () => "waiting"),
+        updateData,
+        changePriority,
+      });
       await expect(
         actions.createDependencyPullRequestAction({ projectId: "p1", groupKey: "all" }),
       ).resolves.toStrictEqual({
         ok: true,
         data: { status: "QUEUED", groupKey: "all" },
       });
+      expect(updateData).toHaveBeenCalledWith({
+        projectId: "p1",
+        groupKey: "all",
+        trigger: "manual",
+      });
       expect(changePriority).toHaveBeenCalledWith({ priority: 1 });
+
+      // Leaves active PR update jobs alone (queueIfActive: false)
+      queueAdd.mockClear();
+      queueGetDeduplicationJobId.mockResolvedValueOnce("42");
+      queueGetJob.mockResolvedValueOnce({ getState: vi.fn(async () => "active") });
+      await expect(
+        actions.createDependencyPullRequestAction({ projectId: "p1", groupKey: "all" }),
+      ).resolves.toStrictEqual({
+        ok: true,
+        data: { status: "QUEUED", groupKey: "all" },
+      });
+      expect(queueAdd).not.toHaveBeenCalled();
     });
 
     it("takes over prioritized and delayed scan jobs in enqueueScan", async () => {
@@ -818,6 +983,7 @@ describe("dependencies actions", () => {
         id: "p1",
         fullName: "acme/web",
         lastScannedAt: null,
+        scanStatus: "IDLE",
       });
       await actions.triggerDependencyScanAction({ projectId: "p1" });
       expect(scanUpdateData).toHaveBeenCalledWith({
@@ -839,6 +1005,7 @@ describe("dependencies actions", () => {
         id: "p1",
         fullName: "acme/web",
         lastScannedAt: null,
+        scanStatus: "IDLE",
       });
       await actions.triggerDependencyScanAction({ projectId: "p1" });
       expect(delayedUpdateData).toHaveBeenCalledOnce();
@@ -1047,10 +1214,9 @@ describe("dependencies actions", () => {
     ];
 
     it("adds a rule and marks the matching stored rows IGNORED at once", async () => {
-      prisma.dependencyProject.findFirst.mockResolvedValue({
-        id: "p1",
-        ignoreRules: [{ name: "vue" }],
-      });
+      prisma.$queryRaw.mockResolvedValueOnce([
+        { ignoreRules: [{ name: "vue" }], scanStatus: "IDLE" },
+      ]);
       prisma.dependencyUpdate.findMany.mockResolvedValue(rows);
       prisma.dependencyUpdate.updateMany.mockResolvedValue({ count: 1 });
       const result = await actions.ignoreDependencyAction({ projectId: "p1", name: "react" });
@@ -1062,9 +1228,8 @@ describe("dependencies actions", () => {
           rescanQueued: false,
         },
       });
-      expect(prisma.dependencyProject.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: "p1", userId: "u1" } }),
-      );
+      const [lockCall] = prisma.$queryRaw.mock.calls;
+      expect(((lockCall?.[0] as string[] | undefined) ?? []).join("")).toContain("FOR UPDATE");
       expect(prisma.dependencyProject.update).toHaveBeenCalledWith({
         where: { id: "p1" },
         data: { ignoreRules: [{ name: "vue" }, { name: "react" }] },
@@ -1076,7 +1241,7 @@ describe("dependencies actions", () => {
     });
 
     it("matches globs and version ranges in the row's own syntax (including Poetry caret syntax), then re-checks", async () => {
-      prisma.dependencyProject.findFirst.mockResolvedValue({ id: "p1", ignoreRules: [] });
+      prisma.$queryRaw.mockResolvedValue([{ ignoreRules: [], scanStatus: "IDLE" }]);
       prisma.dependencyUpdate.findMany.mockResolvedValue(rows);
       await actions.ignoreDependencyAction({ projectId: "p1", name: "react*", versions: ">=19" });
       // targets 18.3.0 are outside >=19
@@ -1118,27 +1283,28 @@ describe("dependencies actions", () => {
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
-      prisma.dependencyProject.findFirst.mockResolvedValueOnce({
-        id: "p1",
-        ignoreRules: [{ name: "React" }],
-      });
+      prisma.$queryRaw.mockResolvedValueOnce([
+        { ignoreRules: [{ name: "React" }], scanStatus: "IDLE" },
+      ]);
       await expect(
         actions.ignoreDependencyAction({ projectId: "p1", name: "react" }),
       ).resolves.toMatchObject({
         ok: true,
         data: { ignored: 0 },
       });
-      prisma.dependencyProject.findFirst.mockResolvedValueOnce({
-        id: "p1",
-        ignoreRules: Array.from({ length: 50 }, (_, i) => ({ name: `pkg${i}` })),
-      });
+      prisma.$queryRaw.mockResolvedValueOnce([
+        {
+          ignoreRules: Array.from({ length: 50 }, (_, i) => ({ name: `pkg${i}` })),
+          scanStatus: "IDLE",
+        },
+      ]);
       await expect(
         actions.ignoreDependencyAction({ projectId: "p1", name: "react" }),
       ).resolves.toMatchObject({
         ok: false,
         error: { code: "INVALID_INPUT" },
       });
-      prisma.dependencyProject.findFirst.mockResolvedValueOnce(null);
+      prisma.$queryRaw.mockResolvedValueOnce([]);
       await expect(
         actions.ignoreDependencyAction({ projectId: "theirs", name: "react" }),
       ).resolves.toMatchObject({
@@ -1149,10 +1315,9 @@ describe("dependencies actions", () => {
     });
 
     it("removing a rule rewrites the list and queues a re-check (no cooldown)", async () => {
-      prisma.dependencyProject.findFirst.mockResolvedValue({
-        id: "p1",
-        ignoreRules: [{ name: "react" }, { name: "vue", versions: ">=3" }],
-      });
+      prisma.$queryRaw.mockResolvedValue([
+        { ignoreRules: [{ name: "react" }, { name: "vue", versions: ">=3" }], scanStatus: "IDLE" },
+      ]);
       const result = await actions.removeIgnoreRuleAction({
         projectId: "p1",
         name: "vue",
@@ -1181,59 +1346,55 @@ describe("dependencies actions", () => {
       });
     });
 
-    it("locks the project row with FOR UPDATE inside $transaction when $queryRaw is available for ignore rule actions", async () => {
-      const queryRaw = vi.fn().mockResolvedValueOnce([{ ignoreRules: [{ name: "vue" }] }]);
-      (prisma as { $queryRaw?: unknown }).$queryRaw = queryRaw;
-      try {
-        const addRes = await actions.ignoreDependencyAction({ projectId: "p1", name: "react" });
-        expect(addRes).toStrictEqual({
-          ok: true,
-          data: {
-            ignoreRules: [{ name: "vue" }, { name: "react" }],
-            ignored: 0,
-            rescanQueued: false,
-          },
-        });
-        const [addCall] = queryRaw.mock.calls;
-        const addSql = ((addCall?.[0] as string[] | undefined) ?? []).join("");
-        expect(addSql).toContain("FOR UPDATE");
+    it("locks the project row with FOR UPDATE inside $transaction for ignore rule actions", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([
+        { ignoreRules: [{ name: "vue" }], scanStatus: "IDLE" },
+      ]);
+      const addRes = await actions.ignoreDependencyAction({ projectId: "p1", name: "react" });
+      expect(addRes).toStrictEqual({
+        ok: true,
+        data: {
+          ignoreRules: [{ name: "vue" }, { name: "react" }],
+          ignored: 0,
+          rescanQueued: false,
+        },
+      });
+      const [addCall] = prisma.$queryRaw.mock.calls;
+      const addSql = ((addCall?.[0] as string[] | undefined) ?? []).join("");
+      expect(addSql).toContain("FOR UPDATE");
 
-        queryRaw.mockResolvedValueOnce([{ ignoreRules: [{ name: "vue" }, { name: "react" }] }]);
-        const rmRes = await actions.removeIgnoreRuleAction({ projectId: "p1", name: "react" });
-        expect(rmRes).toStrictEqual({
-          ok: true,
-          data: { ignoreRules: [{ name: "vue" }], ignored: 0, rescanQueued: true },
-        });
-        const [, rmCall] = queryRaw.mock.calls;
-        const rmSql = ((rmCall?.[0] as string[] | undefined) ?? []).join("");
-        expect(rmSql).toContain("FOR UPDATE");
-      } finally {
-        delete (prisma as { $queryRaw?: unknown }).$queryRaw;
-      }
+      prisma.$queryRaw.mockResolvedValueOnce([
+        { ignoreRules: [{ name: "vue" }, { name: "react" }], scanStatus: "IDLE" },
+      ]);
+      const rmRes = await actions.removeIgnoreRuleAction({ projectId: "p1", name: "react" });
+      expect(rmRes).toStrictEqual({
+        ok: true,
+        data: { ignoreRules: [{ name: "vue" }], ignored: 0, rescanQueued: true },
+      });
+      const [, rmCall] = prisma.$queryRaw.mock.calls;
+      const rmSql = ((rmCall?.[0] as string[] | undefined) ?? []).join("");
+      expect(rmSql).toContain("FOR UPDATE");
     });
 
-    it("locks the project row with FOR UPDATE inside $transaction when $queryRaw is available for settings updates", async () => {
-      const queryRaw = vi.fn().mockResolvedValueOnce([{ ignoreRules: [{ name: "vue" }] }]);
-      (prisma as { $queryRaw?: unknown }).$queryRaw = queryRaw;
-      try {
-        prisma.dependencyProject.findFirst.mockResolvedValueOnce({
-          ...storedProject,
-          githubRepoId: 5n,
-        });
-        const settingsRes = await actions.updateDependencyProjectSettingsAction({
-          projectId: "p1",
-          ignoreRules: [{ name: "vue" }, { name: "lodash" }],
-        });
-        expect(settingsRes).toMatchObject({
-          ok: true,
-          data: { ignoreRules: [{ name: "vue" }, { name: "lodash" }] },
-        });
-        const [settingsCall] = queryRaw.mock.calls;
-        const settingsSql = ((settingsCall?.[0] as string[] | undefined) ?? []).join("");
-        expect(settingsSql).toContain("FOR UPDATE");
-      } finally {
-        delete (prisma as { $queryRaw?: unknown }).$queryRaw;
-      }
+    it("locks the project row with FOR UPDATE inside $transaction for settings updates", async () => {
+      prisma.dependencyProject.findFirst.mockResolvedValueOnce({
+        ...storedProject,
+        githubRepoId: 5n,
+      });
+      prisma.$queryRaw.mockResolvedValueOnce([
+        { ...storedProject, ignoreRules: [{ name: "vue" }] },
+      ]);
+      const settingsRes = await actions.updateDependencyProjectSettingsAction({
+        projectId: "p1",
+        ignoreRules: [{ name: "vue" }, { name: "lodash" }],
+      });
+      expect(settingsRes).toMatchObject({
+        ok: true,
+        data: { ignoreRules: [{ name: "vue" }, { name: "lodash" }] },
+      });
+      const [settingsCall] = prisma.$queryRaw.mock.calls;
+      const settingsSql = ((settingsCall?.[0] as string[] | undefined) ?? []).join("");
+      expect(settingsSql).toContain("FOR UPDATE");
     });
   });
 });

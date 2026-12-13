@@ -18,6 +18,8 @@ const prisma = {
     deleteMany: vi.fn(),
   },
   tag: { findFirst: vi.fn() },
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) => await fn(prisma)),
 };
 
 const dispatchNotification = vi.fn();
@@ -92,7 +94,9 @@ const base = {
 describe("notification rule actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prisma.$queryRaw.mockResolvedValue([{ id: "r1" }]);
     prisma.notificationRule.count.mockResolvedValue(0);
+    prisma.notificationRule.findFirst.mockResolvedValue(null);
     prisma.tag.findFirst.mockResolvedValue({ id: "t1" });
     prisma.notificationRule.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ruleRow({ events: data.events }),
@@ -171,6 +175,22 @@ describe("notification rule actions", () => {
         where: { id: "foreign-tag", userId: "u1" },
         select: { id: true },
       });
+    });
+
+    it("locks the user row, rejects duplicate rules with CONFLICT, and maps P2003 to NOT_FOUND", async () => {
+      prisma.notificationRule.findFirst.mockResolvedValueOnce({ id: "existing-rule" });
+      await expect(
+        createNotificationRuleAction({ ...base, events: ["RELEASES"] }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      expect(prisma.notificationRule.create).not.toHaveBeenCalled();
+
+      const [lockCall] = prisma.$queryRaw.mock.calls;
+      expect(((lockCall?.[0] as string[] | undefined) ?? []).join("")).toContain("FOR UPDATE");
+
+      prisma.notificationRule.create.mockRejectedValueOnce({ code: "P2003" });
+      await expect(
+        createNotificationRuleAction({ ...base, tagId: "t1", events: ["RELEASES"] }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
     });
   });
 
@@ -276,6 +296,7 @@ describe("notification rule actions", () => {
   describe("updateNotificationRuleAction", () => {
     it("updates events, scope, major-only flag, and destination on the user's own rule", async () => {
       prisma.notificationRule.findFirst
+        .mockResolvedValueOnce({ id: "r1", channel: "DISCORD_WEBHOOK" })
         .mockResolvedValueOnce({
           id: "r1",
           channel: "DISCORD_WEBHOOK",
@@ -315,6 +336,7 @@ describe("notification rule actions", () => {
 
     it("clears custom email recipient back to account email when destinationUrl is empty", async () => {
       prisma.notificationRule.findFirst
+        .mockResolvedValueOnce({ id: "r2", channel: "EMAIL_INSTANT" })
         .mockResolvedValueOnce({
           id: "r2",
           channel: "EMAIL_INSTANT",
@@ -338,7 +360,15 @@ describe("notification rule actions", () => {
       });
     });
 
-    it("returns NOT_FOUND for someone else's rule or a foreign tagId", async () => {
+    it("returns NOT_FOUND when the rule lock misses or for someone else's rule or foreign tagId", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([]);
+      await expect(
+        updateNotificationRuleAction({ ruleId: "r1", events: ["RELEASES"] }),
+      ).resolves.toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+
       prisma.notificationRule.findFirst.mockResolvedValueOnce(null);
       await expect(
         updateNotificationRuleAction({ ruleId: "r1", events: ["RELEASES"] }),
@@ -361,7 +391,21 @@ describe("notification rule actions", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
-      expect(prisma.notificationRule.updateMany).not.toHaveBeenCalled();
+
+      prisma.notificationRule.findFirst.mockResolvedValueOnce({
+        id: "r1",
+        channel: "DISCORD_WEBHOOK",
+        tagId: null,
+        events: ["RELEASES"],
+        onlyMajorReleases: false,
+      });
+      prisma.notificationRule.updateMany.mockRejectedValueOnce({ code: "P2003" });
+      await expect(
+        updateNotificationRuleAction({ ruleId: "r1", tagId: "t1" }),
+      ).resolves.toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
     });
 
     it("refuses dependency events on a tag-scoped rule, switching to tag scope with dependency events, empty event lists, and empty patches", async () => {

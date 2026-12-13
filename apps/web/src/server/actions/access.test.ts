@@ -16,6 +16,8 @@ const currentUser = { id: "admin1", isSuperAdmin: true };
 const prisma = {
   instanceSettings: { upsert: vi.fn() },
   invite: { count: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) => await fn(prisma)),
 };
 
 vi.mock("@/lib/auth", () => ({
@@ -40,6 +42,7 @@ describe("access actions", () => {
     vi.clearAllMocks();
     currentUser.isSuperAdmin = true;
     vi.mocked(getCurrentUserOrThrow).mockResolvedValue(currentUser as never);
+    prisma.$queryRaw.mockResolvedValue([]);
   });
 
   describe("super admin guard across access actions", () => {
@@ -91,10 +94,15 @@ describe("access actions", () => {
   });
 
   describe("createInviteAction", () => {
-    it("returns CONFLICT when MAX_PENDING_INVITES is reached", async () => {
+    it("acquires the advisory lock inside $transaction and returns CONFLICT when MAX_PENDING_INVITES is reached", async () => {
       prisma.invite.count.mockResolvedValueOnce(MAX_PENDING_INVITES);
       const result = await createInviteAction({ expiresInDays: 7 });
       expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+      expect(prisma.$transaction).toHaveBeenCalledOnce();
+      expect(prisma.$queryRaw).toHaveBeenCalledOnce();
+      const [lockCall] = prisma.$queryRaw.mock.calls;
+      const sql = ((lockCall?.[0] as string[] | undefined) ?? []).join("");
+      expect(sql).toContain("pg_advisory_xact_lock(724512, 3)");
       expect(prisma.invite.create).not.toHaveBeenCalled();
     });
 

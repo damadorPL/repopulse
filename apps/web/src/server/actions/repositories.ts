@@ -21,7 +21,14 @@ import { subscriptionSettingsInput } from "@/lib/subscription-settings-schema";
 import type { SubscriptionSettingsInput } from "@/lib/subscription-settings-schema";
 import { NOTHING_TRACKED_MESSAGE, tracksSomething } from "@/lib/track-modes";
 import { validateWatchedPaths } from "@/lib/watched-paths";
-import { fail, invalidInput, loadGitHubToken, ok, toActionError } from "@/server/action-result";
+import {
+  fail,
+  invalidInput,
+  isUniqueConstraintError,
+  loadGitHubToken,
+  ok,
+  toActionError,
+} from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
 import { enqueueReleaseBackfill } from "@/server/backfill-queue";
 import { needsPathImport, syncCommitStates } from "@/server/commit-states";
@@ -343,6 +350,9 @@ export const addRepositoryAction = async (input: {
     revalidatePath("/", "layout");
     return { ok: true, data: { ...result, ...imports } };
   } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return fail("CONFLICT", "This repository was just added. Reload the page.");
+    }
     return toActionError(error, "addRepositoryAction");
   }
 };
@@ -371,29 +381,31 @@ export const updateTrackModeAction = async (input: {
       return fail("INVALID_INPUT", NOTHING_TRACKED_MESSAGE);
     }
 
-    const subscription = await prisma.userSubscription.findFirst({
-      where: { id: subscriptionId, userId: user.id },
-      select: {
-        id: true,
-        repositoryId: true,
-        watchedPaths: true,
-        repository: { select: REPOSITORY_IMPORT_SELECT },
-      },
-    });
-    if (!subscription) {
-      return fail("NOT_FOUND", "Subscription not found.");
-    }
-
-    let { watchedPaths } = subscription;
-    if (trackPaths) {
-      const resolved = validateWatchedPaths(parsed.data.watchedPaths ?? subscription.watchedPaths);
-      if (!resolved.ok) {
-        return fail("INVALID_INPUT", resolved.message);
+    const txResult = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        { id: string; repositoryId: string; watchedPaths: string[] }[]
+      >`
+        SELECT id, "repositoryId", "watchedPaths"
+        FROM "UserSubscription"
+        WHERE id = ${subscriptionId} AND "userId" = ${user.id}
+        FOR UPDATE
+      `;
+      const subscription = rows[0];
+      if (!subscription) {
+        return { status: "not_found" as const };
       }
-      watchedPaths = resolved.paths;
-    }
 
-    await prisma.$transaction(async (tx) => {
+      let { watchedPaths } = subscription;
+      if (trackPaths) {
+        const resolved = validateWatchedPaths(
+          parsed.data.watchedPaths ?? subscription.watchedPaths,
+        );
+        if (!resolved.ok) {
+          return { status: "invalid" as const, message: resolved.message };
+        }
+        watchedPaths = resolved.paths;
+      }
+
       await tx.userSubscription.update({
         where: { id: subscription.id },
         data: { trackMode, trackPaths, ...(trackPaths ? { watchedPaths } : {}) },
@@ -401,17 +413,42 @@ export const updateTrackModeAction = async (input: {
       if (trackPaths) {
         await syncCommitStates(tx, user.id, subscription.repositoryId, watchedPaths);
       }
+      const repository = await tx.repository.findUnique({
+        where: { id: subscription.repositoryId },
+        select: REPOSITORY_IMPORT_SELECT,
+      });
+      return {
+        status: "ok" as const,
+        subscriptionId: subscription.id,
+        repositoryId: subscription.repositoryId,
+        watchedPaths,
+        repository,
+      };
     });
+    if (txResult.status === "not_found") {
+      return fail("NOT_FOUND", "Subscription not found.");
+    }
+    if (txResult.status === "invalid") {
+      return fail("INVALID_INPUT", txResult.message);
+    }
 
-    const imports = pendingImports(trackMode, trackPaths, watchedPaths, subscription.repository);
+    const imports = txResult.repository
+      ? pendingImports(trackMode, trackPaths, txResult.watchedPaths, txResult.repository)
+      : { importingTags: false, importingPaths: false };
     if (imports.importingTags || imports.importingPaths) {
-      await queueRepoImport(subscription.repositoryId, "updateTrackModeAction");
+      await queueRepoImport(txResult.repositoryId, "updateTrackModeAction");
     }
 
     revalidatePath("/", "layout");
     return {
       ok: true,
-      data: { subscriptionId: subscription.id, trackMode, trackPaths, watchedPaths, ...imports },
+      data: {
+        subscriptionId: txResult.subscriptionId,
+        trackMode,
+        trackPaths,
+        watchedPaths: txResult.watchedPaths,
+        ...imports,
+      },
     };
   } catch (error) {
     return toActionError(error, "updateTrackModeAction");
@@ -430,25 +467,33 @@ export const removeSubscriptionAction = async (input: {
     }
     const { subscriptionId } = parsed.data;
 
-    const subscription = await prisma.userSubscription.findFirst({
-      where: { id: subscriptionId, userId: user.id },
-      select: { id: true, repositoryId: true },
+    // The shared Repository/Release rows stay (other users may follow them); only this
+    // user's subscription (+ its tag links via cascade) and read states are removed.
+    const deleted = await prisma.$transaction(async (tx) => {
+      const subscription = await tx.userSubscription.findFirst({
+        where: { id: subscriptionId, userId: user.id },
+        select: { id: true, repositoryId: true },
+      });
+      if (!subscription) {
+        return false;
+      }
+      const { count } = await tx.userSubscription.deleteMany({
+        where: { id: subscriptionId, userId: user.id },
+      });
+      if (count === 0) {
+        return false;
+      }
+      await tx.userReleaseState.deleteMany({
+        where: { userId: user.id, release: { repositoryId: subscription.repositoryId } },
+      });
+      return true;
     });
-    if (!subscription) {
+    if (!deleted) {
       return fail("NOT_FOUND", "Subscription not found.");
     }
 
-    // The shared Repository/Release rows stay (other users may follow them); only this
-    // user's subscription (+ its tag links via cascade) and read states are removed.
-    await prisma.$transaction([
-      prisma.userReleaseState.deleteMany({
-        where: { userId: user.id, release: { repositoryId: subscription.repositoryId } },
-      }),
-      prisma.userSubscription.delete({ where: { id: subscription.id } }),
-    ]);
-
     revalidatePath("/", "layout");
-    return { ok: true, data: { subscriptionId: subscription.id } };
+    return { ok: true, data: { subscriptionId } };
   } catch (error) {
     return toActionError(error, "removeSubscriptionAction");
   }
@@ -522,15 +567,25 @@ export const updateSubscriptionSettingsAction = async (
       }
     }
 
-    const subscription = await prisma.userSubscription.findFirst({
-      where: { id: subscriptionId, userId: user.id },
-      select: { id: true, repositoryId: true, trackMode: true, includePrereleases: true },
-    });
-    if (!subscription) {
-      return fail("NOT_FOUND", "Subscription not found.");
-    }
-
     const updated = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        {
+          id: string;
+          repositoryId: string;
+          trackMode: TrackMode;
+          includePrereleases: boolean;
+        }[]
+      >`
+        SELECT id, "repositoryId", "trackMode", "includePrereleases"
+        FROM "UserSubscription"
+        WHERE id = ${subscriptionId} AND "userId" = ${user.id}
+        FOR UPDATE
+      `;
+      const subscription = rows[0];
+      if (!subscription) {
+        return null;
+      }
+
       const row = await tx.userSubscription.update({
         where: { id: subscription.id },
         data: {
@@ -589,6 +644,9 @@ export const updateSubscriptionSettingsAction = async (
       }
       return row;
     });
+    if (!updated) {
+      return fail("NOT_FOUND", "Subscription not found.");
+    }
 
     revalidatePath("/repositories");
     revalidatePath("/repositories/[owner]/[name]", "page");

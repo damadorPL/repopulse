@@ -105,13 +105,53 @@ describe("github-app", () => {
           { convert, save },
         ),
       ).resolves.toBe("/admin/github-app?error=rate_limited");
-      save.mockRejectedValueOnce(new Error("db down"));
+      save.mockRejectedValue(new Error("db down"));
       await expect(
         completeManifestCallback(
           { code: "abc", state: "s1", cookieState: "s1" },
           { convert, save },
         ),
       ).resolves.toBe("/admin/github-app?error=unknown");
+      expect(save).toHaveBeenCalledTimes(3);
+    });
+
+    it("retries transient save errors and succeeds when a retry commits", async () => {
+      save
+        .mockRejectedValueOnce(new Error("transient 1"))
+        .mockRejectedValueOnce(new Error("transient 2"))
+        .mockResolvedValueOnce(undefined);
+
+      await expect(
+        completeManifestCallback(
+          { code: "abc", state: "s1", cookieState: "s1" },
+          { convert, save },
+        ),
+      ).resolves.toBe("/admin/github-app?created=1");
+      expect(save).toHaveBeenCalledTimes(3);
+    });
+
+    it("verifies consumeState and preflight hooks before calling convert", async () => {
+      const consumeState = vi.fn().mockResolvedValueOnce(false);
+      const preflight = vi.fn().mockResolvedValue(undefined);
+      await expect(
+        completeManifestCallback(
+          { code: "abc", state: "s1", cookieState: "s1" },
+          { consumeState, preflight, convert, save },
+        ),
+      ).resolves.toBe("/admin/github-app?error=state");
+      expect(consumeState).toHaveBeenCalledWith("s1");
+      expect(preflight).not.toHaveBeenCalled();
+      expect(convert).not.toHaveBeenCalled();
+
+      consumeState.mockResolvedValueOnce(true);
+      preflight.mockRejectedValueOnce(new Error("db offline"));
+      await expect(
+        completeManifestCallback(
+          { code: "abc", state: "s1", cookieState: "s1" },
+          { consumeState, preflight, convert, save },
+        ),
+      ).resolves.toBe("/admin/github-app?error=unknown");
+      expect(convert).not.toHaveBeenCalled();
     });
   });
 });

@@ -73,26 +73,34 @@ export const createInviteAction = async (input: {
     }
 
     const now = new Date();
-    const pending = await prisma.invite.count({ where: { usedAt: null, expiresAt: { gt: now } } });
-    if (pending >= MAX_PENDING_INVITES) {
+    const txResult = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(724512, 3)`;
+      const pending = await tx.invite.count({ where: { usedAt: null, expiresAt: { gt: now } } });
+      if (pending >= MAX_PENDING_INVITES) {
+        return { limit: true as const };
+      }
+
+      const token = generateInviteToken();
+      const invite = await tx.invite.create({
+        data: {
+          tokenHash: hashInviteToken(token),
+          note: parsed.data.note,
+          createdById: admin.id,
+          expiresAt: new Date(now.getTime() + parsed.data.expiresInDays * DAY_MS),
+        },
+        select: inviteSelect,
+      });
+      return { limit: false as const, invite, token };
+    });
+    if (txResult.limit) {
       return fail(
         "CONFLICT",
         `You already have ${MAX_PENDING_INVITES} open invite links. Revoke some first.`,
       );
     }
 
-    const token = generateInviteToken();
-    const invite = await prisma.invite.create({
-      data: {
-        tokenHash: hashInviteToken(token),
-        note: parsed.data.note,
-        createdById: admin.id,
-        expiresAt: new Date(now.getTime() + parsed.data.expiresInDays * DAY_MS),
-      },
-      select: inviteSelect,
-    });
     revalidateAccess();
-    return ok({ invite: toInviteView(invite, now), token });
+    return ok({ invite: toInviteView(txResult.invite, now), token: txResult.token });
   } catch (error) {
     return toActionError(error, "createInviteAction");
   }

@@ -40,6 +40,7 @@ const fakePrisma = (options: { storedTagNames?: string[]; subscribers: Sub[] }) 
   const inserted: Record<string, unknown>[] = [];
   const states: { userId: string; releaseId: string; isRead: boolean }[] = [];
   const repoUpdates: Record<string, unknown>[] = [];
+  const outboxIntents: { id: string; repositoryId: string; payload: unknown }[] = [];
   const prisma = {
     release: {
       findMany: vi.fn(async ({ where }: { where: { tagName: { in: string[] } } }) =>
@@ -85,6 +86,12 @@ const fakePrisma = (options: { storedTagNames?: string[]; subscribers: Sub[] }) 
         return { count: data.length };
       }),
     },
+    releaseNotificationOutbox: {
+      createMany: vi.fn(async ({ data }: { data: typeof outboxIntents }) => {
+        outboxIntents.push(...data);
+        return { count: data.length };
+      }),
+    },
     repository: {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         repoUpdates.push(data);
@@ -93,7 +100,7 @@ const fakePrisma = (options: { storedTagNames?: string[]; subscribers: Sub[] }) 
     },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
-  return { prisma, inserted, states, repoUpdates };
+  return { prisma, inserted, states, repoUpdates, outboxIntents };
 };
 
 const TOKENS = [
@@ -163,6 +170,7 @@ describe(pollRepoTags, () => {
     expect({
       states: db.states,
       notifications: result?.plan.notifications.map((n) => n.userId),
+      outboxIntents: db.outboxIntents,
       repoUpdates: db.repoUpdates,
     }).toStrictEqual({
       states: [
@@ -170,6 +178,18 @@ describe(pollRepoTags, () => {
         { userId: "tagger", releaseId: "id-v1.3.0", isRead: false },
       ],
       notifications: ["tagger", "tagger"],
+      outboxIntents: [
+        {
+          id: "notify-rule-tagger-id-v1.4.0",
+          repositoryId: "repo1",
+          payload: { ruleId: "rule-tagger", releaseId: "id-v1.4.0", userId: "tagger" },
+        },
+        {
+          id: "notify-rule-tagger-id-v1.3.0",
+          repositoryId: "repo1",
+          payload: { ruleId: "rule-tagger", releaseId: "id-v1.3.0", userId: "tagger" },
+        },
+      ],
       repoUpdates: [],
     });
   });

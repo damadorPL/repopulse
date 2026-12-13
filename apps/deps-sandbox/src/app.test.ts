@@ -1,3 +1,6 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { once } from "node:events";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -8,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_SANDBOX_BODY_BYTES } from "@repopulse/deps/limits";
 import type { ParsedLockRequest, ParsedLockResponse } from "@repopulse/deps/sandbox-contract";
 
-import { createSandboxServer, isAuthorized, loadConfig } from "./app.js";
+import { createSandboxServer, isAuthorized, loadConfig, sweepOrphanedLockDirs } from "./app.js";
 import type { SandboxConfig, SandboxServer } from "./app.js";
 import type { ToolVersions } from "./commands.js";
 
@@ -409,5 +412,27 @@ describe("sandbox server", () => {
     expect(unknownRes.status).toBe(404);
     const getLockRes = await fetch(`${base}/v1/lock`);
     expect(getLockRes.status).toBe(405);
+  });
+
+  it("sweeps orphaned lock-* directories in tmpRoot without touching unrelated entries", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "deps-sandbox-sweep-"));
+    try {
+      const orphanDir = path.join(tmpRoot, "lock-orphan-123");
+      const keepDir = path.join(tmpRoot, "other-dir");
+      const keepFile = path.join(tmpRoot, "lock-not-a-dir");
+      await fs.mkdir(path.join(orphanDir, "nested"), { recursive: true });
+      await fs.writeFile(path.join(orphanDir, "nested", "file.txt"), "stale");
+      await fs.mkdir(keepDir);
+      await fs.writeFile(keepFile, "keep");
+
+      await expect(sweepOrphanedLockDirs(tmpRoot)).resolves.toBe(1);
+      const remaining = await fs.readdir(tmpRoot);
+      expect(remaining.toSorted()).toStrictEqual(["lock-not-a-dir", "other-dir"]);
+
+      // Missing directory logs best-effort warning and returns 0.
+      await expect(sweepOrphanedLockDirs(path.join(tmpRoot, "missing"))).resolves.toBe(0);
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

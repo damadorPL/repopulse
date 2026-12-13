@@ -131,12 +131,6 @@ export const sendSmtpTestEmailAction = async (input: {
       return invalidInput(parsed.error);
     }
 
-    const now = Date.now();
-    const waitSeconds = smtpTestCooldown.remainingSeconds(admin.id, now);
-    if (waitSeconds !== null) {
-      return fail("RATE_LIMITED", `Wait ${waitSeconds} s before sending another test email.`);
-    }
-
     let smtp;
     try {
       smtp = await getSmtpConfig();
@@ -148,6 +142,12 @@ export const sendSmtpTestEmailAction = async (input: {
     }
     if (!smtp) {
       return fail("UNAVAILABLE", "Save the SMTP settings first.");
+    }
+
+    const now = Date.now();
+    const waitSeconds = smtpTestCooldown.remainingSeconds(admin.id, now);
+    if (waitSeconds !== null) {
+      return fail("RATE_LIMITED", `Wait ${waitSeconds} s before sending another test email.`);
     }
     smtpTestCooldown.mark(admin.id, now);
 

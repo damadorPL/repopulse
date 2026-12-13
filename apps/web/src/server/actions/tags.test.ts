@@ -14,12 +14,13 @@ const prisma = {
   tag: {
     create: vi.fn(),
     updateMany: vi.fn(),
-    findUniqueOrThrow: vi.fn(),
+    findFirst: vi.fn(),
     deleteMany: vi.fn(),
     findMany: vi.fn(),
   },
   userSubscription: { findFirst: vi.fn() },
   subscriptionTag: { deleteMany: vi.fn(), createMany: vi.fn() },
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) => fn(prisma)),
 };
 
@@ -87,7 +88,7 @@ describe("tag actions", () => {
 
     it("keeps existing slug on color-only update", async () => {
       prisma.tag.updateMany.mockResolvedValueOnce({ count: 1 });
-      prisma.tag.findUniqueOrThrow.mockResolvedValueOnce({
+      prisma.tag.findFirst.mockResolvedValueOnce({
         id: "t1",
         name: "Core",
         slug: "core",
@@ -103,6 +104,14 @@ describe("tag actions", () => {
         where: { id: "t1", userId: "u1" },
         data: { colorHex: "#10B981" },
       });
+    });
+
+    it("returns NOT_FOUND when the tag disappears before re-read", async () => {
+      prisma.tag.updateMany.mockResolvedValueOnce({ count: 1 });
+      prisma.tag.findFirst.mockResolvedValueOnce(null);
+
+      const result = await updateTagAction({ tagId: "t1", colorHex: "#10b981" });
+      expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
     });
 
     it("maps P2002 unique constraint error to CONFLICT", async () => {
@@ -132,15 +141,18 @@ describe("tag actions", () => {
   });
 
   describe("assignTagsAction", () => {
-    it("returns NOT_FOUND when subscription belongs to another user", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce(null);
+    it("locks the subscription with FOR UPDATE and returns NOT_FOUND when it belongs to another user", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([]);
       const result = await assignTagsAction({ subscriptionId: "sub-other", tagIds: ["t1"] });
       expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      const [lockCall] = prisma.$queryRaw.mock.calls;
+      const sql = ((lockCall?.[0] as string[] | undefined) ?? []).join("");
+      expect(sql).toContain("FOR UPDATE");
       expect(prisma.subscriptionTag.deleteMany).not.toHaveBeenCalled();
     });
 
     it("returns NOT_FOUND when any tag belongs to another user or does not exist", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce({ id: "sub1" });
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: "sub1" }]);
       prisma.tag.findMany.mockResolvedValueOnce([
         { id: "t1", name: "Mine", slug: "mine", colorHex: "#EF4444" },
       ]);
@@ -150,8 +162,19 @@ describe("tag actions", () => {
       expect(prisma.subscriptionTag.deleteMany).not.toHaveBeenCalled();
     });
 
+    it("maps P2003 foreign key errors to NOT_FOUND", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: "sub1" }]);
+      prisma.tag.findMany.mockResolvedValueOnce([
+        { id: "t1", name: "Mine", slug: "mine", colorHex: "#EF4444" },
+      ]);
+      prisma.subscriptionTag.createMany.mockRejectedValueOnce({ code: "P2003" });
+
+      const result = await assignTagsAction({ subscriptionId: "sub1", tagIds: ["t1"] });
+      expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+    });
+
     it("deduplicates tagIds and sorts returned tags", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce({ id: "sub1" });
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: "sub1" }]);
       prisma.tag.findMany.mockResolvedValueOnce([
         { id: "t2", name: "Zeta", slug: "zeta", colorHex: "#3B82F6" },
         { id: "t1", name: "Alpha", slug: "alpha", colorHex: "#EF4444" },
@@ -178,7 +201,7 @@ describe("tag actions", () => {
     });
 
     it("clears tags when tagIds is empty", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce({ id: "sub1" });
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: "sub1" }]);
       prisma.tag.findMany.mockResolvedValueOnce([]);
 
       const result = await assignTagsAction({ subscriptionId: "sub1", tagIds: [] });

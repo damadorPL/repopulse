@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 
 import { prisma } from "@repopulse/db";
-import type { DepsUpdateMode, Prisma } from "@repopulse/db";
+import type { DepsScanStatus, DepsUpdateMode, Prisma } from "@repopulse/db";
 import {
   groupCapability,
   groupUpdates,
@@ -122,6 +122,7 @@ const enqueueScan = async (
   projectId: string,
   trigger: DepsScanTrigger,
   userId: string,
+  queueIfActive = true,
 ): Promise<void> => {
   if (!isRealtimeConfigured()) {
     throw new RealtimeUnavailableError(
@@ -136,7 +137,7 @@ const enqueueScan = async (
       deduplicationId: depsScanJobId(projectId),
       priority: DEPS_SCAN_PRIORITY[trigger],
       updateExistingData: true,
-      queueIfActive: true,
+      queueIfActive,
     }),
   );
 };
@@ -146,15 +147,28 @@ const queueRecheck = async (
   projectId: string,
   userId: string,
   caller: string,
+  previousStatus?: DepsScanStatus,
 ): Promise<boolean> => {
+  let markedQueued = false;
   try {
+    if (previousStatus !== "SCANNING") {
+      const { count } = await prisma.dependencyProject.updateMany({
+        where: { id: projectId, userId, scanStatus: { not: "SCANNING" } },
+        data: { scanStatus: "QUEUED" },
+      });
+      markedQueued = count > 0;
+    }
     await enqueueScan(projectId, "manual", userId);
-    await prisma.dependencyProject.updateMany({
-      where: { id: projectId, userId, scanStatus: { not: "SCANNING" } },
-      data: { scanStatus: "QUEUED" },
-    });
     return true;
   } catch (error) {
+    if (markedQueued) {
+      await prisma.dependencyProject
+        .updateMany({
+          where: { id: projectId, userId, scanStatus: "QUEUED" },
+          data: { scanStatus: previousStatus ?? "IDLE" },
+        })
+        .catch(() => {});
+    }
     after(() => {
       console.warn(
         "[%s] could not queue a re-check of %s",
@@ -204,27 +218,38 @@ const claimPrOwnership = async (
     }
     return;
   }
-  await tx.dependencyPrOwner.create({ data: { githubRepoId: repoId, projectId } });
+  try {
+    await tx.dependencyPrOwner.create({ data: { githubRepoId: repoId, projectId } });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      const concurrentOwner = await prisma.dependencyPrOwner
+        .findUnique({
+          where: { githubRepoId: repoId },
+          select: {
+            project: { select: { user: { select: { githubLogin: true, name: true } } } },
+          },
+        })
+        .catch(() => null);
+      throw new PrOwnerConflictError(
+        concurrentOwner ? userDisplayName(concurrentOwner.project.user) : "another RepoPulse user",
+      );
+    }
+    throw error;
+  }
 };
 
 const lockAndReadIgnoreRules = async (
   tx: Prisma.TransactionClient,
   projectId: string,
   userId: string,
-): Promise<{ ignoreRules: Prisma.JsonValue } | null> => {
-  if (typeof tx.$queryRaw === "function") {
-    const rows = await tx.$queryRaw<{ ignoreRules: Prisma.JsonValue }[]>`
-      SELECT "ignoreRules"
-      FROM "DependencyProject"
-      WHERE "id" = ${projectId} AND "userId" = ${userId}
-      FOR UPDATE
-    `;
-    return rows[0] ?? null;
-  }
-  return await tx.dependencyProject.findFirst({
-    where: { id: projectId, userId },
-    select: { ignoreRules: true },
-  });
+): Promise<{ ignoreRules: Prisma.JsonValue; scanStatus?: DepsScanStatus } | null> => {
+  const rows = await tx.$queryRaw<{ ignoreRules: Prisma.JsonValue; scanStatus?: DepsScanStatus }[]>`
+    SELECT "ignoreRules", "scanStatus"
+    FROM "DependencyProject"
+    WHERE "id" = ${projectId} AND "userId" = ${userId}
+    FOR UPDATE
+  `;
+  return rows[0] ?? null;
 };
 
 /** Range syntaxes an ignore rule's `versions` is tried in, for a row of this ecosystem / manager. */
@@ -621,26 +646,28 @@ export const addDependencyProjectsAction = async (
     }
 
     const githubRepoIds = fetched.map((repo) => BigInt(repo.githubRepoId));
-    const existingProjects = await prisma.dependencyProject.findMany({
-      where: { userId: user.id, githubRepoId: { in: githubRepoIds } },
-      select: { id: true, fullName: true, githubRepoId: true },
-    });
-    const existingIds = new Set(existingProjects.map((p) => Number(p.githubRepoId)));
-    const toCreate = fetched.filter((repo) => !existingIds.has(repo.githubRepoId));
-    const repositories =
-      toCreate.length > 0
-        ? await prisma.repository.findMany({
-            where: { githubRepoId: { in: toCreate.map((repo) => BigInt(repo.githubRepoId)) } },
-            select: { id: true, githubRepoId: true },
-          })
-        : [];
-    const repositoryIdByGithubId = new Map(repositories.map((r) => [Number(r.githubRepoId), r.id]));
-
+    let existingProjects: { id: string; fullName: string; githubRepoId: bigint }[] = [];
     let added: AddDependencyProjectsResult["added"] = [];
-    if (toCreate.length > 0) {
+
+    if (fetched.length > 0) {
       const defaultScanIntervalHours = await getDepsDefaultScanIntervalHours();
       const now = new Date();
       const result = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
+        const lockedExisting = await tx.dependencyProject.findMany({
+          where: { userId: user.id, githubRepoId: { in: githubRepoIds } },
+          select: { id: true, fullName: true, githubRepoId: true },
+        });
+        const existingIds = new Set(lockedExisting.map((p) => Number(p.githubRepoId)));
+        const toCreate = fetched.filter((repo) => !existingIds.has(repo.githubRepoId));
+        if (toCreate.length === 0) {
+          return {
+            limit: false as const,
+            existingProjects: lockedExisting,
+            created: [] as AddDependencyProjectsResult["added"],
+          };
+        }
+
         const count = await tx.dependencyProject.count({ where: { userId: user.id } });
         if (count + toCreate.length > MAX_DEPENDENCY_PROJECTS_PER_USER) {
           return {
@@ -648,33 +675,42 @@ export const addDependencyProjectsAction = async (
             count,
           };
         }
-        const created = await Promise.all(
-          toCreate.map(async (repo) => {
-            const project = await tx.dependencyProject.create({
-              data: {
-                userId: user.id,
-                githubRepoId: BigInt(repo.githubRepoId),
-                owner: repo.owner,
-                name: repo.name,
-                fullName: repo.fullName,
-                defaultBranch: repo.defaultBranch,
-                isPrivate: repo.isPrivate,
-                repositoryId: repositoryIdByGithubId.get(repo.githubRepoId) ?? null,
-                updateMode,
-                scanIntervalHours: defaultScanIntervalHours,
-                notifyOnFirstScan,
-                scanStatus: "QUEUED",
-                nextScanAt: now,
-              },
-              select: { id: true, fullName: true },
-            });
-            if (updateMode !== "NOTIFY") {
-              await claimPrOwnership(tx, project.id, repo.githubRepoId);
-            }
-            return { projectId: project.id, fullName: project.fullName };
-          }),
+
+        const repositories = await tx.repository.findMany({
+          where: { githubRepoId: { in: toCreate.map((repo) => BigInt(repo.githubRepoId)) } },
+          select: { id: true, githubRepoId: true },
+        });
+        const repositoryIdByGithubId = new Map(
+          repositories.map((r) => [Number(r.githubRepoId), r.id]),
         );
-        return { limit: false as const, created };
+
+        const createdProjects = await tx.dependencyProject.createManyAndReturn({
+          data: toCreate.map((repo) => ({
+            userId: user.id,
+            githubRepoId: BigInt(repo.githubRepoId),
+            owner: repo.owner,
+            name: repo.name,
+            fullName: repo.fullName,
+            defaultBranch: repo.defaultBranch,
+            isPrivate: repo.isPrivate,
+            repositoryId: repositoryIdByGithubId.get(repo.githubRepoId) ?? null,
+            updateMode,
+            scanIntervalHours: defaultScanIntervalHours,
+            notifyOnFirstScan,
+            scanStatus: "QUEUED",
+            nextScanAt: now,
+          })),
+          select: { id: true, fullName: true, githubRepoId: true },
+        });
+        const [singleCreated] = createdProjects;
+        if (updateMode !== "NOTIFY" && singleCreated !== undefined) {
+          await claimPrOwnership(tx, singleCreated.id, singleCreated.githubRepoId);
+        }
+        const created: AddDependencyProjectsResult["added"] = createdProjects.map((project) => ({
+          projectId: project.id,
+          fullName: project.fullName,
+        }));
+        return { limit: false as const, existingProjects: lockedExisting, created };
       });
       if (result.limit) {
         return fail(
@@ -682,6 +718,7 @@ export const addDependencyProjectsAction = async (
           `You can check at most ${MAX_DEPENDENCY_PROJECTS_PER_USER} repositories (you have ${result.count}). Remove some projects first.`,
         );
       }
+      existingProjects = result.existingProjects;
       added = result.created;
     }
 
@@ -907,14 +944,6 @@ export const updateDependencyProjectSettingsAction = async (
         owner: true,
         name: true,
         githubRepoId: true,
-        updateMode: true,
-        maxUpdateLevel: true,
-        includePrereleases: true,
-        minReleaseAgeDays: true,
-        rangeStrategy: true,
-        ignoreRules: true,
-        manifestPaths: true,
-        lastScannedAt: true,
         prOwnership: { select: { projectId: true } },
       },
     });
@@ -922,8 +951,11 @@ export const updateDependencyProjectSettingsAction = async (
       return fail("NOT_FOUND", "Project not found.");
     }
 
-    const updateMode = fields.updateMode ?? project.updateMode;
-    if (fields.updateMode && fields.updateMode !== "NOTIFY" && !project.prOwnership) {
+    let writeAccessChecked = false;
+    if (
+      (fields.updateMode === "MANUAL_PR" || fields.updateMode === "AUTO_PR") &&
+      !project.prOwnership
+    ) {
       const access = await checkRepoAccess(
         user,
         { ...project, githubRepoId: Number(project.githubRepoId) },
@@ -932,12 +964,55 @@ export const updateDependencyProjectSettingsAction = async (
       if (!access.ok) {
         return fail(access.code, access.message);
       }
+      writeAccessChecked = true;
+    }
+
+    interface LockedDependencyProject {
+      updateMode: DepsUpdateMode;
+      maxUpdateLevel: DependencySettingsInput["maxUpdateLevel"];
+      includePrereleases: boolean;
+      minReleaseAgeDays: number;
+      groupMode: DependencySettingsInput["groupMode"];
+      rangeStrategy: DependencySettingsInput["rangeStrategy"];
+      manifestPaths: string[];
+      lastScannedAt: Date | null;
+      ignoreRules: Prisma.JsonValue;
+      scanStatus: DepsScanStatus;
     }
 
     const txResult = await prisma.$transaction(async (tx) => {
-      const locked = await lockAndReadIgnoreRules(tx, project.id, user.id);
+      const lockedRows = await tx.$queryRaw<LockedDependencyProject[]>`
+        SELECT
+          "updateMode",
+          "maxUpdateLevel",
+          "includePrereleases",
+          "minReleaseAgeDays",
+          "groupMode",
+          "rangeStrategy",
+          "manifestPaths",
+          "lastScannedAt",
+          "ignoreRules",
+          "scanStatus"
+        FROM "DependencyProject"
+        WHERE "id" = ${project.id} AND "userId" = ${user.id}
+        FOR UPDATE
+      `;
+      const locked = lockedRows[0];
       if (!locked) {
-        return { notFound: true as const };
+        return { status: "not_found" as const };
+      }
+
+      if (
+        (fields.updateMode === "MANUAL_PR" || fields.updateMode === "AUTO_PR") &&
+        !writeAccessChecked
+      ) {
+        const currentOwner = await tx.dependencyPrOwner.findUnique({
+          where: { githubRepoId: project.githubRepoId },
+          select: { projectId: true },
+        });
+        if (currentOwner?.projectId !== project.id) {
+          return { status: "ownership_changed" as const };
+        }
       }
 
       const storedRules = readIgnoreRules(locked.ignoreRules);
@@ -948,7 +1023,7 @@ export const updateDependencyProjectSettingsAction = async (
         : [];
       const policyChanged = hasPolicyChanged(
         fields,
-        project,
+        locked,
         manifestPaths,
         addedRules,
         removedRules,
@@ -961,24 +1036,43 @@ export const updateDependencyProjectSettingsAction = async (
       }
       await tx.dependencyProject.update({
         where: { id: project.id },
-        data: buildProjectUpdateData(fields, ignoreRules, manifestPaths, project.lastScannedAt),
+        data: buildProjectUpdateData(fields, ignoreRules, manifestPaths, locked.lastScannedAt),
       });
       const ignored = await applyIgnoreRules(tx, project.id, addedRules);
-      return { notFound: false as const, ignored, storedRules, policyChanged };
+      return {
+        status: "updated" as const,
+        ignored,
+        storedRules,
+        policyChanged,
+        updateMode: fields.updateMode ?? locked.updateMode,
+        manifestPaths: manifestPaths ?? locked.manifestPaths,
+        scanStatus: locked.scanStatus,
+      };
     });
-    if (txResult.notFound) {
+    if (txResult.status === "not_found") {
       return fail("NOT_FOUND", "Project not found.");
+    }
+    if (txResult.status === "ownership_changed") {
+      return fail(
+        "CONFLICT",
+        "Pull request ownership changed while saving settings. Reload the page and try again.",
+      );
     }
 
     const rescanQueued = txResult.policyChanged
-      ? await queueRecheck(project.id, user.id, "updateDependencyProjectSettingsAction")
+      ? await queueRecheck(
+          project.id,
+          user.id,
+          "updateDependencyProjectSettingsAction",
+          txResult.scanStatus,
+        )
       : false;
     revalidateDependencies();
     return ok({
       projectId: project.id,
-      updateMode,
+      updateMode: txResult.updateMode,
       ignoreRules: ignoreRules ?? txResult.storedRules,
-      manifestPaths: manifestPaths ?? project.manifestPaths,
+      manifestPaths: txResult.manifestPaths,
       ignored: txResult.ignored,
       rescanQueued,
     });
@@ -1013,13 +1107,16 @@ export const triggerDependencyScanAction = async (input: {
     }
     const project = await prisma.dependencyProject.findFirst({
       where: { id: parsed.data.projectId, userId: user.id },
-      select: { id: true, fullName: true, lastScannedAt: true },
+      select: { id: true, fullName: true, lastScannedAt: true, scanStatus: true },
     });
     if (!project) {
       return fail("NOT_FOUND", "Project not found.");
     }
     if (!(await isDepsEnabled())) {
       return fail("UNAVAILABLE", DISABLED_MESSAGE);
+    }
+    if (project.scanStatus === "QUEUED" || project.scanStatus === "SCANNING") {
+      return fail("CONFLICT", "A dependency check is already queued or running for this project.");
     }
 
     const elapsed = project.lastScannedAt ? Date.now() - project.lastScannedAt.getTime() : Infinity;
@@ -1031,11 +1128,24 @@ export const triggerDependencyScanAction = async (input: {
       });
     }
 
-    await enqueueScan(project.id, "manual", user.id);
-    await prisma.dependencyProject.updateMany({
-      where: { id: project.id, userId: user.id, scanStatus: { not: "SCANNING" } },
+    const { count } = await prisma.dependencyProject.updateMany({
+      where: { id: project.id, userId: user.id, scanStatus: { notIn: ["QUEUED", "SCANNING"] } },
       data: { scanStatus: "QUEUED" },
     });
+    if (count === 0) {
+      return fail("CONFLICT", "A dependency check is already queued or running for this project.");
+    }
+    try {
+      await enqueueScan(project.id, "manual", user.id, false);
+    } catch (error) {
+      await prisma.dependencyProject
+        .updateMany({
+          where: { id: project.id, userId: user.id, scanStatus: "QUEUED" },
+          data: { scanStatus: project.scanStatus },
+        })
+        .catch(() => {});
+      throw error;
+    }
     revalidateDependencies();
     return ok({ status: "QUEUED", fullName: project.fullName });
   } catch (error) {
@@ -1063,7 +1173,8 @@ const enqueueUpdateGroup = async (
     data: { projectId, groupKey, trigger: "manual" },
     deduplicationId: depsUpdateJobId(projectId, groupKey),
     priority: DEPS_UPDATE_PRIORITY.manual,
-    queueIfActive: true,
+    updateExistingData: true,
+    queueIfActive: false,
   });
 };
 
@@ -1375,7 +1486,7 @@ export const ignoreDependencyAction = async (
         data: { ignoreRules: next },
       });
       const ignored = await applyIgnoreRules(tx, parsed.data.projectId, [rule]);
-      return { status: "updated" as const, next, ignored };
+      return { status: "updated" as const, next, ignored, scanStatus: locked.scanStatus };
     });
     if (txResult.status === "not_found") {
       return fail("NOT_FOUND", "Project not found.");
@@ -1388,7 +1499,12 @@ export const ignoreDependencyAction = async (
     }
     const rescanQueued =
       rule.versions !== undefined && rule.versions !== ""
-        ? await queueRecheck(parsed.data.projectId, user.id, "ignoreDependencyAction")
+        ? await queueRecheck(
+            parsed.data.projectId,
+            user.id,
+            "ignoreDependencyAction",
+            txResult.scanStatus,
+          )
         : false;
     revalidateDependencies();
     return ok({ ignoreRules: txResult.next, ignored: txResult.ignored, rescanQueued });
@@ -1426,7 +1542,7 @@ export const removeIgnoreRuleAction = async (
         where: { id: parsed.data.projectId },
         data: { ignoreRules: next },
       });
-      return { status: "updated" as const, next };
+      return { status: "updated" as const, next, scanStatus: locked.scanStatus };
     });
     if (txResult.status === "not_found") {
       return fail("NOT_FOUND", txResult.message);
@@ -1436,6 +1552,7 @@ export const removeIgnoreRuleAction = async (
       parsed.data.projectId,
       user.id,
       "removeIgnoreRuleAction",
+      txResult.scanStatus,
     );
     revalidateDependencies();
     return ok({ ignoreRules: txResult.next, ignored: 0, rescanQueued });

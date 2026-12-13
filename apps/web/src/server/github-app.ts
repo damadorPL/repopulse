@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { Route } from "next";
 
@@ -22,8 +23,13 @@ export const GITHUB_APP_ADMIN_PATH = "/admin/github-app";
  * cookie to the callback route.
  */
 export const GITHUB_APP_STATE_COOKIE = "repopulse_github_app_state";
+export const GITHUB_APP_MANIFEST_STATE_IDENTIFIER = "github-app-manifest-state";
 const GITHUB_APP_STATE_COOKIE_PATH = "/api/github-app/manifest";
 const GITHUB_APP_STATE_MAX_AGE_SECONDS = 10 * 60;
+export const GITHUB_APP_STATE_MAX_AGE_MS = GITHUB_APP_STATE_MAX_AGE_SECONDS * 1000;
+
+export const hashManifestState = (state: string): string =>
+  createHash("sha256").update(state).digest("hex");
 
 export const githubAppStateCookieOptions = (maxAge = GITHUB_APP_STATE_MAX_AGE_SECONDS) => ({
   httpOnly: true,
@@ -84,12 +90,36 @@ export interface ManifestCallbackInput {
 }
 
 export interface ManifestCallbackDeps {
+  consumeState?: (state: string) => Promise<boolean>;
+  preflight?: () => Promise<void>;
   convert: (code: string) => Promise<ConvertedAppManifest>;
   save: (app: ConvertedAppManifest) => Promise<void>;
 }
 
 const errorPath = (code: GitHubAppCallbackError): Route =>
   `${GITHUB_APP_ADMIN_PATH}?error=${code}` as Route;
+
+const SAVE_RETRY_DELAYS_MS = [100, 300] as const;
+
+const saveWithRetry = async (
+  save: (app: ConvertedAppManifest) => Promise<void>,
+  app: ConvertedAppManifest,
+): Promise<void> => {
+  let attempt = 0;
+  while (true) {
+    try {
+      await save(app);
+      return;
+    } catch (error) {
+      const waitMs = SAVE_RETRY_DELAYS_MS[attempt];
+      if (waitMs === undefined) {
+        throw error;
+      }
+      attempt += 1;
+      await delay(waitMs);
+    }
+  }
+};
 
 /**
  * The manifest callback after the super admin check: verifies `state`, exchanges the code and stores
@@ -100,12 +130,39 @@ export const completeManifestCallback = async (
   input: ManifestCallbackInput,
   deps: ManifestCallbackDeps,
 ): Promise<Route> => {
-  if (!statesMatch(input.cookieState, input.state)) {
+  const state = input.state;
+  if (!statesMatch(input.cookieState, state) || state === null || state === "") {
     return errorPath("state");
+  }
+  if (deps.consumeState) {
+    let consumed: boolean;
+    try {
+      consumed = await deps.consumeState(state);
+    } catch (error) {
+      console.error(
+        "[github-app] could not verify manifest state",
+        error instanceof Error ? error.message : error,
+      );
+      return errorPath("unknown");
+    }
+    if (!consumed) {
+      return errorPath("state");
+    }
   }
   const code = input.code?.trim();
   if (code === undefined || code === "") {
     return errorPath("code");
+  }
+  if (deps.preflight) {
+    try {
+      await deps.preflight();
+    } catch (error) {
+      console.error(
+        "[github-app] manifest callback preflight failed",
+        error instanceof Error ? error.message : error,
+      );
+      return errorPath("unknown");
+    }
   }
   let app: ConvertedAppManifest;
   try {
@@ -121,7 +178,7 @@ export const completeManifestCallback = async (
     return errorPath("conversion");
   }
   try {
-    await deps.save(app);
+    await saveWithRetry(deps.save, app);
   } catch (error) {
     console.error(
       "[github-app] could not store the GitHub App",

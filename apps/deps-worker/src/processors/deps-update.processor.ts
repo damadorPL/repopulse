@@ -17,6 +17,7 @@ import {
   MAX_LOCKFILE_BYTES,
   MAX_MANIFEST_BYTES,
   MAX_SANDBOX_FILES,
+  parseTarget,
   rewritePackageJson,
   rewritePnpmWorkspace,
   rewritePyproject,
@@ -61,7 +62,11 @@ import {
   validateLockfile,
 } from "../sandbox-client.js";
 import type { SandboxClient } from "../sandbox-client.js";
-import { notifyPullRequestEvent, publish } from "./notify-jobs.js";
+import {
+  enqueuePullRequestNotificationIntents,
+  flushOutboxBestEffort,
+  publish,
+} from "./notify-jobs.js";
 import type { NotifyQueue } from "./notify-jobs.js";
 import { ownerHasPermission, revokePullRequestMode } from "./repo-access.js";
 
@@ -103,6 +108,7 @@ export interface DepsUpdateDeps {
     | "readBlobs"
     | "getCollaboratorPermission"
     | "getUserLoginById"
+    | "getPullRequestState"
     | "inspectBranch"
     | "treeHasContent"
     | "commitFiles"
@@ -124,6 +130,7 @@ export interface DepsUpdateDeps {
 export type DepsUpdateOutcome =
   | { status: "SKIPPED"; reason: "DISABLED" | "PROJECT_GONE" | "MODE_CHANGED" | "NO_PR_SLOT" }
   | { status: "CLOSED"; number: number }
+  | { status: "MERGED"; number: number }
   | { status: "NOTHING_TO_DO" }
   | { status: "EDITED"; number: number }
   | {
@@ -138,6 +145,13 @@ class RefusalError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "RefusalError";
+  }
+}
+
+class BranchEditedDuringWriteError extends Error {
+  constructor() {
+    super("Branch was edited during write preparation.");
+    this.name = "BranchEditedDuringWriteError";
   }
 }
 
@@ -247,9 +261,10 @@ export const processDepsUpdate = async (
   if (!project) {
     return { status: "SKIPPED", reason: "PROJECT_GONE" };
   }
-  const prRow = await prisma.dependencyPullRequest.findUnique({
+  const initialPrRow = await prisma.dependencyPullRequest.findUnique({
     where: { projectId_groupKey: { projectId, groupKey } },
   });
+  let latestPrRow = initialPrRow;
   const label = `${project.fullName} [${groupKey}]`;
 
   const failed = async (message: string) => {
@@ -259,8 +274,8 @@ export const processDepsUpdate = async (
       fullName: project.fullName,
       groupKey,
       state: "FAILED",
-      number: prRow?.number ?? null,
-      htmlUrl: prRow?.htmlUrl ?? null,
+      number: latestPrRow?.number ?? null,
+      htmlUrl: latestPrRow?.htmlUrl ?? null,
       message,
     });
   };
@@ -270,8 +285,25 @@ export const processDepsUpdate = async (
       throw new RefusalError("Invalid pull request group.");
     }
     for (let attempt = 0; ; attempt += 1) {
+      const currentPrRow =
+        attempt === 0
+          ? initialPrRow
+          : await prisma.dependencyPullRequest.findUnique({
+              where: { projectId_groupKey: { projectId, groupKey } },
+            });
+      latestPrRow = currentPrRow;
+      if (
+        attempt > 0 &&
+        initialPrRow?.state === "OPEN" &&
+        currentPrRow !== null &&
+        (currentPrRow.state === "CLOSED" ||
+          currentPrRow.state === "MERGED" ||
+          currentPrRow.state === "EDITED")
+      ) {
+        return { status: "NOTHING_TO_DO" };
+      }
       try {
-        return await runUpdate(job, deps, project, prRow, signal, now);
+        return await runUpdate(job, deps, project, currentPrRow, signal, now);
       } catch (error) {
         // A push raced our ref update: start again from step 2 once.
         if (error instanceof RefUpdateConflictError && attempt === 0) {
@@ -286,6 +318,18 @@ export const processDepsUpdate = async (
       log.warn({ ...ctx, err: error }, `${label}: refused: ${error.message}`);
       await failed(error.message);
       throw new UnrecoverableError(error.message);
+    }
+    if (error instanceof SandboxBusyError) {
+      const delayMs = Math.max(1000, error.retryAfterSeconds * 1000);
+      if (typeof deps.updateQueue?.rateLimit === "function") {
+        await deps.updateQueue.rateLimit(delayMs);
+      }
+      log.warn(
+        { ...ctx, delayMs, retryAfterSeconds: error.retryAfterSeconds },
+        `${label}: lockfile sandbox busy; pausing deps-update for ${Math.ceil(delayMs / 1000)}s`,
+      );
+      // oxlint-disable-next-line unicorn/throw-new-error -- BullMQ Worker.RateLimitError() is a static factory, not a constructor.
+      throw Worker.RateLimitError();
     }
     if (error instanceof GitHubRateLimitError) {
       const delayMs = rateLimitDelayMs(error.resetAt, now());
@@ -807,30 +851,68 @@ const ensureBotBranchCommit = async (params: {
   }
 
   const recovered = state.status === "owned" && Boolean(intent) && state.headSha !== prRow?.headSha;
+  const plannedPaths = new Set(files.map((file) => file.path));
+  const canReuseBranchContent = !(prRow?.targets ?? []).some((target) => {
+    const hash = target.indexOf("#");
+    return hash > 0 && !plannedPaths.has(target.slice(0, hash));
+  });
   if (
     state.status === "owned" &&
+    canReuseBranchContent &&
     (await github.treeHasContent(octokit, repo.owner, repo.name, state.headSha, files))
   ) {
     return { status: "ok", headSha: state.headSha, recovered, committed: recovered };
   }
-  const commit = await github.commitFiles(octokit, {
-    owner: repo.owner,
-    repo: repo.name,
-    baseSha: baseCommitSha,
-    branch,
-    files,
-    message,
-    force: state.status === "owned",
-    onPrepared: async (commitSha) => {
-      const previousHeadSha = state.status === "owned" ? state.headSha : null;
-      await deps.prisma.dependencyBranchWriteIntent.upsert({
-        where: intentWhere,
-        create: { projectId: project.id, groupKey, commitSha, previousHeadSha },
-        update: { commitSha, previousHeadSha },
-        select: { projectId: true },
-      });
-    },
-  });
+  let commit: Awaited<ReturnType<NonNullable<DepsUpdateDeps["github"]>["commitFiles"]>>;
+  try {
+    commit = await github.commitFiles(octokit, {
+      owner: repo.owner,
+      repo: repo.name,
+      baseSha: baseCommitSha,
+      branch,
+      files,
+      message,
+      force: state.status === "owned",
+      onPrepared: async (commitSha) => {
+        const previousHeadSha = state.status === "owned" ? state.headSha : null;
+        await deps.prisma.dependencyBranchWriteIntent.upsert({
+          where: intentWhere,
+          create: { projectId: project.id, groupKey, commitSha, previousHeadSha },
+          update: { commitSha, previousHeadSha },
+          select: { projectId: true },
+        });
+        if (state.status === "owned") {
+          const recheck = await github.inspectBranch(
+            octokit,
+            repo.owner,
+            repo.name,
+            branch,
+            state.headSha,
+          );
+          if (
+            recheck.status === "edited" &&
+            recheck.headSha !== state.headSha &&
+            recheck.headSha !== intent?.previousHeadSha
+          ) {
+            throw new BranchEditedDuringWriteError();
+          }
+        }
+      },
+    });
+  } catch (error) {
+    if (error instanceof BranchEditedDuringWriteError) {
+      if (!prRow || prRow.state === "MERGED" || prRow.state === "CLOSED") {
+        await deps.prisma.dependencyBranchWriteIntent.deleteMany({
+          where: { projectId: project.id, groupKey },
+        });
+        throw new RefusalError(
+          `The branch ${branch} already exists and was not created by RepoPulse. Delete it to let RepoPulse open the pull request.`,
+        );
+      }
+      return { status: "edited", outcome: await markEdited(deps, project, prRow, branch) };
+    }
+    throw error;
+  }
   return { status: "ok", headSha: commit.commitSha, recovered, committed: true };
 };
 
@@ -847,69 +929,85 @@ const toPrUpdate = (u: GroupItem): PrUpdate => ({
 
 const persistPrRecord = async (params: {
   prisma: PrismaClient;
-  projectId: string;
+  project: ProjectRow;
   groupKey: string;
   branch: string;
   pr: { number: number; htmlUrl: string; created: boolean };
   prRow: PrRow;
   headSha: string;
   targets: string[];
+  opened: boolean;
   unchangedPr: boolean;
   hasIntent: boolean;
   committed: boolean;
+  notifyEvent: "opened" | "updated" | null;
   at: Date;
 }): Promise<string> => {
   const {
     prisma,
-    projectId,
+    project,
     groupKey,
     branch,
     pr,
     prRow,
     headSha,
     targets,
+    opened,
     unchangedPr,
     hasIntent,
     committed,
+    notifyEvent,
     at,
   } = params;
-  let prId: string;
-  if (unchangedPr && prRow) {
-    prId = prRow.id;
-  } else {
-    const upsertedPr = await prisma.dependencyPullRequest.upsert({
-      where: { projectId_groupKey: { projectId, groupKey } },
-      create: {
-        projectId,
-        groupKey,
-        branch,
-        number: pr.number,
-        htmlUrl: pr.htmlUrl,
-        state: "OPEN",
-        headSha,
-        targets,
-        openedAt: at,
-      },
-      update: {
-        branch,
-        number: pr.number,
-        htmlUrl: pr.htmlUrl,
-        state: "OPEN",
-        headSha,
-        targets,
-        closedAt: null,
-        ...(pr.created ? { openedAt: at } : {}),
-      },
-      select: { id: true },
-    });
-    prId = upsertedPr.id;
+  if (unchangedPr && prRow && !hasIntent && !committed && notifyEvent === null) {
+    return prRow.id;
   }
-  if (hasIntent || committed) {
-    await prisma.dependencyBranchWriteIntent.deleteMany({
-      where: { projectId, groupKey, OR: [{ commitSha: headSha }, { previousHeadSha: headSha }] },
-    });
-  }
-  return prId;
+  return await prisma.$transaction(async (tx) => {
+    let prId: string;
+    if (unchangedPr && prRow) {
+      prId = prRow.id;
+    } else {
+      const upsertedPr = await tx.dependencyPullRequest.upsert({
+        where: { projectId_groupKey: { projectId: project.id, groupKey } },
+        create: {
+          projectId: project.id,
+          groupKey,
+          branch,
+          number: pr.number,
+          htmlUrl: pr.htmlUrl,
+          state: "OPEN",
+          headSha,
+          targets,
+          openedAt: at,
+        },
+        update: {
+          branch,
+          number: pr.number,
+          htmlUrl: pr.htmlUrl,
+          state: "OPEN",
+          headSha,
+          targets,
+          closedAt: null,
+          ...(opened || prRow?.number !== pr.number ? { openedAt: at } : {}),
+        },
+        select: { id: true },
+      });
+      prId = upsertedPr.id;
+    }
+    if (hasIntent || committed) {
+      await tx.dependencyBranchWriteIntent.deleteMany({
+        where: {
+          projectId: project.id,
+          groupKey,
+          OR: [{ commitSha: headSha }, { previousHeadSha: headSha }],
+        },
+      });
+    }
+    if (notifyEvent !== null) {
+      await enqueuePullRequestNotificationIntents(tx, project, prId, notifyEvent, headSha);
+    }
+    return prId;
+  });
 };
 
 const finalizeUpdatePr = async (params: {
@@ -973,29 +1071,41 @@ const finalizeUpdatePr = async (params: {
     existingNumber: prRow?.state === "OPEN" ? prRow.number : null,
   });
 
-  // Step 8: persist, SSE, notify.
+  // Step 8: persist, outbox, SSE, notify.
   const at = now();
-  const opened = pr.created || (recovered && !prRow);
+  const opened = pr.created || (recovered && prRow?.state !== "OPEN");
   const unchangedPr =
     !committed &&
     !opened &&
     prRow?.state === "OPEN" &&
     prRow.headSha === headSha &&
     sameTargets(prRow.targets, targets);
-  const prId = await persistPrRecord({
+  const previousTargets = prRow?.state === "OPEN" ? prRow.targets.toSorted().join("\n") : null;
+  const newVersions = previousTargets !== targets.join("\n");
+  const notifyEvent = opened ? "opened" : committed && newVersions ? "updated" : null;
+  await persistPrRecord({
     prisma,
-    projectId: project.id,
+    project,
     groupKey,
     branch,
     pr,
     prRow,
     headSha,
     targets,
+    opened,
     unchangedPr,
     hasIntent,
     committed,
+    notifyEvent,
     at,
   });
+  if (notifyEvent !== null) {
+    await flushOutboxBestEffort(prisma, deps.notifyQueue, {
+      queue: DEPS_QUEUE_NAMES.update,
+      projectId: project.id,
+      fullName: project.fullName,
+    });
+  }
   await publish(deps.redis, project.userId, {
     type: "DEPS_PULL_REQUEST_UPDATED",
     projectId: project.id,
@@ -1005,13 +1115,6 @@ const finalizeUpdatePr = async (params: {
     number: pr.number,
     htmlUrl: pr.htmlUrl,
   });
-  const previousTargets = prRow?.state === "OPEN" ? prRow.targets.toSorted().join("\n") : null;
-  const newVersions = previousTargets !== targets.join("\n");
-  if (opened) {
-    await notifyPullRequestEvent(deps, project, prId, "opened", headSha);
-  } else if (committed && newVersions) {
-    await notifyPullRequestEvent(deps, project, prId, "updated", headSha);
-  }
 
   let status: "OPENED" | "UPDATED" | "UNCHANGED" = "UNCHANGED";
   if (opened) {
@@ -1033,6 +1136,62 @@ const finalizeUpdatePr = async (params: {
     `${label}: PR #${pr.number} ${status.toLowerCase()} (${files.length} file(s), ${includedCount} update(s))`,
   );
   return { status, number: pr.number, headSha, files: files.map((f) => f.path) };
+};
+
+const reconcileRemoteClosedPr = async (params: {
+  deps: DepsUpdateDeps;
+  project: ProjectRow;
+  prRow: NonNullable<PrRow>;
+  merged: boolean;
+  dismissUpdates: boolean;
+  now: () => Date;
+}): Promise<DepsUpdateOutcome> => {
+  const { deps, project, prRow, merged, dismissUpdates, now } = params;
+  const nextState = merged ? "MERGED" : "CLOSED";
+  const changedCount = await deps.prisma.$transaction(async (tx) => {
+    const changed = await tx.dependencyPullRequest.updateMany({
+      where: { id: prRow.id, number: prRow.number, state: "OPEN" },
+      data: { state: nextState, closedAt: prRow.closedAt ?? now() },
+    });
+    if (changed.count > 0) {
+      if (dismissUpdates && !merged && prRow.targets.length > 0) {
+        const manifests = await tx.dependencyManifest.findMany({
+          where: { projectId: project.id },
+          select: { id: true, path: true },
+        });
+        const manifestIdByPath = new Map(manifests.map((m) => [m.path, m.id]));
+        const targetFilters = prRow.targets.flatMap((target) => {
+          const parsed = parseTarget(target);
+          const manifestId = parsed ? manifestIdByPath.get(parsed.manifestPath) : undefined;
+          return parsed && manifestId !== undefined && manifestId.length > 0
+            ? [{ manifestId, name: parsed.name, targetVersion: parsed.version }]
+            : [];
+        });
+        if (targetFilters.length > 0) {
+          await tx.dependencyUpdate.updateMany({
+            where: { projectId: project.id, status: "OUTDATED", OR: targetFilters },
+            data: { status: "DISMISSED" },
+          });
+        }
+      }
+      await tx.dependencyBranchWriteIntent.deleteMany({
+        where: { projectId: project.id, groupKey: prRow.groupKey },
+      });
+    }
+    return changed.count;
+  });
+  if (changedCount > 0) {
+    await publish(deps.redis, project.userId, {
+      type: "DEPS_PULL_REQUEST_UPDATED",
+      projectId: project.id,
+      fullName: project.fullName,
+      groupKey: prRow.groupKey,
+      state: nextState,
+      number: prRow.number,
+      htmlUrl: prRow.htmlUrl,
+    });
+  }
+  return { status: nextState, number: prRow.number };
 };
 
 const runUpdate = async (
@@ -1136,7 +1295,40 @@ const runUpdate = async (
   // Names stay verbatim (`@types/node`): commit messages and PR titles don't notify; the PR body uses code spans.
   const message = buildCommitMessage(prefix, prUpdates);
 
-  // Step 6: the bot branch.
+  // Step 6: re-read PR state before touching the branch so in-flight closes/merges/edits aren't overwritten.
+  const freshPrRow = await prisma.dependencyPullRequest.findUnique({
+    where: { projectId_groupKey: { projectId: project.id, groupKey } },
+  });
+  if (
+    prRow?.state === "OPEN" &&
+    freshPrRow !== null &&
+    (freshPrRow.state === "CLOSED" ||
+      freshPrRow.state === "MERGED" ||
+      freshPrRow.state === "EDITED")
+  ) {
+    return { status: "NOTHING_TO_DO" };
+  }
+  const effectivePrRow = freshPrRow;
+  if (effectivePrRow?.state === "OPEN") {
+    const prState = await github.getPullRequestState(
+      octokit,
+      repo.owner,
+      repo.name,
+      effectivePrRow.number,
+    );
+    if (prState !== null && prState.state === "closed") {
+      return await reconcileRemoteClosedPr({
+        deps,
+        project,
+        prRow: effectivePrRow,
+        merged: prState.merged,
+        dismissUpdates: true,
+        now,
+      });
+    }
+  }
+
+  // Step 6b: the bot branch.
   const branch = depsBranchName(groupKey);
   const intent = await prisma.dependencyBranchWriteIntent.findUnique({
     where: { projectId_groupKey: { projectId: project.id, groupKey } },
@@ -1146,7 +1338,7 @@ const runUpdate = async (
     github,
     octokit,
     project,
-    prRow,
+    prRow: effectivePrRow,
     repo,
     baseCommitSha,
     branch,
@@ -1164,7 +1356,7 @@ const runUpdate = async (
     github,
     octokit,
     project,
-    prRow,
+    prRow: effectivePrRow,
     repo,
     branch,
     headSha: branchResult.headSha,
@@ -1189,27 +1381,42 @@ const markEdited = async (
   prRow: NonNullable<PrRow>,
   branch: string,
 ): Promise<DepsUpdateOutcome> => {
-  if (prRow.state !== "EDITED") {
-    await deps.prisma.$transaction(async (tx) => {
-      await tx.dependencyPullRequest.update({
-        where: { id: prRow.id },
+  if (prRow.state === "OPEN") {
+    const changedCount = await deps.prisma.$transaction(async (tx) => {
+      const changed = await tx.dependencyPullRequest.updateMany({
+        where: { id: prRow.id, number: prRow.number, state: "OPEN" },
         data: { state: "EDITED" },
-        select: { id: true },
       });
-      await tx.dependencyBranchWriteIntent.deleteMany({
-        where: { projectId: project.id, groupKey: prRow.groupKey },
+      if (changed.count > 0) {
+        await tx.dependencyBranchWriteIntent.deleteMany({
+          where: { projectId: project.id, groupKey: prRow.groupKey },
+        });
+        await enqueuePullRequestNotificationIntents(
+          tx,
+          project,
+          prRow.id,
+          "edited",
+          `edited-${prRow.number}`,
+        );
+      }
+      return changed.count;
+    });
+    if (changedCount > 0) {
+      await flushOutboxBestEffort(deps.prisma, deps.notifyQueue, {
+        queue: DEPS_QUEUE_NAMES.update,
+        projectId: project.id,
+        fullName: project.fullName,
       });
-    });
-    await publish(deps.redis, project.userId, {
-      type: "DEPS_PULL_REQUEST_UPDATED",
-      projectId: project.id,
-      fullName: project.fullName,
-      groupKey: prRow.groupKey,
-      state: "EDITED",
-      number: prRow.number,
-      htmlUrl: prRow.htmlUrl,
-    });
-    await notifyPullRequestEvent(deps, project, prRow.id, "edited", "edited");
+      await publish(deps.redis, project.userId, {
+        type: "DEPS_PULL_REQUEST_UPDATED",
+        projectId: project.id,
+        fullName: project.fullName,
+        groupKey: prRow.groupKey,
+        state: "EDITED",
+        number: prRow.number,
+        htmlUrl: prRow.htmlUrl,
+      });
+    }
   }
   log.info(
     {
@@ -1239,6 +1446,22 @@ const closeEmptyGroup = async (
   if (prRow?.state !== "OPEN") {
     return { status: "NOTHING_TO_DO" };
   }
+  const prState = await github.getPullRequestState(
+    octokit,
+    project.owner,
+    project.name,
+    prRow.number,
+  );
+  if (prState !== null && prState.state === "closed") {
+    return await reconcileRemoteClosedPr({
+      deps,
+      project,
+      prRow,
+      merged: prState.merged,
+      dismissUpdates: true,
+      now,
+    });
+  }
   const intent = await deps.prisma.dependencyBranchWriteIntent.findUnique({
     where: { projectId_groupKey: { projectId: project.id, groupKey: prRow.groupKey } },
   });
@@ -1262,25 +1485,29 @@ const closeEmptyGroup = async (
     number: prRow.number,
     comment: EMPTY_GROUP_COMMENT,
   });
-  await deps.prisma.$transaction(async (tx) => {
-    await tx.dependencyPullRequest.update({
-      where: { id: prRow.id },
+  const changedCount = await deps.prisma.$transaction(async (tx) => {
+    const changed = await tx.dependencyPullRequest.updateMany({
+      where: { id: prRow.id, number: prRow.number, state: "OPEN" },
       data: { state: "CLOSED", closedAt: now() },
-      select: { id: true },
     });
-    await tx.dependencyBranchWriteIntent.deleteMany({
-      where: { projectId: project.id, groupKey: prRow.groupKey },
+    if (changed.count > 0) {
+      await tx.dependencyBranchWriteIntent.deleteMany({
+        where: { projectId: project.id, groupKey: prRow.groupKey },
+      });
+    }
+    return changed.count;
+  });
+  if (changedCount > 0) {
+    await publish(deps.redis, project.userId, {
+      type: "DEPS_PULL_REQUEST_UPDATED",
+      projectId: project.id,
+      fullName: project.fullName,
+      groupKey: prRow.groupKey,
+      state: "CLOSED",
+      number: prRow.number,
+      htmlUrl: prRow.htmlUrl,
     });
-  });
-  await publish(deps.redis, project.userId, {
-    type: "DEPS_PULL_REQUEST_UPDATED",
-    projectId: project.id,
-    fullName: project.fullName,
-    groupKey: prRow.groupKey,
-    state: "CLOSED",
-    number: prRow.number,
-    htmlUrl: prRow.htmlUrl,
-  });
+  }
   log.info(
     {
       queue: DEPS_QUEUE_NAMES.update,

@@ -1,5 +1,6 @@
 import { maskDestination } from "./channels.js";
 import {
+  applyCustomWebhookIdempotencyHeaders,
   assertDeliverableChannel,
   buildPreparedWebhookRequest,
   deliverEmailNotification,
@@ -31,6 +32,7 @@ const formatDependencyWebhookRequest = (
   channel: WebhookChannel,
   url: string,
   ctx: DependencyMessageContext,
+  idempotencyKey?: string,
 ): PreparedRequest => {
   switch (channel) {
     case "DISCORD_WEBHOOK": {
@@ -48,7 +50,7 @@ const formatDependencyWebhookRequest = (
     case "CUSTOM_WEBHOOK": {
       const request = jsonRequest(url, formatDependencyWebhookPayload(ctx));
       request.headers["X-RepoPulse-Event"] = ctx.test === true ? "test" : ctx.event;
-      return request;
+      return applyCustomWebhookIdempotencyHeaders(request, idempotencyKey);
     }
     default: {
       const exhaustive: never = channel;
@@ -94,12 +96,17 @@ export const dispatchDependencyNotification = async (
         },
       );
     }
-    return await deliverEmailNotification(to, options, () => renderDependencyEmail(ctx));
+    return await deliverEmailNotification(
+      to,
+      options,
+      () => renderDependencyEmail(ctx),
+      appBaseUrl,
+    );
   }
 
   const url = requireWebhookUrl(channel, rule.destinationUrl);
   const request = buildPreparedWebhookRequest(channel, (webhookChannel) =>
-    formatDependencyWebhookRequest(webhookChannel, url, ctx),
+    formatDependencyWebhookRequest(webhookChannel, url, ctx, options.idempotencyKey),
   );
   return await deliverWebhookNotification(channel, destination, request, env, options);
 };

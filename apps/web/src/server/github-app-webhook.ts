@@ -167,6 +167,7 @@ export interface WebhookAppSettings {
 export interface WebhookProject {
   id: string;
   manifestPaths: string[];
+  lastScannedSha?: string | null;
 }
 
 export interface WebhookDeps {
@@ -178,6 +179,10 @@ export interface WebhookDeps {
   findPrOwnerProjectId: (githubRepoId: number) => Promise<string | null>;
   /** Enqueues a `deps-scan` with `trigger: "webhook"` (deduplicated via `deduplication.id`). */
   enqueueScan: (projectId: string) => Promise<void>;
+  /** Claims `(deliveryId, projectId)` once; returns `false` when already claimed. */
+  claimDelivery?: (deliveryId: string, projectId: string) => Promise<boolean>;
+  /** Releases a claimed `(deliveryId, projectId)` pair if `enqueueScan` fails. */
+  releaseDelivery?: (deliveryId: string, projectId: string) => Promise<void>;
   /** Verifies `X-Hub-Signature-256` against the raw body; defaults to `@repopulse/github`'s verifier. */
   verifySignature?: typeof verifyWebhookSignature;
 }
@@ -226,8 +231,16 @@ const projectsToScan = async (
       return [];
     }
     const changed = changedPathsOfPush(payload);
+    const afterSha =
+      typeof payload.after === "string" && /^[0-9a-f]{40}$/iu.test(payload.after)
+        ? payload.after
+        : null;
     return projects
-      .filter((project) => pushTouchesProject(changed, project.manifestPaths))
+      .filter(
+        (project) =>
+          (afterSha === null || project.lastScannedSha !== afterSha) &&
+          pushTouchesProject(changed, project.manifestPaths),
+      )
       .map((project) => project.id);
   }
 
@@ -306,10 +319,33 @@ export const handleGitHubAppWebhook = async (
   if (projectIds.length === 0) {
     return noContent();
   }
+  const deliveryId = request.headers.get("x-github-delivery")?.trim() ?? "";
+  let projectsToEnqueue = projectIds;
+  if (deliveryId !== "" && deps.claimDelivery) {
+    const { claimDelivery } = deps;
+    const claimedFlags = await Promise.all(
+      projectIds.map(async (id) => await claimDelivery(deliveryId, id)),
+    );
+    projectsToEnqueue = projectIds.filter((_, index) => claimedFlags[index] === true);
+    if (projectsToEnqueue.length === 0) {
+      return noContent();
+    }
+  }
   await Promise.all(
-    projectIds.map(async (id) => {
-      await deps.enqueueScan(id);
+    projectsToEnqueue.map(async (id) => {
+      try {
+        await deps.enqueueScan(id);
+      } catch (error) {
+        if (deliveryId !== "" && deps.releaseDelivery) {
+          try {
+            await deps.releaseDelivery(deliveryId, id);
+          } catch {
+            // Best-effort release; enqueue error must still propagate.
+          }
+        }
+        throw error;
+      }
     }),
   );
-  return { status: 202, body: { queued: projectIds.length } };
+  return { status: 202, body: { queued: projectsToEnqueue.length } };
 };

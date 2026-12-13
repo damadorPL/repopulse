@@ -5,7 +5,7 @@
  */
 import { once } from "node:events";
 
-import { createSandboxServer, loadConfig } from "./app.js";
+import { createSandboxServer, loadConfig, sweepOrphanedLockDirs } from "./app.js";
 import { log } from "./logger.js";
 import { detectToolVersions } from "./tools.js";
 
@@ -64,6 +64,7 @@ const main = async (): Promise<void> => {
   // The token stays in memory only; children get an environment built from scratch anyway.
   delete process.env.DEPS_SANDBOX_TOKEN;
 
+  await sweepOrphanedLockDirs(config.tmpRoot);
   const tools = await detectToolVersions();
   const { server, close } = createSandboxServer({ config, tools });
   closeSandbox = close;

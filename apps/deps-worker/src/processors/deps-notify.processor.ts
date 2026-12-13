@@ -1,7 +1,14 @@
 import { UnrecoverableError } from "bullmq";
 import type { Job } from "bullmq";
 
-import { loadDepsEnabled, loadSmtpSettings, SmtpPasswordUnreadableError } from "@repopulse/db";
+import {
+  claimNotificationDelivery,
+  loadDepsEnabled,
+  loadSmtpSettings,
+  markNotificationDeliverySent,
+  releaseNotificationDelivery,
+  SmtpPasswordUnreadableError,
+} from "@repopulse/db";
 import type { DecryptedSmtpSettings, PrismaClient } from "@repopulse/db";
 import { parseTarget } from "@repopulse/deps";
 import {
@@ -12,7 +19,7 @@ import {
   toSmtpConfig,
 } from "@repopulse/notifications";
 import type { DependencyUpdateInput } from "@repopulse/notifications";
-import { DEPS_QUEUE_NAMES } from "@repopulse/queue";
+import { DEPS_QUEUE_NAMES, depsNotifyJobId } from "@repopulse/queue";
 import type { DepsNotifyJobData } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
@@ -31,7 +38,8 @@ type DepsNotifySkipReason =
   | "NOTIFICATION_LEVEL"
   | "MODE_CHANGED"
   | "PULL_REQUEST_GONE"
-  | "NOTHING_LEFT";
+  | "NOTHING_LEFT"
+  | "ALREADY_SENT";
 
 export type DepsNotifyOutcome =
   | { status: "SKIPPED"; reason: DepsNotifySkipReason }
@@ -240,6 +248,7 @@ const deliverNotification = async (params: {
   project: Pick<NotifyProject, "id" | "userId" | "fullName" | "owner" | "name">;
   updates: DependencyUpdateInput[];
   pullRequest: PullRequestPayload | null;
+  skip: (reason: DepsNotifySkipReason) => DepsNotifyOutcome;
   ctx: {
     queue: string;
     jobId: string | undefined;
@@ -248,23 +257,33 @@ const deliverNotification = async (params: {
     kind: DepsNotifyJobData["kind"];
   };
 }): Promise<DepsNotifyOutcome> => {
-  const { job, deps, rule, project, updates, pullRequest, ctx } = params;
+  const { job, deps, rule, project, updates, pullRequest, skip, ctx } = params;
   const { prisma } = deps;
   const { data } = job;
+  const deliveryKey = job.id ?? depsNotifyJobId(data);
+  const claim = await claimNotificationDelivery(prisma, deliveryKey);
+  if (claim === "ALREADY_SENT") {
+    return skip("ALREADY_SENT");
+  }
+  if (claim === "IN_PROGRESS") {
+    throw new Error(`Notification delivery ${deliveryKey} is already in progress`);
+  }
+
   const trimmedDestination = rule.destinationUrl?.trim();
   const needsUserEmail =
     rule.channel === "EMAIL_INSTANT" &&
     (trimmedDestination === undefined || trimmedDestination.length === 0);
-  const user = needsUserEmail
-    ? await prisma.user.findUnique({
-        where: { id: project.userId },
-        select: { email: true, name: true },
-      })
-    : null;
   const appBaseUrl = (deps.appBaseUrl ?? resolveAppBaseUrl()).replace(/\/+$/u, "");
   const dispatch = deps.dispatch ?? dispatchDependencyNotification;
   const label = `${project.fullName} ${data.kind}${pullRequest ? ` (${pullRequest.event})` : ""} via ${rule.channel} (rule ${rule.id})`;
+  let delivered = false;
   try {
+    const user = needsUserEmail
+      ? await prisma.user.findUnique({
+          where: { id: project.userId },
+          select: { email: true, name: true },
+        })
+      : null;
     const smtp =
       rule.channel === "EMAIL_INSTANT" ? toSmtpConfig(await loadSmtp(prisma, deps.loadSmtp)) : null;
     const result = await dispatch(
@@ -280,8 +299,15 @@ const deliverNotification = async (params: {
         rule: { id: rule.id, channel: rule.channel, destinationUrl: rule.destinationUrl },
         user: user ? { email: user.email, name: user.name } : null,
       },
-      { smtp, appBaseUrl, ...(deps.signal ? { signal: deps.signal } : {}) },
+      {
+        smtp,
+        appBaseUrl,
+        idempotencyKey: deliveryKey,
+        ...(deps.signal ? { signal: deps.signal } : {}),
+      },
     );
+    delivered = true;
+    await markNotificationDeliverySent(prisma, deliveryKey);
     const statusSuffix = result.status === undefined ? "" : ` (HTTP ${result.status})`;
     log.info(
       {
@@ -294,6 +320,16 @@ const deliverNotification = async (params: {
     );
     return { status: "SENT", channel: result.channel, destination: result.destination };
   } catch (error) {
+    if (!delivered) {
+      try {
+        await releaseNotificationDelivery(prisma, deliveryKey);
+      } catch (releaseError) {
+        log.warn(
+          { ...ctx, err: releaseError },
+          `${label}: could not release notification delivery claim`,
+        );
+      }
+    }
     if (error instanceof NotificationDeliveryError && error.permanent) {
       log.warn(
         { ...ctx, err: error },
@@ -366,7 +402,7 @@ export const processDepsNotify = async (
     ({ updates, pullRequest } = prPayload);
   }
 
-  return await deliverNotification({ job, deps, rule, project, updates, pullRequest, ctx });
+  return await deliverNotification({ job, deps, rule, project, updates, pullRequest, skip, ctx });
 };
 
 /** A stored password that can't be decrypted won't fix itself on retry. */

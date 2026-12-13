@@ -16,12 +16,19 @@ const InvalidRepositoryInputError = makeErrorClass("InvalidRepositoryInputError"
 const currentUser = { id: "u1", githubAccessTokenEncrypted: "enc(ghp_test)" };
 
 const prisma = {
-  repository: { findMany: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
+  repository: { findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), updateMany: vi.fn() },
   release: { createMany: vi.fn(), findMany: vi.fn(), count: vi.fn() },
-  userSubscription: { upsert: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  userSubscription: {
+    upsert: vi.fn(),
+    findFirst: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    deleteMany: vi.fn(),
+  },
   tag: { findMany: vi.fn() },
   subscriptionTag: { createMany: vi.fn() },
   userReleaseState: { createMany: vi.fn(), deleteMany: vi.fn() },
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(async (arg: unknown) => {
     if (typeof arg === "function") {
       return (arg as (tx: typeof prisma) => unknown)(prisma);
@@ -90,9 +97,12 @@ describe("repository actions", () => {
     needsPathImport.mockReturnValue(false);
     syncCommitStates.mockResolvedValue({ matching: 0, unread: [], read: [], prune: [] });
     prisma.repository.findMany.mockResolvedValue([]);
+    prisma.repository.findUnique.mockResolvedValue(baseRepoState);
     prisma.repository.upsert.mockResolvedValue(baseRepoState);
     prisma.repository.updateMany.mockResolvedValue({ count: 1 });
     prisma.userSubscription.upsert.mockResolvedValue({ id: "sub1" });
+    prisma.userSubscription.deleteMany.mockResolvedValue({ count: 1 });
+    prisma.$queryRaw.mockResolvedValue([]);
     prisma.release.findMany.mockResolvedValue([{ id: "rel1" }, { id: "rel2" }]);
     prisma.release.count.mockResolvedValue(2);
     validateAndFetchRepo.mockResolvedValue({
@@ -293,20 +303,29 @@ describe("repository actions", () => {
       expect(prisma.release.findMany).not.toHaveBeenCalled();
       expect(prisma.userReleaseState.createMany).not.toHaveBeenCalled();
     });
+
+    it("maps P2002 unique constraint errors to CONFLICT", async () => {
+      prisma.userSubscription.upsert.mockRejectedValueOnce({ code: "P2002" });
+      const result = await addRepositoryAction({
+        repoUrlOrSlug: "acme/web",
+        includePrereleases: false,
+        tagIds: [],
+      });
+      expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
+    });
   });
 
   describe("updateTrackModeAction", () => {
-    it("returns NOT_FOUND for another user's subscription", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce(null);
+    it("locks with FOR UPDATE and returns NOT_FOUND for another user's subscription", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([]);
       const result = await updateTrackModeAction({
         subscriptionId: "sub-other",
         trackMode: "RELEASES",
         trackPaths: false,
       });
       expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-      expect(prisma.userSubscription.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: "sub-other", userId: "u1" } }),
-      );
+      const [lockCall] = prisma.$queryRaw.mock.calls;
+      expect(((lockCall?.[0] as string[] | undefined) ?? []).join("")).toContain("FOR UPDATE");
     });
 
     it("rejects trackMode NONE with trackPaths false", async () => {
@@ -316,16 +335,17 @@ describe("repository actions", () => {
         trackPaths: false,
       });
       expect(result).toMatchObject({ ok: false, error: { code: "INVALID_INPUT" } });
-      expect(prisma.userSubscription.findFirst).not.toHaveBeenCalled();
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
     });
 
     it("falls back to stored watchedPaths when input.watchedPaths is omitted", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce({
-        id: "sub1",
-        repositoryId: "repo1",
-        watchedPaths: ["docs", "apps/web"],
-        repository: baseRepoState,
-      });
+      prisma.$queryRaw.mockResolvedValueOnce([
+        {
+          id: "sub1",
+          repositoryId: "repo1",
+          watchedPaths: ["docs", "apps/web"],
+        },
+      ]);
       needsPathImport.mockReturnValueOnce(true);
 
       const result = await updateTrackModeAction({
@@ -351,11 +371,20 @@ describe("repository actions", () => {
   });
 
   describe("removeSubscriptionAction", () => {
-    it("returns NOT_FOUND when subscription does not belong to the user", async () => {
+    it("returns NOT_FOUND when subscription does not belong to the user or was concurrently deleted", async () => {
       prisma.userSubscription.findFirst.mockResolvedValueOnce(null);
       const result = await removeSubscriptionAction({ subscriptionId: "sub-other" });
       expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.userSubscription.deleteMany).not.toHaveBeenCalled();
+
+      prisma.userSubscription.findFirst.mockResolvedValueOnce({
+        id: "sub1",
+        repositoryId: "repo1",
+      });
+      prisma.userSubscription.deleteMany.mockResolvedValueOnce({ count: 0 });
+      const concurrent = await removeSubscriptionAction({ subscriptionId: "sub1" });
+      expect(concurrent).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(prisma.userReleaseState.deleteMany).not.toHaveBeenCalled();
     });
 
     it("deletes only the user's release states and subscription row in a transaction", async () => {
@@ -363,15 +392,17 @@ describe("repository actions", () => {
         id: "sub1",
         repositoryId: "repo1",
       });
+      prisma.userSubscription.deleteMany.mockResolvedValueOnce({ count: 1 });
       prisma.userReleaseState.deleteMany.mockResolvedValueOnce({ count: 3 });
-      prisma.userSubscription.delete.mockResolvedValueOnce({ id: "sub1" });
 
       const result = await removeSubscriptionAction({ subscriptionId: "sub1" });
       expect(result).toStrictEqual({ ok: true, data: { subscriptionId: "sub1" } });
+      expect(prisma.userSubscription.deleteMany).toHaveBeenCalledWith({
+        where: { id: "sub1", userId: "u1" },
+      });
       expect(prisma.userReleaseState.deleteMany).toHaveBeenCalledWith({
         where: { userId: "u1", release: { repositoryId: "repo1" } },
       });
-      expect(prisma.userSubscription.delete).toHaveBeenCalledWith({ where: { id: "sub1" } });
     });
   });
 
@@ -455,25 +486,26 @@ describe("repository actions", () => {
       expect(prisma.userSubscription.findFirst).not.toHaveBeenCalled();
     });
 
-    it("returns NOT_FOUND for another user's subscription", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce(null);
+    it("locks with FOR UPDATE and returns NOT_FOUND for another user's subscription", async () => {
+      prisma.$queryRaw.mockResolvedValueOnce([]);
       const result = await updateSubscriptionSettingsAction({
         subscriptionId: "sub-other",
         isPinned: true,
       });
       expect(result).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-      expect(prisma.userSubscription.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: "sub-other", userId: "u1" } }),
-      );
+      const [lockCall] = prisma.$queryRaw.mock.calls;
+      expect(((lockCall?.[0] as string[] | undefined) ?? []).join("")).toContain("FOR UPDATE");
     });
 
     it("seeds unread states for pre-releases when toggling includePrereleases from false to true", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce({
-        id: "sub1",
-        repositoryId: "repo1",
-        trackMode: "RELEASES",
-        includePrereleases: false,
-      });
+      prisma.$queryRaw.mockResolvedValueOnce([
+        {
+          id: "sub1",
+          repositoryId: "repo1",
+          trackMode: "RELEASES",
+          includePrereleases: false,
+        },
+      ]);
       prisma.userSubscription.update.mockResolvedValueOnce({
         ...updatedRow,
         includePrereleases: true,
@@ -498,12 +530,14 @@ describe("repository actions", () => {
     });
 
     it("deletes unread pre-release states (preserving read and commit states) when toggling includePrereleases from true to false", async () => {
-      prisma.userSubscription.findFirst.mockResolvedValueOnce({
-        id: "sub1",
-        repositoryId: "repo1",
-        trackMode: "TAGS_AND_COMMITS",
-        includePrereleases: true,
-      });
+      prisma.$queryRaw.mockResolvedValueOnce([
+        {
+          id: "sub1",
+          repositoryId: "repo1",
+          trackMode: "TAGS_AND_COMMITS",
+          includePrereleases: true,
+        },
+      ]);
       prisma.userSubscription.update.mockResolvedValueOnce({
         ...updatedRow,
         includePrereleases: false,

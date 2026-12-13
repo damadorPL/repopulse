@@ -1,7 +1,13 @@
 import { UnrecoverableError } from "bullmq";
 import type { Job } from "bullmq";
 
-import { loadSmtpSettings, SmtpPasswordUnreadableError } from "@repopulse/db";
+import {
+  claimNotificationDelivery,
+  loadSmtpSettings,
+  markNotificationDeliverySent,
+  releaseNotificationDelivery,
+  SmtpPasswordUnreadableError,
+} from "@repopulse/db";
 import type { DecryptedSmtpSettings, PrismaClient } from "@repopulse/db";
 import {
   dispatchNotification,
@@ -9,7 +15,7 @@ import {
   NotificationDeliveryError,
   toSmtpConfig,
 } from "@repopulse/notifications";
-import { QUEUE_NAMES } from "@repopulse/queue";
+import { notificationJobId, QUEUE_NAMES } from "@repopulse/queue";
 import type { NotificationJobData } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
@@ -30,7 +36,8 @@ type NotificationSkipReason =
   | "SNOOZED"
   /** The subscription's notification level was lowered after the fan-out queued the job. */
   | "NOTIFICATION_LEVEL"
-  | "UNSUPPORTED_CHANNEL";
+  | "UNSUPPORTED_CHANNEL"
+  | "ALREADY_SENT";
 
 export type NotificationOutcome =
   | { status: "SKIPPED"; reason: NotificationSkipReason }
@@ -183,6 +190,15 @@ export const processNotification = async (
     return skip(subscriptionSkip);
   }
 
+  const deliveryId = job.id ?? notificationJobId(ruleId, releaseId);
+  const claim = await claimNotificationDelivery(deps.prisma, deliveryId);
+  if (claim === "ALREADY_SENT") {
+    return skip("ALREADY_SENT");
+  }
+  if (claim === "IN_PROGRESS") {
+    throw new Error(`Delivery ${deliveryId} is already in progress`);
+  }
+
   const dispatch = deps.dispatch ?? dispatchNotification;
   const label = `${release.repository.fullName} ${release.tagName} via ${rule.channel} (rule ${ruleId})`;
   try {
@@ -192,8 +208,16 @@ export const processNotification = async (
         : null;
     const result = await dispatch(
       { rule, release, repository: release.repository, user },
-      { smtp, ...(deps.signal ? { signal: deps.signal } : {}) },
+      { smtp, idempotencyKey: deliveryId, ...(deps.signal ? { signal: deps.signal } : {}) },
     );
+    try {
+      await markNotificationDeliverySent(deps.prisma, deliveryId);
+    } catch (markError) {
+      log.error(
+        { ...ctx, repositoryId: release.repositoryId, deliveryId, err: markError },
+        `${label}: delivered, but could not mark NotificationDelivery ${deliveryId} as SENT`,
+      );
+    }
     const hasStatus = result.status !== undefined && result.status !== 0;
     log.info(
       {
@@ -207,6 +231,7 @@ export const processNotification = async (
     );
     return { status: "SENT", channel: result.channel, destination: result.destination };
   } catch (error) {
+    await releaseNotificationDelivery(deps.prisma, deliveryId).catch(() => {});
     if (error instanceof NotificationDeliveryError && error.permanent) {
       log.warn(
         { ...ctx, repositoryId: release.repositoryId, err: error },

@@ -138,4 +138,27 @@ describe("dependency notification outbox", () => {
     ]);
     expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
   });
+
+  it("re-drains when another caller invokes flushNotificationOutbox while a flush is in flight", async () => {
+    const { db, prisma, queue } = setup();
+    await storeNotificationIntents(db, [data]);
+    const { promise: pendingAddBulk, resolve: resolveAddBulk } = Promise.withResolvers<never[]>();
+    queue.addBulk.mockImplementationOnce(async () => await pendingAddBulk);
+
+    const first = flushNotificationOutbox(db, queue);
+    await vi.waitFor(() => {
+      expect(queue.addBulk).toHaveBeenCalledOnce();
+    });
+
+    const secondData: DepsNotifyJobData = { ...data, scanId: "scan2", updateIds: ["update2"] };
+    await storeNotificationIntents(db, [secondData]);
+    const second = flushNotificationOutbox(db, queue);
+
+    resolveAddBulk([]);
+    const [count1, count2] = await Promise.all([first, second]);
+    expect(count1).toBe(2);
+    expect(count2).toBe(2);
+    expect(queue.addBulk).toHaveBeenCalledTimes(2);
+    expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
+  });
 });

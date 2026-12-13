@@ -30,13 +30,20 @@ const prismaWithTxTracking = new Proxy(prisma, {
   get(target, prop) {
     if (prop === "$transaction") {
       return async (
-        fn: (tx: Prisma.TransactionClient) => Promise<unknown>,
-        options?: Parameters<typeof prisma.$transaction>[1],
-      ) =>
-        await target.$transaction(
-          async (tx) => await txStorage.run(tx, async () => await fn(tx)),
-          options,
+        arg: ((tx: Prisma.TransactionClient) => Promise<unknown>) | Prisma.PrismaPromise<unknown>[],
+        ...rest: unknown[]
+      ) => {
+        if (Array.isArray(arg)) {
+          return await target.$transaction(
+            arg,
+            ...(rest as [Parameters<typeof prisma.$transaction>[1]?]),
+          );
+        }
+        return await target.$transaction(
+          async (tx) => await txStorage.run(tx, async () => await arg(tx)),
+          ...(rest as [Parameters<typeof prisma.$transaction>[1]?]),
         );
+      };
     }
     const value: unknown = Reflect.get(target, prop, target);
     if (typeof value === "function") {
@@ -112,6 +119,11 @@ const createAuth = () => {
       provider: "postgresql",
       transaction: true,
     }),
+    account: {
+      accountLinking: {
+        enabled: false,
+      },
+    },
     session: {
       cookieCache: {
         enabled: true,
@@ -144,21 +156,20 @@ const createAuth = () => {
       user: {
         create: {
           async before(_user, context) {
-            const { token: inviteToken, cookieStore } = await readInviteCookieSafely();
-            const decision = await admitNewGitHubUser(inviteToken, txStorage.getStore());
+            const tx = txStorage.getStore();
+            if (!tx) {
+              throw new APIError("INTERNAL_SERVER_ERROR", {
+                code: "INTERNAL_ERROR",
+                message: "Sign-up requires a database transaction.",
+              });
+            }
+            const { token: inviteToken } = await readInviteCookieSafely();
+            const decision = await admitNewGitHubUser(inviteToken, tx);
             if (!decision.admitted) {
               throw new APIError("FORBIDDEN", {
                 code: decision.errorCode,
                 message: decision.errorCode,
               });
-            }
-            if (cookieStore) {
-              // Single-use either way; best effort, since the cookie expires within the hour anyway.
-              try {
-                cookieStore.delete(INVITE_COOKIE);
-              } catch {
-                // Cookie writes may be unavailable here; the short-lived cookie expires itself.
-              }
             }
             if (
               decision.claimedInviteTokenHash !== null &&
@@ -171,6 +182,17 @@ const createAuth = () => {
               return;
             }
             return { data: { isSuperAdmin: true } };
+          },
+          async after() {
+            const { token, cookieStore } = await readInviteCookieSafely();
+            if (cookieStore && token !== undefined) {
+              // Single-use: clear after commit so rolled-back signups don't lose the invite cookie.
+              try {
+                cookieStore.delete(INVITE_COOKIE);
+              } catch {
+                // Cookie writes may be unavailable here; the short-lived cookie expires itself.
+              }
+            }
           },
         },
       },

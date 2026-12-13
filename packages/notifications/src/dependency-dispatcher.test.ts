@@ -105,6 +105,16 @@ describe(dispatchDependencyNotification, () => {
     };
     expect(body.event).toBe("dependencies.pull_request");
     expect(body.pullRequest.number).toBe(3);
+
+    await dispatchDependencyNotification(input("CUSTOM_WEBHOOK", "https://example.com/hook"), {
+      env: {},
+      appBaseUrl: "https://pulse.example.com",
+      idempotencyKey: "deps-notify-r1-s1",
+      sendWebhook,
+    });
+    const [idempotentReq] = getCall(sendWebhook, 3);
+    expect(idempotentReq.headers["Idempotency-Key"]).toBe("deps-notify-r1-s1");
+    expect(idempotentReq.headers["X-RepoPulse-Delivery"]).toBe("deps-notify-r1-s1");
   });
 
   it("passes the SSRF policy from the environment", async () => {

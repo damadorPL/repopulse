@@ -14,6 +14,7 @@ DECLARE
   v_pass text := current_setting('repopulse.app_password');
   v_db   text := current_database();
 BEGIN
+  PERFORM pg_advisory_xact_lock(724512, 2);
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_user) THEN
     EXECUTE format(
       'ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD %L',

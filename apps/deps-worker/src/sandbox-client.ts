@@ -80,6 +80,28 @@ export interface SandboxClientOptions {
   timeoutMs?: number;
 }
 
+const DEFAULT_BUSY_RETRY_AFTER_SECONDS = 10;
+
+const parseRetryAfterSeconds = (
+  response: Response,
+  fallback = DEFAULT_BUSY_RETRY_AFTER_SECONDS,
+): number => {
+  const raw = response.headers.get("retry-after")?.trim();
+  if (raw === undefined || raw.length === 0) {
+    return fallback;
+  }
+  if (/^\d+$/u.test(raw)) {
+    const seconds = Number(raw);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : fallback;
+  }
+  const dateMs = Date.parse(raw);
+  if (Number.isFinite(dateMs)) {
+    const diffSec = Math.ceil((dateMs - Date.now()) / 1000);
+    return diffSec > 0 ? diffSec : fallback;
+  }
+  return fallback;
+};
+
 const withTimeout = (ms: number, signal?: AbortSignal): AbortSignal => {
   const timeout = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -129,7 +151,7 @@ export const createSandboxClient = (options: SandboxClientOptions): SandboxClien
         json = JSON.parse(text);
       } catch {
         if (response.status === 503) {
-          throw new SandboxBusyError();
+          throw new SandboxBusyError(parseRetryAfterSeconds(response));
         }
         throw new SandboxUnavailableError(
           `The lockfile sandbox answered HTTP ${response.status} without a valid body.`,
@@ -138,7 +160,7 @@ export const createSandboxClient = (options: SandboxClientOptions): SandboxClien
       const result = lockResponseSchema.safeParse(json);
       if (!result.success) {
         if (response.status === 503) {
-          throw new SandboxBusyError();
+          throw new SandboxBusyError(parseRetryAfterSeconds(response));
         }
         throw new SandboxUnavailableError(
           `The lockfile sandbox answered HTTP ${response.status} outside the contract.`,
@@ -147,7 +169,7 @@ export const createSandboxClient = (options: SandboxClientOptions): SandboxClien
       const { data } = result;
       if (!data.ok) {
         if (data.code === "BUSY") {
-          throw new SandboxBusyError();
+          throw new SandboxBusyError(parseRetryAfterSeconds(response));
         }
         throw new SandboxLockError(data.code, USER_MESSAGES[data.code], data.stderrTail);
       }

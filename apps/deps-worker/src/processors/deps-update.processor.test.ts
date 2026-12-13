@@ -9,8 +9,9 @@ import {
 } from "@repopulse/github";
 import type { DepsUpdateJobData } from "@repopulse/queue";
 
-import { SandboxLockError } from "../sandbox-client.js";
+import { SandboxBusyError, SandboxLockError } from "../sandbox-client.js";
 import type { SandboxClient } from "../sandbox-client.js";
+import { flushNotificationOutbox } from "../notification-outbox.js";
 import { createFakeGitHub } from "../testing/fake-github.js";
 import { createFakePrisma, seed } from "../testing/fake-prisma.js";
 import type { FakePrisma } from "../testing/fake-prisma.js";
@@ -1001,6 +1002,353 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
   });
 });
 
+describe("processDepsUpdate: Phase 2 concurrency & reliability regressions", () => {
+  it("stores PR notification intents in the outbox transaction and uses edited-<number> dedupKey", async () => {
+    const { deps, prisma, github, queues } = setup();
+    queues.notifyQueue.addBulk.mockRejectedValueOnce(new Error("Redis unavailable"));
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
+    expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(1);
+
+    await flushNotificationOutbox(deps.prisma, deps.notifyQueue);
+    expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
+
+    github.push(BRANCH, { "README.md": "human commit" });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "EDITED",
+      number: 1,
+    });
+    expect(notifyJobs(queues)).toContainEqual(
+      expect.objectContaining({ event: "edited", dedupKey: "edited-1" }),
+    );
+  });
+
+  it("aborts cleanly when an OPEN PR transitions to CLOSED/MERGED/EDITED during sandbox execution or RefUpdateConflictError retry", async () => {
+    // Case 1: transition during sandbox execution
+    let sandboxGateTriggered = false;
+    const npmPkg = `{\n  "name": "widget",\n  "dependencies": {\n    "left-pad": "^1.0.0"\n  }\n}\n`;
+    const npmLock = (ver: string) =>
+      `${JSON.stringify({
+        name: "widget",
+        lockfileVersion: 3,
+        requires: true,
+        packages: {
+          "": { name: "widget", dependencies: { "left-pad": "^1.0.0" } },
+          "node_modules/left-pad": { version: ver },
+        },
+      })}\n`;
+    const ctx1 = setup({
+      files: { "package.json": npmPkg, "package-lock.json": npmLock("1.0.0") },
+      registry: fakeRegistry({ "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40)] }),
+      sandbox: {
+        health: async () => null,
+        lock: async () => {
+          sandboxGateTriggered = true;
+          firstRow(ctx1.prisma.dependencyPullRequest.rows).state = "CLOSED";
+          return { path: "package-lock.json", text: npmLock("1.3.0") };
+        },
+      },
+    });
+    seedRows(
+      ctx1.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+    ctx1.prisma.dependencyPullRequest.rows.push({
+      id: "pr1",
+      projectId: "p1",
+      groupKey: "all",
+      branch: BRANCH,
+      number: 1,
+      htmlUrl: "https://github.com/acme/widget/pull/1",
+      state: "OPEN",
+      headSha: "old-sha",
+      targets: ["package.json#left-pad@1.2.0"],
+    });
+    await expect(processDepsUpdate(updateJob(), ctx1.deps)).resolves.toStrictEqual({
+      status: "NOTHING_TO_DO",
+    });
+    expect(sandboxGateTriggered).toBeTruthy();
+    expect(commits(ctx1.github)).toStrictEqual([]);
+
+    // Case 2: transition before RefUpdateConflictError retry
+    const ctx2 = setup();
+    await processDepsUpdate(updateJob(), ctx2.deps);
+    ctx2.deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+    vi.spyOn(ctx2.github.raw, "commitFiles").mockImplementationOnce(async () => {
+      firstRow(ctx2.prisma.dependencyPullRequest.rows).state = "MERGED";
+      throw new RefUpdateConflictError("refs/heads/repopulse/deps/all", 422, "conflict");
+    });
+    await expect(processDepsUpdate(updateJob(), ctx2.deps)).resolves.toStrictEqual({
+      status: "NOTHING_TO_DO",
+    });
+    expect(ctx2.github.prs).toHaveLength(1);
+  });
+
+  it("reconciles instead of resurrecting an OPEN PR already closed or merged on GitHub", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+    github.closePr(1);
+    deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "CLOSED",
+      number: 1,
+    });
+    expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("CLOSED");
+    expect(firstRow(prisma.dependencyUpdate.rows)).toMatchObject({
+      status: "DISMISSED",
+      targetVersion: "2.32.3",
+    });
+    expect(commits(github)).toHaveLength(1);
+    expect(github.prs).toHaveLength(1);
+  });
+
+  it("skips closePullRequest and reconciles directly in closeEmptyGroup when PR was already merged on GitHub", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+    github.mergePr(1);
+    const closeSpy = vi.spyOn(github.raw, "closePullRequest");
+    deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "MERGED",
+      number: 1,
+    });
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
+      state: "MERGED",
+      closedAt: NOW,
+    });
+  });
+
+  it("sets openedAt and emits opened when recovering a new PR over a previously CLOSED PR row", async () => {
+    const { deps, prisma, github, queues } = setup();
+    const oldOpenedAt = new Date("2026-09-01T00:00:00Z");
+    await processDepsUpdate(updateJob(), deps);
+    const prRow = firstRow(prisma.dependencyPullRequest.rows);
+    prRow.state = "CLOSED";
+    prRow.openedAt = oldOpenedAt;
+    prRow.closedAt = new Date("2026-09-02T00:00:00Z");
+    github.closePr(1);
+    queues.notifyQueue.addBulk.mockClear();
+
+    // New target creates PR #2, then DB fails before persisting PR #2.
+    deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+    const origUpsert = prisma.dependencyPullRequest.upsert;
+    vi.spyOn(prisma.dependencyPullRequest, "upsert")
+      .mockRejectedValueOnce(new Error("Database unavailable"))
+      .mockImplementation(origUpsert);
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Database unavailable");
+
+    // Recovery run sees recovered=true with pr.created=false on GitHub PR #2, yet prRow.state was CLOSED.
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "OPENED",
+      number: 2,
+    });
+    expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
+      state: "OPEN",
+      number: 2,
+      openedAt: NOW,
+    });
+    expect(notifyJobs(queues)).toContainEqual(expect.objectContaining({ event: "opened" }));
+  });
+
+  it("does not shortcut via treeHasContent when a previously targeted manifest is no longer planned", async () => {
+    const ctx = setup({
+      files: {
+        "a/requirements.txt": "requests==2.31.0\n",
+        "b/requirements.txt": "flask==3.0.0\n",
+      },
+      registry: fakeRegistry({
+        "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40)],
+        "PYPI:flask": [version("3.0.0", 300), version("3.1.0", 40)],
+      }),
+    });
+    ctx.prisma.dependencyManifest.rows.push(
+      {
+        id: "m1",
+        projectId: "p1",
+        path: "a/requirements.txt",
+        packageManager: "PIP",
+        ecosystem: "PYPI",
+        lockfilePath: null,
+        workspaceRoot: null,
+        blobSha: "x1",
+        dependencyCount: 1,
+        warnings: [],
+      },
+      {
+        id: "m2",
+        projectId: "p1",
+        path: "b/requirements.txt",
+        packageManager: "PIP",
+        ecosystem: "PYPI",
+        lockfilePath: null,
+        workspaceRoot: null,
+        blobSha: "x2",
+        dependencyCount: 1,
+        warnings: [],
+      },
+    );
+    ctx.prisma.dependencyUpdate.rows.push(
+      {
+        id: "d1",
+        projectId: "p1",
+        manifestId: "m1",
+        name: "requests",
+        kind: "PROD",
+        group: "",
+        status: "OUTDATED",
+        declared: "==2.31.0",
+        currentVersion: "2.31.0",
+        targetVersion: "2.32.3",
+        level: "MINOR",
+      },
+      {
+        id: "d2",
+        projectId: "p1",
+        manifestId: "m2",
+        name: "flask",
+        kind: "PROD",
+        group: "",
+        status: "OUTDATED",
+        declared: "==3.0.0",
+        currentVersion: "3.0.0",
+        targetVersion: "3.1.0",
+        level: "MINOR",
+      },
+    );
+
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["a/requirements.txt", "b/requirements.txt"],
+    });
+
+    // Now flask is no longer outdated (only a/requirements.txt is planned), while branch still has b/requirements.txt edited.
+    ctx.deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40)],
+      "PYPI:flask": [version("3.0.0", 300)],
+    });
+    const treeCheckSpy = vi.spyOn(ctx.github.raw, "treeHasContent");
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "UPDATED",
+      files: ["a/requirements.txt"],
+    });
+    expect(treeCheckSpy).not.toHaveBeenCalled();
+    expect(commits(ctx.github)).toHaveLength(2);
+    expect(ctx.github.files(BRANCH)["b/requirements.txt"]).toBe("flask==3.0.0\n");
+  });
+
+  it("aborts force-push and marks EDITED if a human pushes between inspectBranch and writeRef", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+    const botHead = github.branches.get(BRANCH);
+
+    deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+    const origUpsertIntent = prisma.dependencyBranchWriteIntent.upsert;
+    vi.spyOn(prisma.dependencyBranchWriteIntent, "upsert").mockImplementationOnce(async (args) => {
+      const res = await origUpsertIntent(args);
+      // Human pushes to branch right after onPrepared writes the intent and before writeRef!
+      github.push(BRANCH, { "README.md": "mid-flight human push" });
+      return res;
+    });
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "EDITED",
+      number: 1,
+    });
+    expect(github.branches.get(BRANCH)).not.toBe(botHead);
+    expect(github.files(BRANCH)["README.md"]).toBe("mid-flight human push");
+    expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
+    expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
+  });
+
+  it("pauses updateQueue via RateLimitError on SandboxBusyError without emitting FAILED SSE", async () => {
+    const PACKAGE_JSON = `{\n  "name": "widget",\n  "dependencies": {\n    "left-pad": "^1.0.0"\n  }\n}\n`;
+    const lock = JSON.stringify({
+      name: "widget",
+      lockfileVersion: 3,
+      requires: true,
+      packages: {
+        "": { name: "widget", dependencies: { "left-pad": "^1.0.0" } },
+        "node_modules/left-pad": { version: "1.0.0" },
+      },
+    });
+    const ctx = setup({
+      files: { "package.json": PACKAGE_JSON, "package-lock.json": lock },
+      registry: fakeRegistry({ "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40)] }),
+      sandbox: {
+        health: async () => null,
+        lock: async () => {
+          throw new SandboxBusyError(25);
+        },
+      },
+    });
+    seedRows(
+      ctx.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+    await expect(
+      processDepsUpdate(
+        job({ projectId: "p1", groupKey: "all", trigger: "manual" }, 2, 3),
+        ctx.deps,
+      ),
+    ).rejects.toMatchObject({
+      name: "RateLimitError",
+    });
+    expect(ctx.queues.updateQueue.rateLimit).toHaveBeenCalledWith(25_000);
+    expect(published(ctx.queues.redis)).toStrictEqual([]);
+  });
+
+  it("guards revokePullRequestMode against concurrent revocation so access_lost notifies once", async () => {
+    const { deps, prisma, github, queues } = setup();
+    github.state.permissions.set("dev", "read");
+    vi.spyOn(prisma.dependencyProject, "updateMany").mockResolvedValueOnce({ count: 0 });
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("notify-only");
+    expect(prisma.dependencyPrOwner.rows).toHaveLength(1);
+    expect(notifyJobs(queues)).toStrictEqual([]);
+  });
+});
+
 describe(workspaceFilePaths, () => {
   it("lists workspace manifests under the lockfile directory, skipping vendored directories", () => {
     const entries = [
@@ -1189,5 +1537,352 @@ describe("pnpm catalog updates", () => {
 
     const outcome = await processDepsUpdate(updateJob(), ctx.deps);
     expect(outcome).toStrictEqual({ status: "NOTHING_TO_DO" });
+  });
+});
+
+describe("processDepsUpdate: Phase 2 concurrency & reliability regressions", () => {
+  it("stores PR notification intents in the outbox transaction and uses edited-<number> dedupKey", async () => {
+    const { deps, prisma, github, queues } = setup();
+    queues.notifyQueue.addBulk.mockRejectedValueOnce(new Error("Redis unavailable"));
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({ status: "OPENED" });
+    expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(1);
+
+    await flushNotificationOutbox(deps.prisma, deps.notifyQueue);
+    expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
+
+    github.push(BRANCH, { "README.md": "human commit" });
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "EDITED",
+      number: 1,
+    });
+    expect(notifyJobs(queues)).toContainEqual(
+      expect.objectContaining({ event: "edited", dedupKey: "edited-1" }),
+    );
+  });
+
+  it("aborts cleanly when an OPEN PR transitions to CLOSED/MERGED/EDITED during sandbox execution or RefUpdateConflictError retry", async () => {
+    // Case 1: transition during sandbox execution
+    let sandboxGateTriggered = false;
+    const npmPkg = `{\n  "name": "widget",\n  "dependencies": {\n    "left-pad": "^1.0.0"\n  }\n}\n`;
+    const npmLock = (ver: string) =>
+      `${JSON.stringify({
+        name: "widget",
+        lockfileVersion: 3,
+        requires: true,
+        packages: {
+          "": { name: "widget", dependencies: { "left-pad": "^1.0.0" } },
+          "node_modules/left-pad": { version: ver },
+        },
+      })}\n`;
+    const ctx1 = setup({
+      files: { "package.json": npmPkg, "package-lock.json": npmLock("1.0.0") },
+      registry: fakeRegistry({ "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40)] }),
+      sandbox: {
+        health: async () => null,
+        lock: async () => {
+          sandboxGateTriggered = true;
+          firstRow(ctx1.prisma.dependencyPullRequest.rows).state = "CLOSED";
+          return { path: "package-lock.json", text: npmLock("1.3.0") };
+        },
+      },
+    });
+    seedRows(
+      ctx1.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+    ctx1.prisma.dependencyPullRequest.rows.push({
+      id: "pr1",
+      projectId: "p1",
+      groupKey: "all",
+      branch: BRANCH,
+      number: 1,
+      htmlUrl: "https://github.com/acme/widget/pull/1",
+      state: "OPEN",
+      headSha: "old-sha",
+      targets: ["package.json#left-pad@1.2.0"],
+    });
+    await expect(processDepsUpdate(updateJob(), ctx1.deps)).resolves.toStrictEqual({
+      status: "NOTHING_TO_DO",
+    });
+    expect(sandboxGateTriggered).toBeTruthy();
+    expect(commits(ctx1.github)).toStrictEqual([]);
+
+    // Case 2: transition before RefUpdateConflictError retry
+    const ctx2 = setup();
+    await processDepsUpdate(updateJob(), ctx2.deps);
+    ctx2.deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+    vi.spyOn(ctx2.github.raw, "commitFiles").mockImplementationOnce(async () => {
+      firstRow(ctx2.prisma.dependencyPullRequest.rows).state = "MERGED";
+      throw new RefUpdateConflictError("refs/heads/repopulse/deps/all", 422, "conflict");
+    });
+    await expect(processDepsUpdate(updateJob(), ctx2.deps)).resolves.toStrictEqual({
+      status: "NOTHING_TO_DO",
+    });
+    expect(ctx2.github.prs).toHaveLength(1);
+  });
+
+  it("reconciles instead of resurrecting an OPEN PR already closed or merged on GitHub", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+    github.closePr(1);
+    deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "CLOSED",
+      number: 1,
+    });
+    expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("CLOSED");
+    expect(firstRow(prisma.dependencyUpdate.rows)).toMatchObject({
+      status: "DISMISSED",
+      targetVersion: "2.32.3",
+    });
+    expect(commits(github)).toHaveLength(1);
+    expect(github.prs).toHaveLength(1);
+  });
+
+  it("skips closePullRequest and reconciles directly in closeEmptyGroup when PR was already merged on GitHub", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+    github.mergePr(1);
+    const closeSpy = vi.spyOn(github.raw, "closePullRequest");
+    deps.registry = fakeRegistry({ "PYPI:requests": [version("2.31.0", 300)] });
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "MERGED",
+      number: 1,
+    });
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
+      state: "MERGED",
+      closedAt: NOW,
+    });
+  });
+
+  it("sets openedAt and emits opened when recovering a new PR over a previously CLOSED PR row", async () => {
+    const { deps, prisma, github, queues } = setup();
+    const oldOpenedAt = new Date("2026-09-01T00:00:00Z");
+    await processDepsUpdate(updateJob(), deps);
+    const prRow = firstRow(prisma.dependencyPullRequest.rows);
+    prRow.state = "CLOSED";
+    prRow.openedAt = oldOpenedAt;
+    prRow.closedAt = new Date("2026-09-02T00:00:00Z");
+    github.closePr(1);
+    queues.notifyQueue.addBulk.mockClear();
+
+    // New target creates PR #2, then DB fails before persisting PR #2.
+    deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+    const origUpsert = prisma.dependencyPullRequest.upsert;
+    vi.spyOn(prisma.dependencyPullRequest, "upsert")
+      .mockRejectedValueOnce(new Error("Database unavailable"))
+      .mockImplementation(origUpsert);
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("Database unavailable");
+
+    // Recovery run sees recovered=true with pr.created=false on GitHub PR #2, yet prRow.state was CLOSED.
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "OPENED",
+      number: 2,
+    });
+    expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
+      state: "OPEN",
+      number: 2,
+      openedAt: NOW,
+    });
+    expect(notifyJobs(queues)).toContainEqual(expect.objectContaining({ event: "opened" }));
+  });
+
+  it("does not shortcut via treeHasContent when a previously targeted manifest is no longer planned", async () => {
+    const ctx = setup({
+      files: {
+        "a/requirements.txt": "requests==2.31.0\n",
+        "b/requirements.txt": "flask==3.0.0\n",
+      },
+      registry: fakeRegistry({
+        "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40)],
+        "PYPI:flask": [version("3.0.0", 300), version("3.1.0", 40)],
+      }),
+    });
+    ctx.prisma.dependencyManifest.rows.push(
+      {
+        id: "m1",
+        projectId: "p1",
+        path: "a/requirements.txt",
+        packageManager: "PIP",
+        ecosystem: "PYPI",
+        lockfilePath: null,
+        workspaceRoot: null,
+        blobSha: "x1",
+        dependencyCount: 1,
+        warnings: [],
+      },
+      {
+        id: "m2",
+        projectId: "p1",
+        path: "b/requirements.txt",
+        packageManager: "PIP",
+        ecosystem: "PYPI",
+        lockfilePath: null,
+        workspaceRoot: null,
+        blobSha: "x2",
+        dependencyCount: 1,
+        warnings: [],
+      },
+    );
+    ctx.prisma.dependencyUpdate.rows.push(
+      {
+        id: "d1",
+        projectId: "p1",
+        manifestId: "m1",
+        name: "requests",
+        kind: "PROD",
+        group: "",
+        status: "OUTDATED",
+        declared: "==2.31.0",
+        currentVersion: "2.31.0",
+        targetVersion: "2.32.3",
+        level: "MINOR",
+      },
+      {
+        id: "d2",
+        projectId: "p1",
+        manifestId: "m2",
+        name: "flask",
+        kind: "PROD",
+        group: "",
+        status: "OUTDATED",
+        declared: "==3.0.0",
+        currentVersion: "3.0.0",
+        targetVersion: "3.1.0",
+        level: "MINOR",
+      },
+    );
+
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["a/requirements.txt", "b/requirements.txt"],
+    });
+
+    // Now flask is no longer outdated (only a/requirements.txt is planned), while branch still has b/requirements.txt edited.
+    ctx.deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40)],
+      "PYPI:flask": [version("3.0.0", 300)],
+    });
+    const treeCheckSpy = vi.spyOn(ctx.github.raw, "treeHasContent");
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "UPDATED",
+      files: ["a/requirements.txt"],
+    });
+    expect(treeCheckSpy).not.toHaveBeenCalled();
+    expect(commits(ctx.github)).toHaveLength(2);
+    expect(ctx.github.files(BRANCH)["b/requirements.txt"]).toBe("flask==3.0.0\n");
+  });
+
+  it("aborts force-push and marks EDITED if a human pushes between inspectBranch and writeRef", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+    const botHead = github.branches.get(BRANCH);
+
+    deps.registry = fakeRegistry({
+      "PYPI:requests": [version("2.31.0"), version("2.33.0", 40, { sha256: [hex("c")] })],
+      "PYPI:flask": [version("3.0.0")],
+    });
+    const origUpsertIntent = prisma.dependencyBranchWriteIntent.upsert;
+    vi.spyOn(prisma.dependencyBranchWriteIntent, "upsert").mockImplementationOnce(async (args) => {
+      const res = await origUpsertIntent(args);
+      // Human pushes to branch right after onPrepared writes the intent and before writeRef!
+      github.push(BRANCH, { "README.md": "mid-flight human push" });
+      return res;
+    });
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toStrictEqual({
+      status: "EDITED",
+      number: 1,
+    });
+    expect(github.branches.get(BRANCH)).not.toBe(botHead);
+    expect(github.files(BRANCH)["README.md"]).toBe("mid-flight human push");
+    expect(firstRow(prisma.dependencyPullRequest.rows).state).toBe("EDITED");
+    expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
+  });
+
+  it("pauses updateQueue via RateLimitError on SandboxBusyError without emitting FAILED SSE", async () => {
+    const PACKAGE_JSON = `{\n  "name": "widget",\n  "dependencies": {\n    "left-pad": "^1.0.0"\n  }\n}\n`;
+    const lock = JSON.stringify({
+      name: "widget",
+      lockfileVersion: 3,
+      requires: true,
+      packages: {
+        "": { name: "widget", dependencies: { "left-pad": "^1.0.0" } },
+        "node_modules/left-pad": { version: "1.0.0" },
+      },
+    });
+    const ctx = setup({
+      files: { "package.json": PACKAGE_JSON, "package-lock.json": lock },
+      registry: fakeRegistry({ "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40)] }),
+      sandbox: {
+        health: async () => null,
+        lock: async () => {
+          throw new SandboxBusyError(25);
+        },
+      },
+    });
+    seedRows(
+      ctx.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+    await expect(
+      processDepsUpdate(
+        job({ projectId: "p1", groupKey: "all", trigger: "manual" }, 2, 3),
+        ctx.deps,
+      ),
+    ).rejects.toMatchObject({
+      name: "RateLimitError",
+    });
+    expect(ctx.queues.updateQueue.rateLimit).toHaveBeenCalledWith(25_000);
+    expect(published(ctx.queues.redis)).toStrictEqual([]);
+  });
+
+  it("guards revokePullRequestMode against concurrent revocation so access_lost notifies once", async () => {
+    const { deps, prisma, github, queues } = setup();
+    github.state.permissions.set("dev", "read");
+    vi.spyOn(prisma.dependencyProject, "updateMany").mockResolvedValueOnce({ count: 0 });
+    await expect(processDepsUpdate(updateJob(), deps)).rejects.toThrow("notify-only");
+    expect(prisma.dependencyPrOwner.rows).toHaveLength(1);
+    expect(notifyJobs(queues)).toStrictEqual([]);
   });
 });

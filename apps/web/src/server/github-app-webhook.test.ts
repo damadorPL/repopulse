@@ -53,7 +53,11 @@ const enqueueScan = vi.fn(async (_projectId: string) => {});
 const findProjectsOnBranch = vi.fn(async (githubRepoId: number, branch: string) =>
   projects
     .filter((p) => p.githubRepoId === githubRepoId && p.defaultBranch === branch)
-    .map(({ id, manifestPaths }) => ({ id, manifestPaths })),
+    .map(({ id, manifestPaths, lastScannedSha }) => ({
+      id,
+      manifestPaths,
+      lastScannedSha: lastScannedSha ?? null,
+    })),
 );
 const findPrOwnerProjectId = vi.fn(async (_githubRepoId: number) => prOwner);
 const loadSettings = vi.fn(async () => settings);
@@ -327,6 +331,61 @@ describe("github-app-webhook", () => {
       await expect(
         handleGitHubAppWebhook(delivery("push", push([{ modified: ["package.json"] }])), deps),
       ).rejects.toThrow("redis down");
+    });
+
+    it("skips projects whose lastScannedSha already matches payload.after", async () => {
+      const sha = "c".repeat(40);
+      projects[0] = { ...projects[0]!, lastScannedSha: sha };
+      const result = await handleGitHubAppWebhook(
+        delivery("push", push([{ modified: ["package.json"] }], { after: sha })),
+        deps,
+      );
+      expect(result).toStrictEqual({ status: 202, body: { queued: 1 } });
+      expect(enqueueScan).toHaveBeenCalledExactlyOnceWith("p-bob");
+    });
+
+    it("deduplicates by X-GitHub-Delivery and releases claimed pairs when enqueueScan fails", async () => {
+      const claimed = new Set<string>();
+      const claimDelivery = vi.fn(async (deliveryId: string, projectId: string) => {
+        const key = `${deliveryId}:${projectId}`;
+        if (claimed.has(key)) {
+          return false;
+        }
+        claimed.add(key);
+        return true;
+      });
+      const releaseDelivery = vi.fn(async (deliveryId: string, projectId: string) => {
+        claimed.delete(`${deliveryId}:${projectId}`);
+      });
+      const dedupDeps: WebhookDeps = { ...deps, claimDelivery, releaseDelivery };
+
+      const first = await handleGitHubAppWebhook(
+        delivery("push", push([{ modified: ["package.json"] }]), {
+          headers: { "x-github-delivery": "deliv-1" },
+        }),
+        dedupDeps,
+      );
+      expect(first).toStrictEqual({ status: 202, body: { queued: 2 } });
+
+      const replay = await handleGitHubAppWebhook(
+        delivery("push", push([{ modified: ["package.json"] }]), {
+          headers: { "x-github-delivery": "deliv-1" },
+        }),
+        dedupDeps,
+      );
+      expect(replay).toStrictEqual({ status: 204 });
+      expect(enqueueScan).toHaveBeenCalledTimes(2);
+
+      enqueueScan.mockRejectedValueOnce(new Error("redis hiccup"));
+      await expect(
+        handleGitHubAppWebhook(
+          delivery("push", push([{ modified: ["package.json"] }]), {
+            headers: { "x-github-delivery": "deliv-2" },
+          }),
+          dedupDeps,
+        ),
+      ).rejects.toThrow("redis hiccup");
+      expect(releaseDelivery).toHaveBeenCalledWith("deliv-2", "p-alice");
     });
   });
 

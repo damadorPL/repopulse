@@ -12,8 +12,11 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
+import type { Dirent } from "node:fs";
+import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
+import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { MAX_SANDBOX_BODY_BYTES } from "@repopulse/deps/limits";
@@ -236,6 +239,34 @@ export interface SandboxServer {
 }
 
 const isResponseClosed = (res: http.ServerResponse): boolean => res.closed;
+
+/** Removes orphaned `lock-*` temp directories left behind by a previous crashed sandbox run. */
+export const sweepOrphanedLockDirs = async (tmpRoot: string): Promise<number> => {
+  let entries: Dirent[];
+  try {
+    entries = await fs.readdir(tmpRoot, { withFileTypes: true });
+  } catch (error) {
+    log.warn({ tmpRoot, err: error }, "could not scan tmpRoot for orphaned lock directories");
+    return 0;
+  }
+  let removed = 0;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith("lock-")) {
+      continue;
+    }
+    const target = path.join(tmpRoot, entry.name);
+    try {
+      await fs.rm(target, { recursive: true, force: true });
+      removed += 1;
+    } catch (error) {
+      log.warn({ target, err: error }, "could not remove orphaned lock directory");
+    }
+  }
+  if (removed > 0) {
+    log.info({ tmpRoot, removed }, `removed ${removed} orphaned lock directory(ies)`);
+  }
+  return removed;
+};
 
 export const createSandboxServer = (options: SandboxServerOptions): SandboxServer => {
   const { config, tools } = options;

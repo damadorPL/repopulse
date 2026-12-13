@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { DependencyEcosystem, RegistryLookup } from "@repopulse/deps";
 import { RegistryUnavailableError } from "@repopulse/deps";
 import { GitHubRateLimitError } from "@repopulse/github";
 import type { DepsScanJobData } from "@repopulse/queue";
@@ -515,7 +516,12 @@ describe(processDepsScan, () => {
         .flatMap(([jobs]) => jobs)
         .filter((j) => (j.data as { kind: string }).kind === "pull_request");
       expect(prJobs.map((j) => j.data)).toStrictEqual([
-        expect.objectContaining({ ruleId: "r-deps", event: "edited", prId: "pr1" }),
+        expect.objectContaining({
+          ruleId: "r-deps",
+          event: "edited",
+          prId: "pr1",
+          dedupKey: "edited-1",
+        }),
       ]);
       await processDepsScan(scanJob(), deps);
       expect(
@@ -924,5 +930,186 @@ describe(processDepsScan, () => {
     github.mergePr(pr.number);
     await processDepsScan(scanJob(), deps);
     expect(prisma.dependencyBranchWriteIntent.rows).toStrictEqual([]);
+  });
+
+  it("commits notifiedAt on first-scan silent baseline so a post-commit retry does not send digests", async () => {
+    const { deps, prisma, queues } = setup();
+    vi.spyOn(prisma.dependencyPullRequest, "findMany").mockRejectedValueOnce(
+      new Error("Transient DB error after scan commit"),
+    );
+
+    await expect(processDepsScan(scanJob({ trigger: "add" }), deps)).rejects.toThrow(
+      "Transient DB error after scan commit",
+    );
+    expect(firstOf(prisma.dependencyProject.rows).lastScannedAt).toStrictEqual(NOW);
+    expect(requireRow(prisma, "requests").notifiedAt).toStrictEqual(NOW);
+
+    // Retry sees lastScannedAt != null, yet still emits 0 digests because notifiedAt was committed atomically.
+    await expect(processDepsScan(scanJob({ trigger: "add" }, 1), deps)).resolves.toMatchObject({
+      status: "SCANNED",
+      digests: 0,
+    });
+    expect(digestJobs(queues)).toHaveLength(0);
+  });
+
+  it("re-reads manifests and updates inside the transaction so concurrent dismissals during registry lookup are not clobbered", async () => {
+    const { deps, prisma } = setup({
+      project: { lastScannedAt: new Date("2026-10-01T00:00:00Z") },
+    });
+    await processDepsScan(scanJob(), deps);
+    expect(requireRow(prisma, "requests").status).toBe("OUTDATED");
+
+    const origRegistry = deps.registry;
+    deps.registry = vi.fn(
+      async (ecosystem: DependencyEcosystem, name: string): Promise<RegistryLookup> => {
+        const result = await origRegistry(ecosystem, name);
+        // Simulate a concurrent user dismissal while registry lookups are in flight.
+        const row = requireRow(prisma, "requests");
+        row.status = "DISMISSED";
+        row.targetVersion = "2.32.3";
+        return result;
+      },
+    );
+
+    await processDepsScan(scanJob(), deps);
+    expect(requireRow(prisma, "requests")).toMatchObject({
+      status: "DISMISSED",
+      targetVersion: "2.32.3",
+    });
+  });
+
+  it("claims digest rows atomically inside the transaction and excludes concurrently claimed rows", async () => {
+    const { deps, prisma, queues } = setup({
+      project: { lastScannedAt: new Date("2026-10-01T00:00:00Z") },
+      files: { "requirements.txt": "requests==2.31.0\nflask==2.0.0\n" },
+      registry: fakeRegistry({
+        "PYPI:requests": [version("2.31.0", 300), version("2.32.3", 40)],
+        "PYPI:flask": [version("2.0.0", 300), version("2.1.0", 40)],
+      }),
+    });
+
+    const origFindMany = prisma.dependencyUpdate.findMany;
+    let intercepted = false;
+    vi.spyOn(prisma.dependencyUpdate, "findMany").mockImplementation(async (args) => {
+      const result = await origFindMany(args);
+      // Intercept the re-read inside queueDigest's $transaction to simulate a concurrent claim on flask.
+      if (!intercepted && args?.where && "notifiedAt" in args.where) {
+        intercepted = true;
+        const flaskRow = prisma.dependencyUpdate.rows.find((r) => r.name === "flask");
+        if (flaskRow) {
+          flaskRow.notifiedAt = new Date(NOW.getTime() - 1000);
+        }
+        return result.filter((r) => r.id !== flaskRow?.id);
+      }
+      return result;
+    });
+
+    await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+      status: "SCANNED",
+      digests: 1,
+    });
+    const digest = firstOf(digestJobs(queues));
+    expect(digest.data).toMatchObject({
+      updateIds: [requireRow(prisma, "requests").id],
+    });
+  });
+
+  it("isolates queueAutoUpdates Redis errors so a committed scan is not marked ERROR", async () => {
+    const { deps, prisma, queues } = setup({
+      project: { updateMode: "AUTO_PR", lastScannedAt: NOW },
+      app: true,
+      installed: true,
+    });
+    prisma.dependencyPrOwner.rows.push({ githubRepoId: 42n, projectId: "p1" });
+    queues.updateQueue.addBulk.mockRejectedValueOnce(new Error("Redis down"));
+
+    await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+      status: "SCANNED",
+      autoUpdates: 0,
+    });
+    expect(firstOf(prisma.dependencyProject.rows)).toMatchObject({
+      scanStatus: "IDLE",
+      scanError: null,
+      errorCount: 0,
+    });
+  });
+
+  it("guards MERGED/CLOSED refreshPullRequests updates against concurrent PR transitions", async () => {
+    const { deps, prisma, github, queues } = setup({ project: { lastScannedAt: NOW } });
+    github.push("repopulse/deps/all", { "requirements.txt": "requests==2.32.3\n" });
+    const pr = await github.raw.upsertPullRequest(
+      {},
+      { head: "repopulse/deps/all", base: "main", title: "t", body: "b" },
+    );
+    prisma.dependencyPullRequest.rows.push({
+      id: "pr1",
+      projectId: "p1",
+      groupKey: "all",
+      branch: "repopulse/deps/all",
+      number: pr.number,
+      htmlUrl: pr.htmlUrl,
+      state: "OPEN",
+      headSha: github.branches.get("repopulse/deps/all"),
+      targets: ["requirements.txt#requests@2.32.3"],
+      openedAt: NOW,
+      closedAt: null,
+    });
+    github.closePr(pr.number);
+
+    // Simulate a concurrent transition to CLOSED right before updateMany runs.
+    vi.spyOn(prisma.dependencyPullRequest, "updateMany").mockImplementationOnce(async () => ({
+      count: 0,
+    }));
+
+    await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+      pullRequests: { merged: 0, closed: 0, edited: 0 },
+    });
+    expect(
+      published(queues.redis).filter((e) => e.type === "DEPS_PULL_REQUEST_UPDATED"),
+    ).toStrictEqual([]);
+  });
+
+  it("persists EDITED PR notification intents in the outbox transaction so Redis failures recover", async () => {
+    const { deps, prisma, github, queues } = setup({ project: { lastScannedAt: NOW } });
+    // First scan establishes the baseline notified update row before the PR is edited.
+    await processDepsScan(scanJob(), deps);
+    queues.notifyQueue.addBulk.mockClear();
+
+    github.push("repopulse/deps/all", { "requirements.txt": "requests==2.32.3\n" });
+    const pr = await github.raw.upsertPullRequest(
+      {},
+      { head: "repopulse/deps/all", base: "main", title: "t", body: "b" },
+    );
+    prisma.dependencyPullRequest.rows.push({
+      id: "pr1",
+      projectId: "p1",
+      groupKey: "all",
+      branch: "repopulse/deps/all",
+      number: pr.number,
+      htmlUrl: pr.htmlUrl,
+      state: "OPEN",
+      headSha: github.branches.get("repopulse/deps/all"),
+      targets: ["requirements.txt#requests@2.32.3"],
+      openedAt: NOW,
+      closedAt: null,
+    });
+    github.push("repopulse/deps/all", { "README.md": "human edit" });
+    queues.notifyQueue.addBulk.mockRejectedValueOnce(new Error("Redis down"));
+
+    await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+      pullRequests: { edited: 1 },
+    });
+    expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(1);
+    await flushNotificationOutbox(deps.prisma, deps.notifyQueue);
+    expect(prisma.dependencyNotificationOutbox.rows).toHaveLength(0);
+    expect(queues.notifyQueue.addBulk).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        data: expect.objectContaining({
+          kind: "pull_request",
+          event: "edited",
+          dedupKey: `edited-${pr.number}`,
+        }),
+      }),
+    ]);
   });
 });

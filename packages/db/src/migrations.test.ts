@@ -63,6 +63,9 @@ describe("PostgreSQL migration drift guard", () => {
       "Repository_backfill_pending_idx",
       "Invite_pending_expiresAt_idx",
       "DependencyBranchWriteIntent_createdAt_idx",
+      "Release_repositoryId_tagName_release_or_tag_key",
+      "Account_userId_providerId_key",
+      "DependencyPullRequest_projectId_number_key",
     ];
     for (const name of expectedIndexes) {
       expect(activeIndexes.has(name), `Expected active index "${name}"`).toBeTruthy();

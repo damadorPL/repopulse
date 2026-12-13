@@ -137,6 +137,7 @@ model Account {
   updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
 
   @@unique([providerId, accountId])
+  @@unique([userId, providerId])
   @@index([userId])
 }
 
@@ -256,12 +257,14 @@ model Repository {
   releases            Release[]
   subscriptions       UserSubscription[]
   dependencyProjects  DependencyProject[]
+  notificationOutbox  ReleaseNotificationOutbox[]
 
   @@index([fullName(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 /// Raw-SQL managed: covering partial indexes `Release_visible_publishedAt_id_idx` and
 /// `Release_visible_repo_publishedAt_id_idx`, FTS GIN index `Release_searchVector_idx`,
+/// unique partial index `Release_repositoryId_tagName_release_or_tag_key` (`source IN ('RELEASE', 'TAG')`),
 /// extended statistics `Release_visibility_stats`, and `fillfactor = 90`.
 model Release {
   id              String                   @id @default(cuid())
@@ -617,6 +620,7 @@ model DependencyPullRequest {
   project   DependencyProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, groupKey])
+  @@unique([projectId, number])
 }
 
 /// Only one project per GitHub repository, instance-wide, may open PRs (two users would race on the same branches).
@@ -637,4 +641,34 @@ model DependencyNotificationOutbox {
 
   @@index([createdAt, id])
   @@index([projectId])
+}
+
+/// Durable release notification queue intents; removed only after BullMQ acknowledges enqueueing the deterministic job id.
+/// Raw-SQL managed: aggressive autovacuum (`autovacuum_vacuum_scale_factor = 0.05`, `threshold = 50`) and CHECK `ReleaseNotificationOutbox_payload_check`.
+model ReleaseNotificationOutbox {
+  id           String     @id
+  repositoryId String
+  payload      Json
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt, id])
+  @@index([repositoryId])
+}
+
+enum NotificationDeliveryStatus {
+  SENDING
+  SENT
+}
+
+/// Durable delivery ledger keyed by deterministic BullMQ notification jobId (`notify-...` / `deps-notify-...`).
+/// Prevents duplicate external deliveries across Redis evictions, worker restarts, and stalled-job replays.
+model NotificationDelivery {
+  id        String                     @id
+  status    NotificationDeliveryStatus @default(SENDING)
+  claimedAt DateTime                   @default(now()) @db.Timestamptz(3)
+  sentAt    DateTime?                  @db.Timestamptz(3)
+
+  @@index([sentAt])
+  @@index([claimedAt])
 }

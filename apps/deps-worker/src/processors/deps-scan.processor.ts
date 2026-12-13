@@ -43,11 +43,12 @@ import type { GitHubAccess, ReadCandidate } from "../github-access.js";
 import { defaultGitHubApi } from "../github-api.js";
 import type { GitHubApi, Octokit } from "../github-api.js";
 import { createLogger } from "../logger.js";
-import { flushNotificationOutbox, storeNotificationIntents } from "../notification-outbox.js";
+import { storeNotificationIntents } from "../notification-outbox.js";
 import type { BlobCache, LockfileCache, TreeCache } from "../registry-cache.js";
 import {
   digestScanId,
-  notifyPullRequestEvent,
+  enqueuePullRequestNotificationIntents,
+  flushOutboxBestEffort,
   passesDependencyNotificationLevel,
   publish,
   rulesFor,
@@ -295,10 +296,25 @@ const syncManifests = async (
   if (manifestsToCreate.length > 0) {
     const created = await tx.dependencyManifest.createManyAndReturn({
       data: manifestsToCreate,
+      skipDuplicates: true,
       select: { id: true, path: true },
     });
     for (const row of created) {
       idsByPath.set(row.path, row.id);
+    }
+    if (created.length < manifestsToCreate.length) {
+      const missingPaths = manifestsToCreate
+        .map((manifest) => manifest.path)
+        .filter((manifestPath) => !idsByPath.has(manifestPath));
+      if (missingPaths.length > 0) {
+        const existingCreated = await tx.dependencyManifest.findMany({
+          where: { projectId, path: { in: missingPaths } },
+          select: { id: true, path: true },
+        });
+        for (const row of existingCreated) {
+          idsByPath.set(row.path, row.id);
+        }
+      }
     }
   }
   if (manifestsToUpdate.length > 0) {
@@ -398,6 +414,7 @@ const syncDependencyUpdates = async (
     existingByKey: ReadonlyMap<string, StoredUpdateRow>;
     idsByPath: ReadonlyMap<string, string>;
     scannedAt: Date;
+    markInitialNotifiedAt: Date | null;
   },
 ): Promise<void> => {
   const keep = new Set<string>();
@@ -428,18 +445,29 @@ const syncDependencyUpdates = async (
         group: item.dependency.group,
         ...data,
         firstSeenAt: params.scannedAt,
-        notifiedAt: null,
+        notifiedAt:
+          data.status === "OUTDATED" && params.markInitialNotifiedAt !== null
+            ? params.markInitialNotifiedAt
+            : null,
       });
       continue;
     }
     const sameTarget = existing.targetVersion === data.targetVersion;
-    if (!sameTarget || rowChanged(existing, data)) {
+    const nextNotifiedAt =
+      data.status === "OUTDATED" && params.markInitialNotifiedAt !== null
+        ? sameTarget
+          ? (existing.notifiedAt ?? params.markInitialNotifiedAt)
+          : params.markInitialNotifiedAt
+        : sameTarget
+          ? existing.notifiedAt
+          : null;
+    if (!sameTarget || rowChanged(existing, data) || nextNotifiedAt !== existing.notifiedAt) {
       toUpdate.push({
         id: existing.id,
         data,
         // Same target: keep firstSeenAt / notifiedAt. A new target is new news.
         firstSeenAt: sameTarget ? existing.firstSeenAt : params.scannedAt,
-        notifiedAt: sameTarget ? existing.notifiedAt : null,
+        notifiedAt: nextNotifiedAt,
       });
     }
   }
@@ -642,43 +670,14 @@ const planAndPersistScan = async (params: {
   commitSha: string | null;
   analysis: ReturnType<typeof capDependencies>;
   intervalMs: number;
+  markInitialNotified: boolean;
   now: () => Date;
   signal: AbortSignal | undefined;
 }): Promise<{ manifestIds: Map<string, string>; scannedAt: Date }> => {
-  const { deps, project, repo, commitSha, analysis, intervalMs, now, signal } = params;
+  const { deps, project, repo, commitSha, analysis, intervalMs, markInitialNotified, now, signal } =
+    params;
   const { prisma } = deps;
   const projectId = project.id;
-  const [storedManifests, storedUpdates] = await Promise.all([
-    prisma.dependencyManifest.findMany({
-      where: { projectId },
-      select: {
-        id: true,
-        path: true,
-        ecosystem: true,
-        packageManager: true,
-        lockfilePath: true,
-        workspaceRoot: true,
-        blobSha: true,
-        dependencyCount: true,
-        warnings: true,
-      },
-    }),
-    prisma.dependencyUpdate.findMany({ where: { projectId } }),
-  ]);
-  const manifestPathById = new Map(storedManifests.map((m) => [m.id, m.path]));
-  const dismissed = new Map<string, string>();
-  const existingByKey = new Map<string, StoredUpdateRow>();
-  for (const row of storedUpdates) {
-    const path = manifestPathById.get(row.manifestId);
-    if (path === undefined || path.length === 0) {
-      continue;
-    }
-    const key = rowKey(path, row.name, row.kind, row.group);
-    existingByKey.set(key, row);
-    if (row.status === "DISMISSED" && row.targetVersion !== null && row.targetVersion.length > 0) {
-      dismissed.set(key, row.targetVersion);
-    }
-  }
   const lookups = await lookupRegistries(
     analysis.manifests.flatMap((m) =>
       m.dependencies
@@ -689,11 +688,61 @@ const planAndPersistScan = async (params: {
     signal,
   );
   const scannedAt = now();
-  const planned = planAnalysis(analysis.manifests, lookups, project, dismissed, scannedAt);
+  const markInitialNotifiedAt = markInitialNotified ? scannedAt : null;
 
   const manifestIds = await prisma.$transaction(async (tx) => {
+    const [freshProject, storedManifests, storedUpdates] = await Promise.all([
+      tx.dependencyProject.findUnique({ where: { id: projectId } }),
+      tx.dependencyManifest.findMany({
+        where: { projectId },
+        select: {
+          id: true,
+          path: true,
+          ecosystem: true,
+          packageManager: true,
+          lockfilePath: true,
+          workspaceRoot: true,
+          blobSha: true,
+          dependencyCount: true,
+          warnings: true,
+        },
+      }),
+      tx.dependencyUpdate.findMany({ where: { projectId } }),
+    ]);
+    const manifestPathById = new Map(storedManifests.map((m) => [m.id, m.path]));
+    const dismissed = new Map<string, string>();
+    const existingByKey = new Map<string, StoredUpdateRow>();
+    for (const row of storedUpdates) {
+      const path = manifestPathById.get(row.manifestId);
+      if (path === undefined || path.length === 0) {
+        continue;
+      }
+      const key = rowKey(path, row.name, row.kind, row.group);
+      existingByKey.set(key, row);
+      if (
+        row.status === "DISMISSED" &&
+        row.targetVersion !== null &&
+        row.targetVersion.length > 0
+      ) {
+        dismissed.set(key, row.targetVersion);
+      }
+    }
+    const planned = planAnalysis(
+      analysis.manifests,
+      lookups,
+      freshProject ?? project,
+      dismissed,
+      scannedAt,
+    );
     const idsByPath = await syncManifests(tx, projectId, analysis, storedManifests);
-    await syncDependencyUpdates(tx, { projectId, planned, existingByKey, idsByPath, scannedAt });
+    await syncDependencyUpdates(tx, {
+      projectId,
+      planned,
+      existingByKey,
+      idsByPath,
+      scannedAt,
+      markInitialNotifiedAt,
+    });
     await tx.dependencyProject.update({
       where: { id: projectId },
       data: {
@@ -843,6 +892,7 @@ export const processDepsScan = async (
       commitSha: snapshot.commitSha,
       analysis,
       intervalMs,
+      markInitialNotified: firstScan && !project.notifyOnFirstScan,
       now,
       signal,
     });
@@ -976,16 +1026,21 @@ const refreshPullRequests = async (
         const at = deps.now?.() ?? new Date();
         let next: "MERGED" | "CLOSED" | "EDITED" | null = null;
         if (state.state === "closed" && state.merged) {
-          await prisma.$transaction(async (tx) => {
-            await tx.dependencyPullRequest.update({
-              where: { id: pr.id },
+          const changedCount = await prisma.$transaction(async (tx) => {
+            const changed = await tx.dependencyPullRequest.updateMany({
+              where: { id: pr.id, number: pr.number, state: { in: ["OPEN", "EDITED"] } },
               data: { state: "MERGED", closedAt: pr.closedAt ?? at },
-              select: { id: true },
             });
-            await tx.dependencyBranchWriteIntent.deleteMany({
-              where: { projectId: project.id, groupKey: pr.groupKey },
-            });
+            if (changed.count > 0) {
+              await tx.dependencyBranchWriteIntent.deleteMany({
+                where: { projectId: project.id, groupKey: pr.groupKey },
+              });
+            }
+            return changed.count;
           });
+          if (changedCount === 0) {
+            return null;
+          }
           next = "MERGED";
         } else if (state.state === "closed") {
           const targetFilters = pr.targets.flatMap((target) => {
@@ -995,22 +1050,27 @@ const refreshPullRequests = async (
               ? [{ manifestId, name: parsed.name, targetVersion: parsed.version }]
               : [];
           });
-          await prisma.$transaction(async (tx) => {
-            await tx.dependencyPullRequest.update({
-              where: { id: pr.id },
+          const changedCount = await prisma.$transaction(async (tx) => {
+            const changed = await tx.dependencyPullRequest.updateMany({
+              where: { id: pr.id, number: pr.number, state: { in: ["OPEN", "EDITED"] } },
               data: { state: "CLOSED", closedAt: pr.closedAt ?? at },
-              select: { id: true },
             });
-            if (targetFilters.length > 0) {
-              await tx.dependencyUpdate.updateMany({
-                where: { projectId: project.id, status: "OUTDATED", OR: targetFilters },
-                data: { status: "DISMISSED" },
+            if (changed.count > 0) {
+              if (targetFilters.length > 0) {
+                await tx.dependencyUpdate.updateMany({
+                  where: { projectId: project.id, status: "OUTDATED", OR: targetFilters },
+                  data: { status: "DISMISSED" },
+                });
+              }
+              await tx.dependencyBranchWriteIntent.deleteMany({
+                where: { projectId: project.id, groupKey: pr.groupKey },
               });
             }
-            await tx.dependencyBranchWriteIntent.deleteMany({
-              where: { projectId: project.id, groupKey: pr.groupKey },
-            });
+            return changed.count;
           });
+          if (changedCount === 0) {
+            return null;
+          }
           next = "CLOSED";
         } else if (pr.state === "OPEN" && state.headSha !== pr.headSha) {
           if (await updateInFlight(deps, project.id, pr.groupKey)) {
@@ -1026,13 +1086,20 @@ const refreshPullRequests = async (
           }
           const changedCount = await prisma.$transaction(async (tx) => {
             const changed = await tx.dependencyPullRequest.updateMany({
-              where: { id: pr.id, state: "OPEN", headSha: pr.headSha },
+              where: { id: pr.id, number: pr.number, state: "OPEN", headSha: pr.headSha },
               data: { state: "EDITED" },
             });
             if (changed.count > 0) {
               await tx.dependencyBranchWriteIntent.deleteMany({
                 where: { projectId: project.id, groupKey: pr.groupKey },
               });
+              await enqueuePullRequestNotificationIntents(
+                tx,
+                project,
+                pr.id,
+                "edited",
+                `edited-${pr.number}`,
+              );
             }
             return changed.count;
           });
@@ -1040,7 +1107,11 @@ const refreshPullRequests = async (
             return null;
           }
           next = "EDITED";
-          await notifyPullRequestEvent(deps, project, pr.id, "edited", "edited");
+          await flushOutboxBestEffort(deps.prisma, deps.notifyQueue, {
+            queue: DEPS_QUEUE_NAMES.scan,
+            projectId: project.id,
+            fullName: project.fullName,
+          });
         }
         if (next) {
           await publish(deps.redis, project.userId, {
@@ -1109,29 +1180,53 @@ const queueDigest = async (
   const ids = eligible.map((row) => row.id);
 
   const jobs = await deps.prisma.$transaction(async (tx) => {
-    const rules = silent ? [] : await rulesFor(tx, project.userId, "DEPENDENCY_UPDATES");
-    await tx.dependencyUpdate.updateMany({
+    const unclaimed = await tx.dependencyUpdate.findMany({
       where: { id: { in: ids }, notifiedAt: null },
-      data: { notifiedAt: at },
+      select: { id: true, targetVersion: true },
     });
-    const scanId = digestScanId(project.id, eligible);
+    if (unclaimed.length === 0) {
+      return [];
+    }
+    const claimed: { id: string; targetVersion: string | null }[] = [];
+    for (let i = 0; i < unclaimed.length; i += UPDATE_BATCH_SIZE) {
+      const batch = unclaimed.slice(i, i + UPDATE_BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map(async (row) => {
+          const updated = await tx.dependencyUpdate.updateMany({
+            where: { id: row.id, notifiedAt: null },
+            data: { notifiedAt: at },
+          });
+          return updated.count > 0 ? row : null;
+        }),
+      );
+      for (const row of results) {
+        if (row !== null) {
+          claimed.push(row);
+        }
+      }
+    }
+    if (claimed.length === 0) {
+      return [];
+    }
+    const rules = silent ? [] : await rulesFor(tx, project.userId, "DEPENDENCY_UPDATES");
+    const scanId = digestScanId(project.id, claimed);
+    const claimedIds = claimed.map((row) => row.id);
     const intents = rules.map((rule): DepsNotifyJobData => ({
       ruleId: rule.id,
       projectId: project.id,
       kind: "digest",
       scanId,
-      updateIds: ids,
+      updateIds: claimedIds,
     }));
     await storeNotificationIntents(tx, intents);
     return intents;
   });
-  try {
-    await flushNotificationOutbox(deps.prisma, deps.notifyQueue);
-  } catch (error) {
-    log.error(
-      { queue: DEPS_QUEUE_NAMES.scan, projectId: project.id, err: error },
-      `${project.fullName}: notification intents saved; enqueue will be retried`,
-    );
+  if (jobs.length > 0) {
+    await flushOutboxBestEffort(deps.prisma, deps.notifyQueue, {
+      queue: DEPS_QUEUE_NAMES.scan,
+      projectId: project.id,
+      fullName: project.fullName,
+    });
   }
   return jobs.length;
 };
@@ -1263,15 +1358,23 @@ const queueAutoUpdates = async (
   if (keys.length === 0) {
     return 0;
   }
-  await deps.updateQueue.addBulk(
-    keys.map((groupKey) => ({
-      name: DEPS_JOB_NAMES.update,
-      data: { projectId: project.id, groupKey, trigger: "auto" as const },
-      opts: deduplicatedJobOptions(
-        depsUpdateJobId(project.id, groupKey),
-        DEPS_UPDATE_PRIORITY.auto,
-      ),
-    })),
-  );
-  return keys.length;
+  try {
+    await deps.updateQueue.addBulk(
+      keys.map((groupKey) => ({
+        name: DEPS_JOB_NAMES.update,
+        data: { projectId: project.id, groupKey, trigger: "auto" as const },
+        opts: deduplicatedJobOptions(
+          depsUpdateJobId(project.id, groupKey),
+          DEPS_UPDATE_PRIORITY.auto,
+        ),
+      })),
+    );
+    return keys.length;
+  } catch (error) {
+    log.warn(
+      { queue: DEPS_QUEUE_NAMES.scan, projectId: project.id, err: error },
+      `${project.fullName}: could not enqueue ${keys.length} auto-update job(s); next scan will reconcile`,
+    );
+    return 0;
+  }
 };

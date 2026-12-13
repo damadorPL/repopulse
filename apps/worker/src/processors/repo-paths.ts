@@ -14,6 +14,7 @@ import type { CommitDetail, MappedPathCommit, PathCommitSummary } from "@repopul
 import type { Redis } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
+import { storeReleaseNotificationIntents } from "../release-notification-outbox.js";
 import { createUserReleaseStatesInBatches } from "./batch-db.js";
 import { mapWithConcurrency } from "./concurrency.js";
 import { mergeFanOutPlans, planFanOut } from "./fan-out.js";
@@ -407,8 +408,6 @@ export const pollRepoPaths = async (
       }
     }
 
-    await savePathEtags(redis, repo.id, updatedEtags);
-
     // 2. Which are stored already. Indexed by (repositoryId, source, tagName) where tagName is the 7-char short SHA.
     const { storedBySha, takenShortShas } = await loadExistingStoredCommits(
       prisma,
@@ -448,10 +447,31 @@ export const pollRepoPaths = async (
           storedBySha.set(row.tagSha, row);
         }
       }
+      if (created.length < createData.length) {
+        const createdTagNames = new Set(created.map((row) => row.tagName));
+        const skippedShortShas = createData
+          .map((row) => row.tagName)
+          .filter((tagName) => !createdTagNames.has(tagName));
+        if (skippedShortShas.length > 0) {
+          const raced = await tx.release.findMany({
+            where: {
+              repositoryId: repo.id,
+              source: "COMMIT",
+              tagName: { in: skippedShortShas },
+            },
+            select: STORED_COMMIT_SELECT,
+          });
+          for (const row of raced) {
+            if (row.tagSha !== null && row.tagSha !== "" && polled.has(row.tagSha)) {
+              storedBySha.set(row.tagSha, row);
+            }
+          }
+        }
+      }
 
       // A stored commit found through a path it does not list yet (a newly watched path, or its
       // file list was missing or truncated): record the path, so seeding on add matches it.
-      const pathUpdates: { id: string; changedPaths: string[] }[] = [];
+      const pathUpdates: { id: string; paths: string[]; fallbackChangedPaths: string[] }[] = [];
       for (const [sha, row] of storedBySha) {
         const matchedBy = polled.get(sha)?.matchedBy;
         if (!matchedBy) {
@@ -462,13 +482,21 @@ export const pollRepoPaths = async (
           continue;
         }
         row.changedPaths = [...row.changedPaths, ...missing];
-        pathUpdates.push({ id: row.id, changedPaths: row.changedPaths });
+        pathUpdates.push({
+          id: row.id,
+          paths: missing,
+          fallbackChangedPaths: row.changedPaths,
+        });
       }
-      if (pathUpdates.length > 1 && typeof tx.$executeRaw === "function") {
+      if (pathUpdates.length > 0 && typeof tx.$executeRaw === "function") {
+        const payload = pathUpdates.map(({ id, paths: addedPaths }) => ({
+          id,
+          paths: addedPaths,
+        }));
         await tx.$executeRaw`
           UPDATE "Release" AS r
-          SET "changedPaths" = ARRAY(SELECT jsonb_array_elements_text(v."changedPaths"))
-          FROM jsonb_to_recordset(${JSON.stringify(pathUpdates)}::jsonb) AS v("id" text, "changedPaths" jsonb)
+          SET "changedPaths" = ARRAY(SELECT DISTINCT p FROM unnest(r."changedPaths" || v.paths) AS p ORDER BY p)
+          FROM jsonb_to_recordset(${JSON.stringify(payload)}::jsonb) AS v("id" text, "paths" text[])
           WHERE r."id" = v."id"
         `;
       } else if (pathUpdates.length > 0) {
@@ -477,7 +505,7 @@ export const pollRepoPaths = async (
             async (update) =>
               await tx.release.update({
                 where: { id: update.id },
-                data: { changedPaths: update.changedPaths },
+                data: { changedPaths: update.fallbackChangedPaths },
                 select: { id: true },
               }),
           ),
@@ -532,6 +560,9 @@ export const pollRepoPaths = async (
       if (states.length > 0) {
         await createUserReleaseStatesInBatches(tx, states);
       }
+      if (finalPlan.notifications.length > 0) {
+        await storeReleaseNotificationIntents(tx, repo.id, finalPlan.notifications);
+      }
 
       return {
         counts: {
@@ -546,6 +577,8 @@ export const pollRepoPaths = async (
         plan: finalPlan,
       };
     });
+
+    await savePathEtags(redis, repo.id, updatedEtags);
 
     log.info(
       `${repo.fullName}: ${result.counts.paths} watched path(s) (${newlyAdded.size} new), ${result.counts.received} commits received, ` +

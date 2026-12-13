@@ -41,6 +41,10 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
       deduplication: { id: "poll-r1", keepLastIfActive: true },
       priority: 1,
     });
+    expect(deduplicatedJobOptions("poll-r1", 10, false)).toStrictEqual({
+      deduplication: { id: "poll-r1" },
+      priority: 10,
+    });
   });
 
   it("adds a new deduplicated job when getDeduplicationJobId returns null", async () => {
@@ -134,6 +138,42 @@ describe("deduplicatedJobOptions & enqueueDeduplicated", () => {
       data: { repositoryId: "r1" },
       deduplicationId: "poll-r1",
       priority: 1,
+      queueIfActive: true,
+    });
+    expect(queue.add).toHaveBeenCalledOnce();
+  });
+
+  it("never downgrades a higher-priority waiting job and re-adds if job finishes mid-takeover", async () => {
+    const updateData = vi.fn(async () => {});
+    const changePriority = vi.fn(async () => {});
+    const getState = vi.fn(async () => "prioritized");
+    const queue = {
+      add: vi.fn(async () => ({}) as never),
+      getDeduplicationJobId: vi.fn(async () => "42"),
+      getJob: vi.fn(
+        async () => ({ getState, updateData, changePriority, opts: { priority: 1 } }) as never,
+      ),
+    };
+
+    await enqueueDeduplicated({
+      queue,
+      name: "poll-repository",
+      data: { repositoryId: "r1" },
+      deduplicationId: "poll-r1",
+      priority: 10,
+    });
+    expect(changePriority).not.toHaveBeenCalled();
+    expect(queue.add).not.toHaveBeenCalled();
+
+    // Job transitions to completed between initial getState() and post-update check.
+    getState.mockResolvedValueOnce("prioritized").mockResolvedValueOnce("completed");
+    await enqueueDeduplicated({
+      queue,
+      name: "poll-repository",
+      data: { repositoryId: "r1", trigger: "manual" },
+      deduplicationId: "poll-r1",
+      priority: 1,
+      updateExistingData: true,
       queueIfActive: true,
     });
     expect(queue.add).toHaveBeenCalledOnce();

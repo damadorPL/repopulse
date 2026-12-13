@@ -99,6 +99,7 @@ const toOutboxJsonPayload = (data: DepsNotifyJobData): Prisma.InputJsonObject =>
 };
 
 let inFlightFlush: Promise<number> | null = null;
+let flushDirty = false;
 
 /** Call inside the same transaction that marks the updates notified so intents are persisted atomically. */
 export const storeNotificationIntents = async (
@@ -180,11 +181,22 @@ export const flushNotificationOutbox = async (
   queue: NotifyQueue,
 ): Promise<number> => {
   if (inFlightFlush) {
+    flushDirty = true;
     return await inFlightFlush;
   }
-  inFlightFlush = drainNotificationOutbox(prisma, queue).finally(() => {
-    inFlightFlush = null;
-  });
+  inFlightFlush = (async () => {
+    let total = 0;
+    try {
+      do {
+        flushDirty = false;
+        total += await drainNotificationOutbox(prisma, queue);
+      } while (flushDirty);
+      return total;
+    } finally {
+      flushDirty = false;
+      inFlightFlush = null;
+    }
+  })();
   return await inFlightFlush;
 };
 

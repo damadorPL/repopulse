@@ -9,6 +9,7 @@ import {
 import type { CompareResult, GitTag, MappedTag } from "@repopulse/github";
 
 import { createLogger } from "../logger.js";
+import { storeReleaseNotificationIntents } from "../release-notification-outbox.js";
 import { createUserReleaseStatesInBatches } from "./batch-db.js";
 import { mapWithConcurrency } from "./concurrency.js";
 import { EMPTY_FAN_OUT_PLAN, planFanOut, selectFreshReleases } from "./fan-out.js";
@@ -268,6 +269,9 @@ export const pollRepoTags = async (
               tx,
               plan.states.map((state) => ({ ...state, isRead: false })),
             );
+          }
+          if (plan.notifications.length > 0) {
+            await storeReleaseNotificationIntents(tx, repo.id, plan.notifications);
           }
         }
         return {

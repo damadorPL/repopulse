@@ -10,6 +10,7 @@ import { HEX_COLOR_RE, TAG_NAME_MAX_LENGTH, tagSlug } from "@/lib/tags";
 import {
   fail,
   invalidInput,
+  isForeignKeyConstraintError,
   isUniqueConstraintError,
   ok,
   toActionError,
@@ -98,7 +99,13 @@ export const updateTagAction = async (input: {
       return fail("NOT_FOUND", "Tag not found.");
     }
 
-    const tag = await prisma.tag.findUniqueOrThrow({ where: { id: tagId }, select: tagSelect });
+    const tag = await prisma.tag.findFirst({
+      where: { id: tagId, userId: user.id },
+      select: tagSelect,
+    });
+    if (!tag) {
+      return fail("NOT_FOUND", "Tag not found.");
+    }
     revalidateDashboard();
     return ok(tag);
   } catch (error) {
@@ -149,11 +156,10 @@ export const assignTagsAction = async (input: {
     const tagIds = [...new Set(parsed.data.tagIds)];
 
     const result = await prisma.$transaction(async (tx) => {
-      const subscription = await tx.userSubscription.findFirst({
-        where: { id: subscriptionId, userId: user.id },
-        select: { id: true },
-      });
-      if (!subscription) {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "UserSubscription" WHERE id = ${subscriptionId} AND "userId" = ${user.id} FOR UPDATE
+      `;
+      if (locked.length === 0) {
         return fail("NOT_FOUND", "Subscription not found.");
       }
 
@@ -181,6 +187,9 @@ export const assignTagsAction = async (input: {
     }
     return result;
   } catch (error) {
+    if (isForeignKeyConstraintError(error)) {
+      return fail("NOT_FOUND", "One or more tags no longer exist. Refresh and try again.");
+    }
     return toActionError(error, "assignTagsAction");
   }
 };

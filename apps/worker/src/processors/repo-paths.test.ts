@@ -48,6 +48,7 @@ const fakePrisma = (options: {
   const states: { userId: string; releaseId: string; isRead: boolean }[] = [];
   const repoUpdates: Record<string, unknown>[] = [];
   const releaseUpdates: { id: string; data: Record<string, unknown> }[] = [];
+  const outboxIntents: { id: string; repositoryId: string; payload: unknown }[] = [];
   const toStored = (row: StoredRow) => ({ ...row, isPrerelease: false, semverType: "OTHER" });
   const prisma = {
     repository: {
@@ -120,9 +121,15 @@ const fakePrisma = (options: {
         return { count: data.length };
       }),
     },
+    releaseNotificationOutbox: {
+      createMany: vi.fn(async ({ data }: { data: typeof outboxIntents }) => {
+        outboxIntents.push(...data);
+        return { count: data.length };
+      }),
+    },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
-  return { prisma, inserted, states, repoUpdates, releaseUpdates };
+  return { prisma, inserted, states, repoUpdates, releaseUpdates, outboxIntents };
 };
 
 const TOKENS = [
@@ -310,6 +317,18 @@ describe(pollRepoPaths, () => {
     expect(result.plan.notifications).toStrictEqual([
       { ruleId: "rule-db-fan", releaseId: `id-${short(5)}`, userId: "db-fan" },
       { ruleId: "rule-db-fan", releaseId: `id-${short(1)}`, userId: "db-fan" },
+    ]);
+    expect(db.outboxIntents).toStrictEqual([
+      {
+        id: `notify-rule-db-fan-id-${short(5)}`,
+        repositoryId: "repo1",
+        payload: { ruleId: "rule-db-fan", releaseId: `id-${short(5)}`, userId: "db-fan" },
+      },
+      {
+        id: `notify-rule-db-fan-id-${short(1)}`,
+        repositoryId: "repo1",
+        payload: { ruleId: "rule-db-fan", releaseId: `id-${short(1)}`, userId: "db-fan" },
+      },
     ]);
     expect(db.releaseUpdates).toStrictEqual([]);
   });
@@ -597,7 +616,7 @@ describe(pollRepoPaths, () => {
     ]).toStrictEqual(["etag-docs", "etag-src"]);
   });
 
-  it("batches multiple changedPaths Release updates into a single $executeRaw query when available", async () => {
+  it("batches changedPaths Release updates with atomic SQL array merge when $executeRaw is available", async () => {
     const db = fakePrisma({
       polledPaths: ["packages/db"],
       subscribers: [
@@ -642,14 +661,89 @@ describe(pollRepoPaths, () => {
       throw new Error("expected $executeRaw call");
     }
     const [strings, jsonArg] = firstCall;
-    expect(strings.join("?")).toContain('UPDATE "Release" AS r');
-    expect(strings.join("?")).toContain("jsonb_to_recordset");
+    const sql = strings.join("?");
+    expect(sql).toContain('UPDATE "Release" AS r');
+    expect(sql).toContain(
+      'ARRAY(SELECT DISTINCT p FROM unnest(r."changedPaths" || v.paths) AS p ORDER BY p)',
+    );
+    expect(sql).toContain("jsonb_to_recordset");
     expect(JSON.parse(String(jsonArg))).toStrictEqual(
       expect.arrayContaining([
-        { id: "old2", changedPaths: ["README.md"] },
-        { id: "old3", changedPaths: ["existing", "README.md"] },
+        { id: "old2", paths: ["README.md"] },
+        { id: "old3", paths: ["README.md"] },
       ]),
     );
+  });
+
+  it("does not save path ETags if the database transaction fails", async () => {
+    const db = fakePrisma({
+      polledPaths: ["docs"],
+      subscribers: [{ userId: "u1", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs"] }],
+    });
+    db.prisma.$transaction.mockRejectedValueOnce(new Error("db failed"));
+    const redis = {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => "OK" as const),
+    };
+    const fetchCommits = vi.fn(async (p: { onEtag?: (etag: string | null) => void }) => {
+      p.onEtag?.("etag-new");
+      return [commit(1)];
+    });
+
+    await expect(
+      pollRepoPaths(
+        { prisma: db.prisma as never, redis, fetchCommits, fetchDetail: detailStub() },
+        REPO,
+        TOKENS,
+      ),
+    ).resolves.toBeNull();
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
+  it("re-queries skipped COMMIT rows when createManyAndReturn skips concurrent duplicates", async () => {
+    const c1 = commit(1);
+    const db = fakePrisma({
+      polledPaths: ["docs"],
+      subscribers: [
+        { userId: "u1", trackMode: "NONE", trackPaths: true, watchedPaths: ["docs", "newdir"] },
+      ],
+    });
+    // Simulate a concurrent poll having inserted c1 before our createManyAndReturn ran.
+    db.prisma.release.createManyAndReturn.mockResolvedValueOnce([]);
+    db.prisma.release.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: "raced-c1",
+        tagName: short(1),
+        tagSha: c1.sha,
+        changedPaths: ["docs"],
+        isPrerelease: false,
+        semverType: "OTHER",
+        publishedAt: c1.committedDate,
+      },
+    ]);
+
+    const result = await pollRepoPaths(
+      {
+        prisma: db.prisma as never,
+        fetchCommits: commitsByPath({ docs: [], newdir: [c1] }),
+        fetchDetail: detailStub(),
+      },
+      REPO,
+      TOKENS,
+    );
+
+    expect(result?.counts).toMatchObject({ received: 1, stored: 0, imported: 1 });
+    expect(db.prisma.release.findMany).toHaveBeenLastCalledWith({
+      where: {
+        repositoryId: "repo1",
+        source: "COMMIT",
+        tagName: { in: [short(1)] },
+      },
+      select: expect.objectContaining({ tagSha: true, changedPaths: true }),
+    });
+    expect(db.releaseUpdates).toStrictEqual([
+      { id: "raced-c1", data: { changedPaths: ["docs", "newdir"] } },
+    ]);
   });
 });
 

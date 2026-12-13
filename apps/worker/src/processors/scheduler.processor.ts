@@ -18,6 +18,8 @@ const log = createLogger("repo-scheduler");
 export const REPOLL_AFTER_MS = 25 * 60_000;
 /** A `POLLING` row this old belongs to a worker that died mid-poll; poll it again. */
 export const STALE_POLLING_MS = 15 * 60_000;
+/** A `RUNNING` backfill row this old belongs to a worker that died mid-backfill; sweep it again. */
+export const STALE_BACKFILL_MS = 15 * 60_000;
 /** Repositories in `ERROR` (e.g. 5× 404) are retried, but only every 6 hours. */
 export const ERROR_REPOLL_AFTER_MS = 6 * 60 * 60_000;
 
@@ -56,12 +58,18 @@ export const dueRepositoriesWhere = (
 
 /**
  * Repositories whose history still needs importing: never backfilled (`NONE`, e.g. added while
- * Redis was down), plus `QUEUED`/`RUNNING` ones, whose job may have been lost
- * (Redis flushed). Re-adding those is a no-op while their `backfill-{id}` job still exists.
+ * Redis was down), `QUEUED` ones whose job may have been lost, or `RUNNING` ones that have gone
+ * stale past {@link STALE_BACKFILL_MS}.
  */
-export const backfillSweepWhere = (): Prisma.RepositoryWhereInput => ({
+export const backfillSweepWhere = (now: Date = new Date()): Prisma.RepositoryWhereInput => ({
   subscriptions: { some: {} },
-  backfillStatus: { in: ["NONE", "QUEUED", "RUNNING"] },
+  OR: [
+    { backfillStatus: { in: ["NONE", "QUEUED"] } },
+    {
+      backfillStatus: "RUNNING",
+      updatedAt: { lt: new Date(now.getTime() - STALE_BACKFILL_MS) },
+    },
+  ],
 });
 
 export interface SchedulerDeps {
@@ -73,9 +81,9 @@ export interface SchedulerDeps {
 }
 
 /** Hands up to {@link BACKFILL_SWEEP_BATCH} repositories to `release-backfill`, never-backfilled ones first. */
-const sweepBackfills = async (deps: SchedulerDeps): Promise<number> => {
+const sweepBackfills = async (deps: SchedulerDeps, now: Date): Promise<number> => {
   const pending = await deps.prisma.repository.findMany({
-    where: backfillSweepWhere(),
+    where: backfillSweepWhere(now),
     select: { id: true, backfillStatus: true },
     // Enum columns sort in declaration order: NONE < QUEUED < RUNNING.
     orderBy: [{ backfillStatus: "asc" }, { createdAt: "asc" }],
@@ -92,6 +100,7 @@ const sweepBackfills = async (deps: SchedulerDeps): Promise<number> => {
       opts: deduplicatedJobOptions(
         releaseBackfillJobId(repo.id),
         RELEASE_BACKFILL_PRIORITY.automatic,
+        false,
       ),
     })),
   );
@@ -108,8 +117,7 @@ const sweepBackfills = async (deps: SchedulerDeps): Promise<number> => {
 
 /**
  * `repo-scheduler` tick: enqueue one `repo-poll` job per due repository. BullMQ's deduplication
- * (`poll-{repositoryId}`, `keepLastIfActive: true`) avoids stacking polls when a tick overlaps
- * with an existing or active job (e.g. a manual sync).
+ * (`poll-{repositoryId}`, `keepLastIfActive: false`) avoids stacking periodic runs behind an active poll.
  */
 export const processSchedulerTick = async (
   deps: SchedulerDeps,
@@ -123,7 +131,7 @@ export const processSchedulerTick = async (
     const batch = await deps.prisma.repository.findMany({
       where,
       select: { id: true },
-      orderBy: [{ lastPolledAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+      orderBy: [{ id: "asc" }],
       take: ENQUEUE_BATCH_SIZE,
       ...(cursorId === undefined ? {} : { cursor: { id: cursorId }, skip: 1 }),
     });
@@ -135,7 +143,7 @@ export const processSchedulerTick = async (
       batch.map((repo) => ({
         name: JOB_NAMES.poll,
         data: { repositoryId: repo.id, trigger: "schedule" as const },
-        opts: deduplicatedJobOptions(repoPollJobId(repo.id), REPO_POLL_PRIORITY.scheduled),
+        opts: deduplicatedJobOptions(repoPollJobId(repo.id), REPO_POLL_PRIORITY.scheduled, false),
       })),
     );
     dueCount += batch.length;
@@ -154,7 +162,7 @@ export const processSchedulerTick = async (
   // History is secondary: a failure here must not fail the poll tick.
   let backfills = 0;
   try {
-    backfills = await sweepBackfills(deps);
+    backfills = await sweepBackfills(deps, now);
     if (backfills > 0) {
       log.info(
         { queue: QUEUE_NAMES.scheduler, backfills },

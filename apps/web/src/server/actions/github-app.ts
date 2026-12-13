@@ -1,6 +1,6 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -37,12 +37,31 @@ import type { ActionResult } from "@/server/action-result";
 import {
   createManifestState,
   GITHUB_APP_ADMIN_PATH,
+  GITHUB_APP_MANIFEST_STATE_IDENTIFIER,
   GITHUB_APP_STATE_COOKIE,
+  GITHUB_APP_STATE_MAX_AGE_MS,
   githubAppStateCookieOptions,
+  hashManifestState,
 } from "@/server/github-app";
 import { getGitHubAppView } from "@/server/queries/github-app";
 import type { GitHubAppView } from "@/server/queries/github-app";
+import {
+  getReadyRedis,
+  isRealtimeConfigured,
+  RealtimeUnavailableError,
+  withRedisTimeout,
+} from "@/server/realtime";
 import { getSuperAdminOrThrow } from "@/server/session";
+
+const WEBHOOK_CONFIG_LOCK_KEY = "lock:gh-app-webhook-config";
+const WEBHOOK_CONFIG_LOCK_TTL_MS = 30_000;
+const RELEASE_LOCK_LUA = `
+  if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+  else
+    return 0
+  end
+`;
 
 const revalidateGitHubApp = (): void => {
   revalidatePath(GITHUB_APP_ADMIN_PATH);
@@ -78,6 +97,13 @@ export const startGitHubAppManifestAction = async (
     }
     const state = createManifestState();
     const formUrl = appManifestFormUrl(state, organization || undefined);
+    await prisma.verification.create({
+      data: {
+        identifier: GITHUB_APP_MANIFEST_STATE_IDENTIFIER,
+        value: hashManifestState(state),
+        expiresAt: new Date(Date.now() + GITHUB_APP_STATE_MAX_AGE_MS),
+      },
+    });
     const cookieStore = await cookies();
     cookieStore.set(GITHUB_APP_STATE_COOKIE, state, githubAppStateCookieOptions());
     return ok({ formUrl, manifest: JSON.stringify(manifest) });
@@ -124,29 +150,34 @@ export const saveGitHubAppSettingsAction = async (
       );
     }
 
-    const current = await prisma.instanceSettings.findUnique({
-      where: { id: INSTANCE_SETTINGS_ID },
-      select: { githubAppId: true },
-    });
-    // A webhook secret belongs to one App: keep the saved one only when the App is the same.
-    let secretUpdate: { githubAppWebhookSecretEncrypted?: string | null } = {};
-    if (webhookSecret) {
-      secretUpdate = { githubAppWebhookSecretEncrypted: encryptToken(webhookSecret) };
-    } else if (current?.githubAppId !== app.id) {
-      secretUpdate = { githubAppWebhookSecretEncrypted: null };
-    }
-    const data = {
-      githubAppId: app.id,
-      githubAppSlug: app.slug,
-      githubAppClientId: app.clientId,
-      githubAppOwner: app.owner,
-      githubAppPrivateKeyEncrypted: encryptToken(privateKey),
-      ...secretUpdate,
-    };
-    await prisma.instanceSettings.upsert({
-      where: { id: INSTANCE_SETTINGS_ID },
-      create: { id: INSTANCE_SETTINGS_ID, ...data },
-      update: data,
+    const encryptedPrivateKey = encryptToken(privateKey);
+    const encryptedWebhookSecret = webhookSecret ? encryptToken(webhookSecret) : null;
+
+    await prisma.$transaction(async (tx) => {
+      const current = await tx.instanceSettings.findUnique({
+        where: { id: INSTANCE_SETTINGS_ID },
+        select: { githubAppId: true },
+      });
+      // A webhook secret belongs to one App: keep the saved one only when the App is the same.
+      let secretUpdate: { githubAppWebhookSecretEncrypted?: string | null } = {};
+      if (encryptedWebhookSecret !== null) {
+        secretUpdate = { githubAppWebhookSecretEncrypted: encryptedWebhookSecret };
+      } else if (current?.githubAppId !== app.id) {
+        secretUpdate = { githubAppWebhookSecretEncrypted: null };
+      }
+      const data = {
+        githubAppId: app.id,
+        githubAppSlug: app.slug,
+        githubAppClientId: app.clientId,
+        githubAppOwner: app.owner,
+        githubAppPrivateKeyEncrypted: encryptedPrivateKey,
+        ...secretUpdate,
+      };
+      await tx.instanceSettings.upsert({
+        where: { id: INSTANCE_SETTINGS_ID },
+        create: { id: INSTANCE_SETTINGS_ID, ...data },
+        update: data,
+      });
     });
     revalidateGitHubApp();
     return ok(await getGitHubAppView(admin.githubLogin));
@@ -212,46 +243,102 @@ export const enableGitHubAppWebhooksAction = async (
       return fail("UNAVAILABLE", target.reason);
     }
 
-    let app: Awaited<ReturnType<typeof loadGitHubAppSettings>>;
-    try {
-      app = await loadGitHubAppSettings(prisma);
-    } catch (error) {
-      if (error instanceof GitHubAppKeyUnreadableError) {
-        return fail("UNAVAILABLE", error.message);
+    let lockRedis: Awaited<ReturnType<typeof getReadyRedis>> | null = null;
+    let lockToken: string | null = null;
+    if (isRealtimeConfigured()) {
+      try {
+        const redis = await getReadyRedis();
+        const candidateToken = randomUUID();
+        const acquired = await withRedisTimeout(
+          redis.set(
+            WEBHOOK_CONFIG_LOCK_KEY,
+            candidateToken,
+            "PX",
+            WEBHOOK_CONFIG_LOCK_TTL_MS,
+            "NX",
+          ),
+        );
+        if (acquired !== "OK") {
+          return fail(
+            "CONFLICT",
+            "Webhook configuration is already being updated. Try again in a moment.",
+          );
+        }
+        lockRedis = redis;
+        lockToken = candidateToken;
+      } catch (error) {
+        if (!(error instanceof RealtimeUnavailableError)) {
+          throw error;
+        }
       }
-      throw error;
-    }
-    if (!app) {
-      return fail("NOT_FOUND", "Set up the GitHub App first.");
     }
 
-    const existingSecret =
-      app.webhookSecret !== null && app.webhookSecret !== "" ? app.webhookSecret : null;
-    const secretCreated = parsed.data.rotateSecret || existingSecret === null;
-    const secret =
-      parsed.data.rotateSecret || existingSecret === null
-        ? randomBytes(32).toString("hex")
-        : existingSecret;
     try {
-      await updateAppWebhookConfig(
-        { appId: app.appId, privateKey: app.privateKey },
-        { url: target.url, secret, contentType: "json" },
-      );
-    } catch (error) {
-      if (error instanceof GitHubAppAuthError) {
-        return fail("UNAVAILABLE", error.message);
+      let app: Awaited<ReturnType<typeof loadGitHubAppSettings>>;
+      try {
+        app = await loadGitHubAppSettings(prisma);
+      } catch (error) {
+        if (error instanceof GitHubAppKeyUnreadableError) {
+          return fail("UNAVAILABLE", error.message);
+        }
+        throw error;
       }
-      throw error;
+      if (!app) {
+        return fail("NOT_FOUND", "Set up the GitHub App first.");
+      }
+
+      const existingSecret =
+        app.webhookSecret !== null && app.webhookSecret !== "" ? app.webhookSecret : null;
+      const secretCreated = parsed.data.rotateSecret || existingSecret === null;
+      const secret =
+        parsed.data.rotateSecret || existingSecret === null
+          ? randomBytes(32).toString("hex")
+          : existingSecret;
+      const encryptedSecret = encryptToken(secret);
+      try {
+        await updateAppWebhookConfig(
+          { appId: app.appId, privateKey: app.privateKey },
+          { url: target.url, secret, contentType: "json" },
+        );
+      } catch (error) {
+        if (error instanceof GitHubAppAuthError) {
+          return fail("UNAVAILABLE", error.message);
+        }
+        throw error;
+      }
+      // Stored only after GitHub accepted it: a failed call leaves the saved secret (and GitHub's) unchanged.
+      if (secretCreated) {
+        const { count } = await prisma.instanceSettings.updateMany({
+          where: { id: INSTANCE_SETTINGS_ID, githubAppId: app.appId },
+          data: { githubAppWebhookSecretEncrypted: encryptedSecret },
+        });
+        if (count === 0) {
+          return fail(
+            "CONFLICT",
+            "The GitHub App configuration changed while updating webhooks. Reload and try again.",
+          );
+        }
+      }
+      revalidatePath(GITHUB_APP_ADMIN_PATH);
+      return ok({ webhookUrl: target.url, secretCreated });
+    } finally {
+      if (lockRedis && lockToken !== null) {
+        try {
+          if (typeof lockRedis.eval === "function") {
+            await withRedisTimeout(
+              lockRedis.eval(RELEASE_LOCK_LUA, 1, WEBHOOK_CONFIG_LOCK_KEY, lockToken),
+            );
+          } else {
+            const currentValue = await withRedisTimeout(lockRedis.get(WEBHOOK_CONFIG_LOCK_KEY));
+            if (currentValue === lockToken) {
+              await withRedisTimeout(lockRedis.del(WEBHOOK_CONFIG_LOCK_KEY));
+            }
+          }
+        } catch {
+          // Best-effort unlock; TTL expires automatically.
+        }
+      }
     }
-    // Stored only after GitHub accepted it: a failed call leaves the saved secret (and GitHub's) unchanged.
-    if (secretCreated) {
-      await prisma.instanceSettings.update({
-        where: { id: INSTANCE_SETTINGS_ID },
-        data: { githubAppWebhookSecretEncrypted: encryptToken(secret) },
-      });
-    }
-    revalidatePath(GITHUB_APP_ADMIN_PATH);
-    return ok({ webhookUrl: target.url, secretCreated });
   } catch (error) {
     return toActionError(error, "enableGitHubAppWebhooksAction");
   }

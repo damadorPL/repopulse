@@ -3,7 +3,11 @@ import type { NextRequest } from "next/server";
 import { GitHubAppKeyUnreadableError, loadGitHubAppWebhookSettings, prisma } from "@repopulse/db";
 import { verifyWebhookSignature } from "@repopulse/github";
 
-import { enqueueWebhookScan } from "@/server/deps-webhook-queue";
+import {
+  claimWebhookDelivery,
+  enqueueWebhookScan,
+  releaseWebhookDelivery,
+} from "@/server/deps-webhook-queue";
 import { handleGitHubAppWebhook } from "@/server/github-app-webhook";
 import type { WebhookDeps } from "@/server/github-app-webhook";
 import { RealtimeUnavailableError } from "@/server/realtime";
@@ -20,7 +24,7 @@ const deps: WebhookDeps = {
   findProjectsOnBranch: async (githubRepoId, branch) =>
     await prisma.dependencyProject.findMany({
       where: { githubRepoId: BigInt(githubRepoId), defaultBranch: branch },
-      select: { id: true, manifestPaths: true },
+      select: { id: true, manifestPaths: true, lastScannedSha: true },
     }),
   async findPrOwnerProjectId(githubRepoId) {
     const owner = await prisma.dependencyPrOwner.findUnique({
@@ -30,6 +34,8 @@ const deps: WebhookDeps = {
     return owner?.projectId ?? null;
   },
   enqueueScan: enqueueWebhookScan,
+  claimDelivery: claimWebhookDelivery,
+  releaseDelivery: releaseWebhookDelivery,
   verifySignature: verifyWebhookSignature,
 };
 

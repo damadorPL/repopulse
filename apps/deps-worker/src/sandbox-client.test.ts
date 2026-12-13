@@ -22,10 +22,10 @@ const REQUEST: LockRequest = {
   expectLockfile: "package-lock.json",
 };
 
-const respond = (status: number, body: unknown) =>
+const respond = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   vi.fn(
     async (_url: string | URL | Request, _init?: RequestInit) =>
-      new Response(typeof body === "string" ? body : JSON.stringify(body), { status }),
+      new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers }),
   );
 
 describe("createSandboxClient().lock", () => {
@@ -60,13 +60,24 @@ describe("createSandboxClient().lock", () => {
     });
   });
 
-  it("maps 503 BUSY to a retryable error", async () => {
-    const client = createSandboxClient({
+  it("maps 503 BUSY to a retryable error and parses Retry-After seconds", async () => {
+    const defaultClient = createSandboxClient({
       baseUrl: "http://s",
       token: "t",
       fetch: respond(503, { ok: false, code: "BUSY", stderrTail: "" }),
     });
-    await expect(client.lock(REQUEST)).rejects.toBeInstanceOf(SandboxBusyError);
+    const defaultErr = await defaultClient.lock(REQUEST).catch((error_: unknown) => error_);
+    expect(defaultErr).toBeInstanceOf(SandboxBusyError);
+    expect((defaultErr as SandboxBusyError).retryAfterSeconds).toBe(10);
+
+    const customClient = createSandboxClient({
+      baseUrl: "http://s",
+      token: "t",
+      fetch: respond(503, { ok: false, code: "BUSY", stderrTail: "" }, { "Retry-After": "25" }),
+    });
+    const customErr = await customClient.lock(REQUEST).catch((error_: unknown) => error_);
+    expect(customErr).toBeInstanceOf(SandboxBusyError);
+    expect((customErr as SandboxBusyError).retryAfterSeconds).toBe(25);
   });
 
   it("maps ok:false to a permanent error that keeps stderr out of the message", async () => {

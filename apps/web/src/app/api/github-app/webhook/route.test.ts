@@ -17,7 +17,11 @@ vi.mock("@repopulse/db", () => ({
   GitHubAppKeyUnreadableError,
   loadGitHubAppWebhookSettings: vi.fn(),
 }));
-vi.mock("@/server/deps-webhook-queue", () => ({ enqueueWebhookScan: vi.fn() }));
+vi.mock("@/server/deps-webhook-queue", () => ({
+  enqueueWebhookScan: vi.fn(),
+  claimWebhookDelivery: vi.fn(),
+  releaseWebhookDelivery: vi.fn(),
+}));
 vi.mock("@/server/github-app-webhook", () => ({ handleGitHubAppWebhook }));
 vi.mock("@/server/realtime", async (importOriginal) => {
   const actual = await importOriginal<{

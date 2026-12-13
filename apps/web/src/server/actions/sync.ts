@@ -78,6 +78,7 @@ export const triggerManualRepoSyncAction = async (input: {
         deduplicationId: repoPollJobId(repositoryId),
         priority: REPO_POLL_PRIORITY.manual,
         updateExistingData: true,
+        queueIfActive: true,
       }),
     );
 

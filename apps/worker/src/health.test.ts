@@ -15,6 +15,7 @@ import {
   pollIntervalCron,
   registerMaintenanceSchedule,
   registerSchedule,
+  scheduleMatchesExisting,
   syncPollSchedule,
 } from "./queues/index.js";
 import type { Queues } from "./queues/index.js";
@@ -287,7 +288,7 @@ describe("queues helpers", () => {
     );
   });
 
-  it("registerSchedule and syncPollSchedule support PollSchedule every and cron variants", async () => {
+  it("registerSchedule and syncPollSchedule support PollSchedule every and cron variants without startup scan for every", async () => {
     const schedulerQueue = {
       upsertJobScheduler: vi.fn(async () => {}),
       add: vi.fn(async () => {}),
@@ -299,14 +300,32 @@ describe("queues helpers", () => {
       { every: 15 * 60_000 },
       { name: "scan-due-repositories", data: {} },
     );
+    expect(schedulerQueue.add).not.toHaveBeenCalled();
 
     const cronSchedule = resolvePollSchedule({ POLL_INTERVAL_CRON: "*/20 * * * *" }, null);
+    await registerSchedule(schedulerQueue as never, cronSchedule);
+    expect(schedulerQueue.add).toHaveBeenCalledOnce();
+
     await syncPollSchedule(schedulerQueue as never, cronSchedule);
     expect(schedulerQueue.upsertJobScheduler).toHaveBeenLastCalledWith(
       "repo-scheduler-cron",
       { pattern: "*/20 * * * *" },
       { name: "scan-due-repositories", data: {} },
     );
+  });
+
+  it("scheduleMatchesExisting detects matching every and cron schedules", () => {
+    const everySchedule = resolvePollSchedule({}, 15);
+    const cronSchedule = resolvePollSchedule({ POLL_INTERVAL_CRON: "*/20 * * * *" }, null);
+
+    expect(scheduleMatchesExisting(undefined, everySchedule)).toBe(false);
+    expect(scheduleMatchesExisting({ every: 15 * 60_000 }, everySchedule)).toBe(true);
+    expect(scheduleMatchesExisting({ every: 10 * 60_000 }, everySchedule)).toBe(false);
+    expect(scheduleMatchesExisting({ pattern: "*/15 * * * *" }, everySchedule)).toBe(false);
+
+    expect(scheduleMatchesExisting({ pattern: "*/20 * * * *" }, cronSchedule)).toBe(true);
+    expect(scheduleMatchesExisting({ pattern: "*/30 * * * *" }, cronSchedule)).toBe(false);
+    expect(scheduleMatchesExisting({ every: 20 * 60_000 }, cronSchedule)).toBe(false);
   });
 
   it("registerMaintenanceSchedule upserts the daily db-maintenance scheduler", async () => {

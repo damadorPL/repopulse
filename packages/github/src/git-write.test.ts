@@ -724,11 +724,11 @@ describe("pull requests", () => {
       comment: "All updates were applied.",
     });
     expect(calls.map((c) => `${c.method} ${c.path}`)).toStrictEqual([
-      `POST ${R}/issues/12/comments`,
       `PATCH ${R}/pulls/12`,
+      `POST ${R}/issues/12/comments`,
     ]);
-    expect(calls[0]?.body).toStrictEqual({ body: "All updates were applied." });
-    expect(calls[1]?.body).toStrictEqual({ state: "closed" });
+    expect(calls[0]?.body).toStrictEqual({ state: "closed" });
+    expect(calls[1]?.body).toStrictEqual({ body: "All updates were applied." });
 
     calls.length = 0;
     await closePullRequest(octokit, { owner: "acme", repo: "widget", number: 12 });

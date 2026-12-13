@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { NotificationDeliveryError } from "@repopulse/notifications";
 import type { dispatchDependencyNotification } from "@repopulse/notifications";
+import { depsNotifyJobId } from "@repopulse/queue";
 import type { DepsNotifyJobData } from "@repopulse/queue";
 
 import { createFakePrisma, seed } from "../testing/fake-prisma.js";
@@ -130,7 +131,47 @@ describe(processDepsNotify, () => {
       ],
       user: null,
     });
-    expect(options).toMatchObject({ smtp: null, appBaseUrl: "https://pulse.example.com" });
+    expect(options).toMatchObject({
+      smtp: null,
+      appBaseUrl: "https://pulse.example.com",
+      idempotencyKey: depsNotifyJobId(digest()),
+    });
+  });
+
+  it("deduplicates already-sent notifications via NotificationDelivery and releases claims on failure", async () => {
+    const { deps, dispatch, prisma } = setup();
+    const payload = digest();
+    const deliveryId = depsNotifyJobId(payload);
+
+    await expect(
+      processDepsNotify(Object.assign(job(payload), { id: deliveryId }), deps),
+    ).resolves.toMatchObject({
+      status: "SENT",
+    });
+    expect(prisma.notificationDelivery.rows).toStrictEqual([
+      expect.objectContaining({ id: deliveryId, status: "SENT" }),
+    ]);
+
+    await expect(
+      processDepsNotify(Object.assign(job(payload), { id: deliveryId }), deps),
+    ).resolves.toStrictEqual({
+      status: "SKIPPED",
+      reason: "ALREADY_SENT",
+    });
+    expect(dispatch).toHaveBeenCalledOnce();
+
+    // Active SENDING lease throws so BullMQ retries rather than skipping or double-sending.
+    const secondPayload = prEvent("opened");
+    const secondId = depsNotifyJobId(secondPayload);
+    prisma.notificationDelivery.rows.push({
+      id: secondId,
+      status: "SENDING",
+      claimedAt: new Date(),
+      sentAt: null,
+    });
+    await expect(
+      processDepsNotify(Object.assign(job(secondPayload), { id: secondId }), deps),
+    ).rejects.toThrow("already in progress");
   });
 
   it("loads user email only for EMAIL_INSTANT without an explicit destination", async () => {

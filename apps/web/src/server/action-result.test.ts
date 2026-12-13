@@ -33,6 +33,7 @@ const {
   fail,
   getGitHubToken,
   invalidInput,
+  isForeignKeyConstraintError,
   isUniqueConstraintError,
   loadGitHubToken,
   ok,
@@ -65,6 +66,9 @@ describe("action-result", () => {
       expect(isUniqueConstraintError({ code: "P2002" })).toBeTruthy();
       expect(isUniqueConstraintError({ code: "P2025" })).toBeFalsy();
       expect(isUniqueConstraintError(null)).toBeFalsy();
+      expect(isForeignKeyConstraintError({ code: "P2003" })).toBeTruthy();
+      expect(isForeignKeyConstraintError({ code: "P2002" })).toBeFalsy();
+      expect(isForeignKeyConstraintError(null)).toBeFalsy();
     });
   });
 

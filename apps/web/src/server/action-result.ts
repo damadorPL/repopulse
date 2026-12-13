@@ -47,6 +47,10 @@ export const invalidInput = (error: z.ZodError): ActionResult<never> =>
 export const isUniqueConstraintError = (error: unknown): boolean =>
   typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 
+/** Prisma foreign-key constraint violation (`P2003`, e.g. a referenced parent row was deleted concurrently). */
+export const isForeignKeyConstraintError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && "code" in error && error.code === "P2003";
+
 /** Maps known errors to results; logs and hides everything else. */
 export const toActionError = (error: unknown, action: string): ActionResult<never> => {
   if (error instanceof UnauthorizedError) {

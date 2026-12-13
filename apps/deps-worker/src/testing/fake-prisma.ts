@@ -141,10 +141,31 @@ class FakeTable {
   rows: Row[] = [];
   private readonly defaults: () => Row;
   private readonly touch: boolean;
+  private readonly uniqueKeys: readonly (readonly string[])[];
 
-  constructor(defaults: () => Row = () => ({}), touch = false) {
+  constructor(
+    defaults: () => Row = () => ({}),
+    touch = false,
+    uniqueKeys: readonly (readonly string[])[] = [],
+  ) {
     this.defaults = defaults;
     this.touch = touch;
+    this.uniqueKeys = uniqueKeys;
+  }
+
+  private isDuplicate(item: Row): boolean {
+    if (item.id !== undefined && this.rows.some((r) => eq(r.id, item.id))) {
+      return true;
+    }
+    for (const keyFields of this.uniqueKeys) {
+      if (
+        keyFields.every((field) => item[field] !== undefined) &&
+        this.rows.some((r) => keyFields.every((field) => eq(r[field], item[field])))
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private create1(data: Row): Row {
@@ -213,11 +234,7 @@ class FakeTable {
   createMany = async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
     let count = 0;
     for (const item of data) {
-      if (
-        skipDuplicates === true &&
-        item.id !== undefined &&
-        this.rows.some((r) => r.id === item.id)
-      ) {
+      if (skipDuplicates === true && this.isDuplicate(item)) {
         continue;
       }
       this.create1(item);
@@ -234,11 +251,7 @@ class FakeTable {
   }) => {
     const created: Row[] = [];
     for (const item of data) {
-      if (
-        skipDuplicates === true &&
-        item.id !== undefined &&
-        this.rows.some((r) => r.id === item.id)
-      ) {
+      if (skipDuplicates === true && this.isDuplicate(item)) {
         continue;
       }
       created.push(clone(this.create1(item)));
@@ -338,24 +351,32 @@ export const createFakePrisma = () => {
       () => ({ ...PROJECT_DEFAULTS, ignoreRules: [], manifestPaths: [] }),
       true,
     ),
-    dependencyManifest: new FakeTable(() => ({
-      lockfilePath: null,
-      workspaceRoot: null,
-      dependencyCount: 0,
-      warnings: [],
-    })),
-    dependencyUpdate: new FakeTable(() => ({
-      group: "",
-      currentVersion: null,
-      wantedVersion: null,
-      targetVersion: null,
-      latestVersion: null,
-      level: null,
-      targetReleasedAt: null,
-      sourceRepoUrl: null,
-      firstSeenAt: new Date(),
-      notifiedAt: null,
-    })),
+    dependencyManifest: new FakeTable(
+      () => ({
+        lockfilePath: null,
+        workspaceRoot: null,
+        dependencyCount: 0,
+        warnings: [],
+      }),
+      false,
+      [["projectId", "path"]],
+    ),
+    dependencyUpdate: new FakeTable(
+      () => ({
+        group: "",
+        currentVersion: null,
+        wantedVersion: null,
+        targetVersion: null,
+        latestVersion: null,
+        level: null,
+        targetReleasedAt: null,
+        sourceRepoUrl: null,
+        firstSeenAt: new Date(),
+        notifiedAt: null,
+      }),
+      false,
+      [["projectId", "manifestId", "name", "kind", "group"]],
+    ),
     dependencyPullRequest: new FakeTable(() => ({
       state: "OPEN",
       openedAt: new Date(),
@@ -365,6 +386,11 @@ export const createFakePrisma = () => {
     dependencyPrOwner: new FakeTable(),
     dependencyBranchWriteIntent: new FakeTable(),
     dependencyNotificationOutbox: new FakeTable(),
+    notificationDelivery: new FakeTable(() => ({
+      status: "SENDING",
+      claimedAt: new Date(),
+      sentAt: null,
+    })),
   };
   const prisma = {
     ...tables,

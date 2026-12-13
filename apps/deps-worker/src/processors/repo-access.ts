@@ -2,8 +2,8 @@ import type { PrismaClient } from "@repopulse/db";
 import { permissionAtLeast } from "@repopulse/github";
 
 import type { GitHubApi, Octokit } from "../github-api.js";
-import { notifyPullRequestEvent } from "./notify-jobs.js";
-import type { NotifyQueue } from "./notify-jobs.js";
+import { enqueuePullRequestNotificationIntents, flushOutboxBestEffort } from "./notify-jobs.js";
+import type { NotifyQueue, PullRequestNotificationProject } from "./notify-jobs.js";
 
 /**
  * The owner's access to a repository, shared by the scan (read, private repositories) and the
@@ -59,33 +59,37 @@ export const ownerHasPermission = async (
  */
 export const revokePullRequestMode = async (
   deps: { prisma: PrismaClient; notifyQueue: NotifyQueue },
-  project: {
-    id: string;
-    userId: string;
-    fullName: string;
-    notificationLevel: Parameters<typeof notifyPullRequestEvent>[1]["notificationLevel"];
-    updateMode: string;
-  },
+  project: PullRequestNotificationProject & { updateMode: string },
   prId: string | null,
   at: Date,
 ): Promise<boolean> => {
   if (project.updateMode === "NOTIFY") {
     return false;
   }
-  await deps.prisma.$transaction(async (tx) => {
-    await tx.dependencyProject.update({
-      where: { id: project.id },
+  const changedCount = await deps.prisma.$transaction(async (tx) => {
+    const changed = await tx.dependencyProject.updateMany({
+      where: { id: project.id, updateMode: { not: "NOTIFY" } },
       data: { updateMode: "NOTIFY" },
-      select: { id: true },
     });
-    await tx.dependencyPrOwner.deleteMany({ where: { projectId: project.id } });
+    if (changed.count > 0) {
+      await tx.dependencyPrOwner.deleteMany({ where: { projectId: project.id } });
+      await enqueuePullRequestNotificationIntents(
+        tx,
+        project,
+        prId ?? `project-${project.id}`,
+        "access_lost",
+        `access_lost-${at.getTime()}`,
+      );
+    }
+    return changed.count;
   });
-  await notifyPullRequestEvent(
-    deps,
-    project,
-    prId ?? `project-${project.id}`,
-    "access_lost",
-    `access_lost-${at.getTime()}`,
-  );
+  if (changedCount === 0) {
+    return false;
+  }
+  await flushOutboxBestEffort(deps.prisma, deps.notifyQueue, {
+    queue: "deps-access",
+    projectId: project.id,
+    fullName: project.fullName,
+  });
   return true;
 };

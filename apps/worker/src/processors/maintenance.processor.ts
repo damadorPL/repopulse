@@ -12,6 +12,8 @@ export const MAINTENANCE_MAX_BATCHES = 20;
 export const INVITE_RETENTION_DAYS = 30;
 export const BRANCH_WRITE_INTENT_RETENTION_DAYS = 7;
 export const READ_STATE_RETENTION_DAYS = 90;
+export const NOTIFICATION_DELIVERY_SENT_RETENTION_DAYS = 90;
+export const NOTIFICATION_DELIVERY_STALE_DAYS = 1;
 
 export interface MaintenanceDeps {
   prisma: Pick<PrismaClient, "$executeRaw">;
@@ -24,6 +26,7 @@ export interface MaintenanceResult {
   invites: number;
   branchWriteIntents: number;
   releaseStates: number;
+  notificationDeliveries: number;
 }
 
 const deleteInBatches = async (
@@ -58,6 +61,10 @@ export const processMaintenanceTick = async (deps: MaintenanceDeps): Promise<Mai
   const inviteCutoff = new Date(now.getTime() - INVITE_RETENTION_DAYS * DAY_MS);
   const intentCutoff = new Date(now.getTime() - BRANCH_WRITE_INTENT_RETENTION_DAYS * DAY_MS);
   const readCutoff = new Date(now.getTime() - READ_STATE_RETENTION_DAYS * DAY_MS);
+  const deliverySentCutoff = new Date(
+    now.getTime() - NOTIFICATION_DELIVERY_SENT_RETENTION_DAYS * DAY_MS,
+  );
+  const deliveryStaleCutoff = new Date(now.getTime() - NOTIFICATION_DELIVERY_STALE_DAYS * DAY_MS);
 
   const sessions = await deleteInBatches(
     "Session",
@@ -128,12 +135,27 @@ export const processMaintenanceTick = async (deps: MaintenanceDeps): Promise<Mai
     `,
   );
 
+  const notificationDeliveries = await deleteInBatches(
+    "NotificationDelivery",
+    async () =>
+      await deps.prisma.$executeRaw`
+      DELETE FROM "NotificationDelivery"
+      WHERE ctid IN (
+        SELECT ctid FROM "NotificationDelivery"
+        WHERE ("status" = 'SENT'::"NotificationDeliveryStatus" AND "sentAt" < ${deliverySentCutoff})
+           OR ("status" = 'SENDING'::"NotificationDeliveryStatus" AND "claimedAt" < ${deliveryStaleCutoff})
+        LIMIT ${MAINTENANCE_BATCH_SIZE}
+      )
+    `,
+  );
+
   const result: MaintenanceResult = {
     sessions,
     verifications,
     invites,
     branchWriteIntents,
     releaseStates,
+    notificationDeliveries,
   };
   log.info({ queue: QUEUE_NAMES.scheduler, ...result }, "daily database maintenance complete");
   return result;

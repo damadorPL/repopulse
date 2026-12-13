@@ -5,6 +5,16 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.7] — 2026-12-13 — Idempotency & concurrency hardening
+
+### Fixed
+
+- **Idempotency & concurrency hardening (`packages/db`, `packages/queue`, `packages/notifications`, `packages/github`, `apps/worker`, `apps/deps-worker`, `apps/deps-sandbox`, `apps/web`)**:
+  - **Database & migration (`20261213153000_idempotency_hardening`)**: Added `ReleaseNotificationOutbox` and `NotificationDelivery` (`SENDING` / `SENT` ledger with 90 s lease), partial unique index `Release_repositoryId_tagName_release_or_tag_key` (`RELEASE`/`TAG` cross-source uniqueness), `Account(userId, providerId)` and `DependencyPullRequest(projectId, number)` unique constraints, and a PostgreSQL advisory lock in `bootstrapAppRole`.
+  - **Notifications & workers**: Persisted release, tag, commit, and dependency PR lifecycle (`opened`/`updated`/`edited`/`access_lost`) notifications inside their state-committing transactions via outbox tables, added `NotificationDelivery` claim/mark/release checks, emitted `Idempotency-Key` / `X-RepoPulse-Delivery` and deterministic RFC 5322 `Message-ID`, drained notification workers for up to 15 s on `SIGTERM` before cancelling, saved `pollRepoPaths` ETags only after DB commit with atomic `changedPaths` array merges, guarded tag-to-release promotions with `source = 'TAG'`, prevented `scheduler` `keepLastIfActive` / `{ every }` duplicate runs, and pruned stale `NotificationDelivery` rows in maintenance.
+  - **Dependencies pipeline & sandbox**: Committed first-scan silent baseline `notifiedAt` inside `planAndPersistScan`, re-read scan state inside transactions, claimed digest rows atomically, keyed PR `edited` notifications by PR number, closed PRs before commenting and checked GitHub/DB state before closing/updating/reopening, narrowed force-push races, isolated `queueAutoUpdates` Redis errors, mapped `SandboxBusyError` `Retry-After` to BullMQ rate limiting, and swept orphaned `lock-*` directories on `deps-sandbox` startup.
+  - **Queue, auth, webhooks & web actions**: Fixed `enqueueDeduplicated` priority downgrade and mid-takeover state transitions, disabled implicit Better Auth account linking and failed closed without a Prisma transaction, added single-use server-side manifest state + pre-flight checks, serialized GitHub App webhook secret rotation, deduplicated `X-GitHub-Delivery` webhook deliveries in Redis, batched multi-repository creation in `addDependencyProjectsAction` with `createManyAndReturn`, and closed TOCTOU / double-submit gaps across `notifications`, `tags`, `dependencies`, `repositories`, `access`, `email-settings`, `backfill-settings`, and `sync` server actions.
+
 ## [0.9.9.6] — 2026-12-12 — Dependency and sandbox runtime updates
 
 ### Changed

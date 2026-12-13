@@ -338,9 +338,17 @@ describe(processRepoPoll, () => {
 
 describe("processRepoPoll release → tag promotion", () => {
   /** Transaction-capable fake: a stored tag row `v2.0.0` and two subscribers, one per tracking mode. */
-  const promotionDb = () => {
+  const promotionDb = (options: { tagRows?: string[] } = { tagRows: ["v2.0.0"] }) => {
     const updatedRows: { id: string; data: Record<string, unknown> }[] = [];
     const states: { userId: string; releaseId: string }[] = [];
+    const tagRowByName = new Map(
+      (options.tagRows ?? []).map((name) => [
+        name,
+        { id: name === "v2.0.0" ? "tagrow" : `tag-${name}`, source: "TAG" },
+      ]),
+    );
+    const outboxRows: { id: string; repositoryId: string; payload: unknown; createdAt: Date }[] =
+      [];
     const stored = (id: string, tagName: string, publishedAt: string) => ({
       id,
       tagName,
@@ -363,18 +371,40 @@ describe("processRepoPoll release → tag promotion", () => {
         findMany: vi.fn(
           async ({ where }: { where: { githubReleaseId?: unknown; tagName?: { in: string[] } } }) =>
             where.githubReleaseId === undefined
-              ? [{ id: "tagrow", tagName: "v2.0.0", source: "TAG" }]
+              ? (where.tagName?.in ?? [])
+                  .filter((name) => tagRowByName.has(name))
+                  .map((tagName) => ({
+                    id: tagRowByName.get(tagName)?.id ?? `tag-${tagName}`,
+                    tagName,
+                    source: tagRowByName.get(tagName)?.source ?? "TAG",
+                  }))
               : [],
         ),
         createManyAndReturn: vi.fn(
           async ({ data }: { data: { tagName: string; publishedAt: Date }[] }) =>
             data.map((r) => stored(`new-${r.tagName}`, r.tagName, r.publishedAt.toISOString())),
         ),
-        update: vi.fn(
-          async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        updateMany: vi.fn(
+          async ({
+            where,
+            data,
+          }: {
+            where: { id: string; source: string };
+            data: Record<string, unknown>;
+          }) => {
+            const entry = [...tagRowByName.entries()].find(([, row]) => row.id === where.id);
+            if (entry && entry[1].source !== where.source) {
+              return { count: 0 };
+            }
+            if (entry) {
+              entry[1].source = "RELEASE";
+            }
             updatedRows.push({ id: where.id, data });
-            return stored(where.id, "v2.0.0", "2026-10-30T00:00:00Z");
+            return { count: 1 };
           },
+        ),
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+          stored(where.id, "v2.0.0", "2026-10-30T00:00:00Z"),
         ),
       },
       userSubscription: {
@@ -425,9 +455,46 @@ describe("processRepoPoll release → tag promotion", () => {
           return { count: data.length };
         }),
       },
+      releaseNotificationOutbox: {
+        rows: outboxRows,
+        createMany: vi.fn(
+          async ({
+            data,
+            skipDuplicates,
+          }: {
+            data: { id: string; repositoryId: string; payload: unknown }[];
+            skipDuplicates?: boolean;
+          }) => {
+            let count = 0;
+            for (const item of data) {
+              if (skipDuplicates && outboxRows.some((r) => r.id === item.id)) {
+                continue;
+              }
+              outboxRows.push({ ...item, createdAt: new Date(outboxRows.length + 1) });
+              count += 1;
+            }
+            return { count };
+          },
+        ),
+        findMany: vi.fn(async ({ take }: { take?: number }) =>
+          outboxRows
+            .slice(0, take ?? outboxRows.length)
+            .map(({ id, payload }) => ({ id, payload })),
+        ),
+        deleteMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => {
+          const ids = new Set(where.id.in);
+          const before = outboxRows.length;
+          for (let i = outboxRows.length - 1; i >= 0; i -= 1) {
+            if (ids.has(outboxRows[i]?.id ?? "")) {
+              outboxRows.splice(i, 1);
+            }
+          }
+          return { count: before - outboxRows.length };
+        }),
+      },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
-    return { prisma, updatedRows, states };
+    return { prisma, updatedRows, states, outboxRows };
   };
 
   const mapped = (id: number, tagName: string, publishedAt: string) => ({
@@ -474,6 +541,42 @@ describe("processRepoPoll release → tag promotion", () => {
       ]),
     );
     expect(db.states).toHaveLength(5);
+  });
+
+  it("deduplicates toPromote by tagName (first wins) and skips rows already promoted concurrently", async () => {
+    const db = promotionDb({ tagRows: ["v2.0.0", "v3.0.0"] });
+    const baseImpl = db.prisma.release.updateMany.getMockImplementation();
+    db.prisma.release.updateMany.mockImplementation(async (args) => {
+      if (args.where.id === "tag-v3.0.0") {
+        return { count: 0 };
+      }
+      return baseImpl ? await baseImpl(args) : { count: 0 };
+    });
+    const poll = vi.fn(async () => ({
+      status: "UPDATED" as const,
+      etag: '"new"',
+      releases: [
+        mapped(200, "v2.0.0", "2026-10-30T00:00:00Z"),
+        mapped(202, "v2.0.0", "2026-10-30T01:00:00Z"),
+        mapped(300, "v3.0.0", "2026-10-31T00:00:00Z"),
+      ],
+      rateLimitRemaining: 4000,
+    }));
+
+    const outcome = await processRepoPoll(job(), deps(db.prisma, poll));
+
+    expect(outcome).toMatchObject({ status: "UPDATED", stored: 0, promoted: 1, fresh: 1 });
+    expect(db.updatedRows).toStrictEqual([
+      {
+        id: "tagrow",
+        data: expect.objectContaining({ githubReleaseId: 200n, source: "RELEASE", tagSha: null }),
+      },
+    ]);
+    expect(db.prisma.release.findUnique).toHaveBeenCalledTimes(1);
+    expect(db.prisma.release.findUnique).toHaveBeenCalledWith({
+      where: { id: "tagrow" },
+      select: expect.objectContaining({ tagName: true }),
+    });
   });
 
   it("filters out already stored githubReleaseIds and recreated release tagNames", async () => {
@@ -589,6 +692,8 @@ describe("processRepoPoll release → tag promotion", () => {
         opts: { jobId: "notify-rule-1-new-v2.1.0" },
       },
     ]);
+    // Outbox row remains durable when addBulk fails so the periodic recovery timer can flush it.
+    expect(db.outboxRows).toHaveLength(1);
     expect(d.redis.publish).toHaveBeenCalledWith(
       "user:u1:events",
       JSON.stringify({
@@ -682,6 +787,9 @@ describe("processRepoPoll release → tag promotion", () => {
           states.push(...data);
           return { count: data.length };
         }),
+      },
+      releaseNotificationOutbox: {
+        createMany: vi.fn(async () => ({ count: 0 })),
       },
       $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };

@@ -30,24 +30,24 @@
 
 ## Channels
 
-| Channel           | Destination                                | Delivery                                                                                                            |
-| ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `DISCORD_WEBHOOK` | webhook URL                                | JSON embed, colored by SemVer (`DISCORD_COLORS`)                                                                    |
-| `SLACK_WEBHOOK`   | incoming webhook URL                       | Block Kit JSON                                                                                                      |
-| `NTFY_WEBHOOK`    | topic URL                                  | Markdown body; `Title`, `Priority` (`high` for MAJOR), tags, and click headers                                      |
-| `GOTIFY_WEBHOOK`  | server URL with `?token=`                  | JSON message (priority 8 for MAJOR, else 5). Token moves to `X-Gotify-Key`; `/message` added if missing             |
-| `EMAIL_INSTANT`   | optional recipient (empty = account email) | Nodemailer (`pool: true`, `TLSv1.2`), multipart text + inline-styled HTML                                           |
-| `CUSTOM_WEBHOOK`  | any URL                                    | JSON payload + `X-RepoPulse-Event` header ([../CONTRACTS.md](../CONTRACTS.md#custom-notification-webhook-payloads)) |
-| `IN_APP`          | none                                       | Never dispatched: unread state + SSE are the in-app notification                                                    |
-| `EMAIL_DIGEST`    | none                                       | Not built yet: no jobs queued                                                                                       |
+| Channel           | Destination                                | Delivery                                                                                                                                                                                       |
+| ----------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DISCORD_WEBHOOK` | webhook URL                                | JSON embed, colored by SemVer (`DISCORD_COLORS`)                                                                                                                                               |
+| `SLACK_WEBHOOK`   | incoming webhook URL                       | Block Kit JSON                                                                                                                                                                                 |
+| `NTFY_WEBHOOK`    | topic URL                                  | Markdown body; `Title`, `Priority` (`high` for MAJOR), tags, and click headers                                                                                                                 |
+| `GOTIFY_WEBHOOK`  | server URL with `?token=`                  | JSON message (priority 8 for MAJOR, else 5). Token moves to `X-Gotify-Key`; `/message` added if missing                                                                                        |
+| `EMAIL_INSTANT`   | optional recipient (empty = account email) | Nodemailer (`pool: true`, `TLSv1.2`), multipart text + inline-styled HTML; sets deterministic RFC 5322 `Message-ID` when `idempotencyKey` is given                                             |
+| `CUSTOM_WEBHOOK`  | any URL                                    | JSON payload + `X-RepoPulse-Event` (plus `Idempotency-Key` and `X-RepoPulse-Delivery` when `idempotencyKey` is given; [../CONTRACTS.md](../CONTRACTS.md#custom-notification-webhook-payloads)) |
+| `IN_APP`          | none                                       | Never dispatched: unread state + SSE are the in-app notification                                                                                                                               |
+| `EMAIL_DIGEST`    | none                                       | Not built yet: no jobs queued                                                                                                                                                                  |
 
 ## Lifecycle & Rule Events
 
-1. **Release Fan-out (`planFanOut` in `apps/worker`):** for every subscriber receiving a release as unread, each enabled rule where `ruleMatches()` holds (`events` includes `RELEASES`, channel is deliverable, untagged or tag matches subscription, and `MAJOR` if `onlyMajorReleases`) queues `notify-{ruleId}-{releaseId}`.
-2. **Release Job (`processNotification`):** re-checks rule (`EVENT_DISABLED` if `RELEASES` was removed), release, subscription, tag, snooze, and notification level. Permanent failures become `UnrecoverableError`.
+1. **Release Fan-out (`planFanOut` in `apps/worker`):** for every subscriber receiving a release as unread, each enabled rule where `ruleMatches()` holds (`events` includes `RELEASES`, channel is deliverable, untagged or tag matches subscription, and `MAJOR` if `onlyMajorReleases`) persists a `ReleaseNotificationOutbox` intent keyed by `notify-{ruleId}-{releaseId}` inside the release transaction.
+2. **Release Job (`processNotification`):** re-checks rule (`EVENT_DISABLED` if `RELEASES` was removed), release, subscription, tag, snooze, notification level, and `NotificationDelivery` ledger (`ALREADY_SENT` skips), then dispatches with `idempotencyKey`. Permanent failures become `UnrecoverableError`.
 3. **Rule Events:** `NotificationRule.events` defaults to `[RELEASES]`. Existing rules can be edited via `updateNotificationRuleAction` (re-checks tag scope: tag-scoped rules reject dependency events with `TAG_SCOPED_EVENTS_MESSAGE`).
-4. **Dependency Digests (`DEPENDENCY_UPDATES`):** `OUTDATED` rows with `notifiedAt = null` at or above `project.notificationLevel` (`passesDependencyNotificationLevel`) queue `deps-notify` via durable `DependencyNotificationOutbox` intents (max `DIGEST_MAX_ITEMS` = 25 items per digest, highest level first + "… and N more", link to `<APP_BASE_URL>/dependencies/<owner>/<name>`). First scan is silent unless `notifyOnFirstScan`.
-5. **Dependency PR Notices (`DEPENDENCY_PULL_REQUESTS`):** `opened`, `updated` (commit with new versions), `edited` (external branch push), and `access_lost` (fallback to `NOTIFY`). Suppressed when `notificationLevel = NONE`.
+4. **Dependency Digests (`DEPENDENCY_UPDATES`):** `OUTDATED` rows with `notifiedAt = null` at or above `project.notificationLevel` (`passesDependencyNotificationLevel`) queue `deps-notify` via durable `DependencyNotificationOutbox` intents (max `DIGEST_MAX_ITEMS` = 25 items per digest, highest level first + "… and N more", link to `<APP_BASE_URL>/dependencies/<owner>/<name>`). First scan marks baseline rows notified atomically inside the scan transaction unless `notifyOnFirstScan`.
+5. **Dependency PR Notices (`DEPENDENCY_PULL_REQUESTS`):** `opened`, `updated` (commit with new versions), `edited` (external branch push, keyed per PR number), and `access_lost` (fallback to `NOTIFY`), persisted via `DependencyNotificationOutbox` inside the PR/access transaction and suppressed when `notificationLevel = NONE`.
 
 ## SSRF Guard
 

@@ -140,7 +140,7 @@ describe("triggerManualRepoSyncAction", () => {
     expect(changePriority).not.toHaveBeenCalled();
   });
 
-  it("leaves an active job untouched", async () => {
+  it("schedules one follow-up without mutating an active job", async () => {
     prisma.userSubscription.findUnique.mockResolvedValueOnce({
       repository: { fullName: "acme/web", lastPolledAt: null },
     });
@@ -156,6 +156,14 @@ describe("triggerManualRepoSyncAction", () => {
     await triggerManualRepoSyncAction({ repositoryId: "repo1" });
     expect(updateData).not.toHaveBeenCalled();
     expect(changePriority).not.toHaveBeenCalled();
+    expect(queueAdd).toHaveBeenCalledWith(
+      JOB_NAMES.poll,
+      { repositoryId: "repo1", trigger: "manual", requestedByUserId: "u1" },
+      {
+        deduplication: { id: "poll-repo1", keepLastIfActive: true },
+        priority: REPO_POLL_PRIORITY.manual,
+      },
+    );
   });
 
   it("maps RealtimeUnavailableError to UNAVAILABLE", async () => {

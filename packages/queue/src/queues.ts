@@ -34,24 +34,29 @@ export const createQueue = <Data, Name extends string = string, Result = unknown
 };
 
 /**
- * Builds BullMQ 6 native deduplication options with `keepLastIfActive: true`, guaranteeing at most
- * one active job and one pending follow-up per `deduplicationId`.
+ * Builds BullMQ 6 native deduplication options. With `keepLastIfActive` (default `true`), at most
+ * one active job and one pending follow-up exist per `deduplicationId`; set `keepLastIfActive: false`
+ * for periodic sweeps so an active job doesn't automatically queue a back-to-back rerun.
  */
 export const deduplicatedJobOptions = (
   deduplicationId: string,
   priority?: number,
+  keepLastIfActive = true,
 ): JobsOptions => ({
-  deduplication: { id: deduplicationId, keepLastIfActive: true },
+  deduplication: keepLastIfActive
+    ? { id: deduplicationId, keepLastIfActive: true }
+    : { id: deduplicationId },
   ...(priority === undefined ? {} : { priority }),
 });
 
 interface DeduplicatedQueueLike<Data, Name extends string> {
   add: (name: Name, data: Data, opts?: JobsOptions) => Promise<unknown>;
   getDeduplicationJobId: (id: string) => Promise<string | null>;
-  getJob: (
-    jobId: string,
-  ) => Promise<
-    Pick<Job<Data, unknown, Name>, "getState" | "updateData" | "changePriority"> | undefined
+  getJob: (jobId: string) => Promise<
+    | (Pick<Job<Data, unknown, Name>, "getState" | "updateData" | "changePriority"> & {
+        opts?: { priority?: number };
+      })
+    | undefined
   >;
 }
 
@@ -93,12 +98,26 @@ export const enqueueDeduplicated = async <Data, Name extends string>(
 
   const state = await existing.getState();
   if (state === "waiting" || state === "prioritized" || state === "delayed") {
-    if (updateExistingData) {
-      await existing.updateData(data);
+    try {
+      if (updateExistingData) {
+        await existing.updateData(data);
+      }
+      // Lower number = higher priority; never downgrade an already-higher-priority waiting job.
+      const existingPriority = existing.opts?.priority;
+      if (state !== "delayed" && (existingPriority === undefined || priority < existingPriority)) {
+        await existing.changePriority({ priority });
+      }
+      const postState = await existing.getState();
+      if (postState === "waiting" || postState === "prioritized" || postState === "delayed") {
+        return;
+      }
+      if (postState === "active" && !queueIfActive) {
+        return;
+      }
+    } catch {
+      // The job moved or expired mid-takeover; fall through to add a fresh deduplicated job.
     }
-    if (state !== "delayed") {
-      await existing.changePriority({ priority });
-    }
+    await queue.add(name, data, deduplicatedJobOptions(deduplicationId, priority));
     return;
   }
 

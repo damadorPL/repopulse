@@ -4,10 +4,11 @@ import type { Queue } from "bullmq";
 
 import type { NotificationLevel, PrismaClient } from "@repopulse/db";
 import { isDeliverableChannel } from "@repopulse/notifications";
-import { DEPS_JOB_NAMES, depsNotifyJobId, publishUserEvent } from "@repopulse/queue";
+import { publishUserEvent } from "@repopulse/queue";
 import type { DepsNotifyJobData, RealtimeEvent, Redis } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
+import { flushNotificationOutbox, storeNotificationIntents } from "../notification-outbox.js";
 
 const log = createLogger("deps-notify");
 
@@ -71,53 +72,66 @@ export const rulesFor = async (
     .map((rule) => ({ id: rule.id }));
 };
 
-const addNotifyJobs = async (
-  queue: NotifyQueue,
-  jobs: DepsNotifyJobData[],
-  label: string,
-): Promise<void> => {
-  if (jobs.length === 0) {
-    return;
+export type PullRequestNotificationProject = {
+  id: string;
+  userId: string;
+  fullName: string;
+  notificationLevel: NotificationLevel;
+};
+export type PullRequestNotificationEvent = "opened" | "updated" | "edited" | "access_lost";
+type OutboxTx = Pick<PrismaClient, "notificationRule" | "dependencyNotificationOutbox">;
+
+/** Builds `pull_request` notification payloads for all matching rules on `prismaOrTx`. */
+const buildPullRequestIntents = async (
+  prismaOrTx: Pick<PrismaClient, "notificationRule">,
+  project: PullRequestNotificationProject,
+  prId: string,
+  event: PullRequestNotificationEvent,
+  dedupKey: string,
+): Promise<DepsNotifyJobData[]> => {
+  if (project.notificationLevel === "NONE") {
+    return [];
   }
-  try {
-    await queue.addBulk(
-      jobs.map((data) => ({
-        name: DEPS_JOB_NAMES.notify,
-        data,
-        opts: { jobId: depsNotifyJobId(data) },
-      })),
-    );
-  } catch (error) {
-    // Not rethrown: the state is committed; a retry could not re-plan these jobs.
-    log.error(`${label}: could not enqueue ${jobs.length} notification job(s)`, error);
-  }
+  const rules = await rulesFor(prismaOrTx, project.userId, "DEPENDENCY_PULL_REQUESTS");
+  return rules.map((rule) => ({
+    ruleId: rule.id,
+    projectId: project.id,
+    kind: "pull_request" as const,
+    prId,
+    event,
+    dedupKey,
+  }));
 };
 
-/** Queues one `pull_request` notification per matching rule (opened / updated / edited / access_lost). */
-export const notifyPullRequestEvent = async (
-  deps: { prisma: PrismaClient; notifyQueue: NotifyQueue },
-  project: { id: string; userId: string; fullName: string; notificationLevel: NotificationLevel },
+/** Stores `pull_request` outbox intents inside the state-committing transaction. */
+export const enqueuePullRequestNotificationIntents = async (
+  tx: OutboxTx,
+  project: PullRequestNotificationProject,
   prId: string,
-  event: "opened" | "updated" | "edited" | "access_lost",
+  event: PullRequestNotificationEvent,
   dedupKey: string,
 ): Promise<number> => {
-  if (project.notificationLevel === "NONE") {
-    return 0;
+  const intents = await buildPullRequestIntents(tx, project, prId, event, dedupKey);
+  if (intents.length > 0) {
+    await storeNotificationIntents(tx, intents);
   }
-  const rules = await rulesFor(deps.prisma, project.userId, "DEPENDENCY_PULL_REQUESTS");
-  await addNotifyJobs(
-    deps.notifyQueue,
-    rules.map((rule) => ({
-      ruleId: rule.id,
-      projectId: project.id,
-      kind: "pull_request" as const,
-      prId,
-      event,
-      dedupKey,
-    })),
-    `${project.fullName} ${event}`,
-  );
-  return rules.length;
+  return intents.length;
+};
+
+/** Best-effort flush after committing notification intents; periodic recovery retries failures. */
+export const flushOutboxBestEffort = async (
+  prisma: Pick<PrismaClient, "dependencyNotificationOutbox">,
+  notifyQueue: NotifyQueue,
+  context: { queue: string; projectId: string; fullName: string },
+): Promise<void> => {
+  try {
+    await flushNotificationOutbox(prisma, notifyQueue);
+  } catch (error) {
+    log.error(
+      { queue: context.queue, projectId: context.projectId, err: error },
+      `${context.fullName}: notification intents saved; enqueue will be retried`,
+    );
+  }
 };
 
 /**

@@ -16,6 +16,7 @@ import {
   readBackfillConfig,
   repollAfterMsForInterval,
   resolvePollSchedule,
+  SCHEDULER_ID,
 } from "@repopulse/queue";
 import type {
   BackfillConfig,
@@ -43,10 +44,12 @@ import {
   MAINTENANCE_SCHEDULER_ID,
   registerMaintenanceSchedule,
   registerSchedule,
+  scheduleMatchesExisting,
   syncPollSchedule,
 } from "./queues/index.js";
 import type { Queues } from "./queues/index.js";
 import { createWorkerRedis } from "./redis.js";
+import { startReleaseNotificationOutbox } from "./release-notification-outbox.js";
 
 /**
  * RepoPulse worker entrypoint: BullMQ scheduler, repository poller and notification dispatcher,
@@ -91,6 +94,7 @@ const currentPollSchedule = async (): Promise<PollSchedule> => {
 /** Backfill stays a background trickle next to the regular polls. */
 const RELEASE_BACKFILL_CONCURRENCY = 2;
 
+const NOTIFICATION_DRAIN_TIMEOUT_MS = 15_000;
 // Below docker-compose's `stop_grace_period: 30s`, so we exit before Docker sends SIGKILL.
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
@@ -102,7 +106,9 @@ interface ManagedWorker {
 let healthServer: HealthServer | undefined;
 let redis: Redis | undefined;
 let queues: Queues | undefined;
-let workers: ManagedWorker[] = [];
+let otherWorkers: ManagedWorker[] = [];
+let notificationWorker: ManagedWorker | undefined;
+let stopReleaseNotificationOutbox: (() => Promise<void>) | undefined;
 let shuttingDown = false;
 let appliedScheduleKey: string | null = null;
 
@@ -133,17 +139,53 @@ const gracefulShutdown = async (reason: string, exitCode = 0): Promise<void> => 
   forceExit.unref();
 
   try {
-    // Workers first: cancel active job signals so in-flight fetches abort right away, then
-    // close() stops fetching new jobs and waits for them to unwind while Redis and DB stay up.
-    for (const worker of workers) {
+    // Cancel non-notification workers immediately so in-flight fetches abort right away.
+    for (const worker of otherWorkers) {
       worker.cancelAllJobs("shutdown");
     }
-    await Promise.all(
-      workers.map(async (worker) => {
+    const drainOtherWorkers = Promise.all(
+      otherWorkers.map(async (worker) => {
         await worker.close();
       }),
     );
-    log.info(`${workers.length} BullMQ workers drained and closed`);
+
+    // Give in-flight notifications a bounded drain window before cancelling their AbortSignals.
+    const drainNotificationWorker = async (): Promise<void> => {
+      if (!notificationWorker) {
+        return;
+      }
+      const worker = notificationWorker;
+      const closePromise = worker.close();
+      let drainTimer: ReturnType<typeof setTimeout> | undefined;
+      let drained = false;
+      try {
+        await Promise.race([
+          closePromise.then(() => {
+            drained = true;
+          }),
+          new Promise<void>((resolve) => {
+            drainTimer = setTimeout(() => {
+              if (!drained) {
+                log.warn(
+                  `notification worker did not drain within ${NOTIFICATION_DRAIN_TIMEOUT_MS}ms; cancelling in-flight jobs`,
+                );
+                worker.cancelAllJobs("shutdown");
+              }
+              resolve();
+            }, NOTIFICATION_DRAIN_TIMEOUT_MS);
+            drainTimer.unref();
+          }),
+        ]);
+        await closePromise;
+      } finally {
+        clearTimeout(drainTimer);
+      }
+    };
+
+    await Promise.all([drainOtherWorkers, drainNotificationWorker()]);
+    const totalWorkers = otherWorkers.length + (notificationWorker ? 1 : 0);
+    log.info(`${totalWorkers} BullMQ workers drained and closed`);
+    await stopReleaseNotificationOutbox?.();
     closeSmtpTransports();
     if (queues) {
       await closeQueues(queues);
@@ -200,7 +242,7 @@ const startWorkers = (
   connection: Redis,
   q: Queues,
   backfillConfig: BackfillConfig,
-): ManagedWorker[] => {
+): { otherWorkers: ManagedWorker[]; notificationWorker: ManagedWorker } => {
   const schedulerWorker = new Worker<
     SchedulerJobData,
     unknown,
@@ -215,7 +257,10 @@ const startWorkers = (
       const key = pollScheduleKey(schedule);
       if (appliedScheduleKey !== null && key !== appliedScheduleKey) {
         try {
-          await syncPollSchedule(q.schedulerQueue, schedule);
+          const existingScheduler = await q.schedulerQueue.getJobScheduler(SCHEDULER_ID);
+          if (!scheduleMatchesExisting(existingScheduler, schedule)) {
+            await syncPollSchedule(q.schedulerQueue, schedule);
+          }
           appliedScheduleKey = key;
           log.info(
             schedule.kind === "every"
@@ -259,7 +304,7 @@ const startWorkers = (
     },
   );
 
-  const notificationWorker = new Worker<NotificationJobData, unknown, typeof JOB_NAMES.notify>(
+  const notifyWorker = new Worker<NotificationJobData, unknown, typeof JOB_NAMES.notify>(
     QUEUE_NAMES.notification,
     async (job, _token, signal) =>
       await processNotification(job, {
@@ -294,12 +339,14 @@ const startWorkers = (
     },
   );
 
-  return [
-    registerWorker(schedulerWorker),
-    registerWorker(repoPollWorker),
-    registerWorker(notificationWorker),
-    registerWorker(releaseBackfillWorker),
-  ];
+  return {
+    otherWorkers: [
+      registerWorker(schedulerWorker),
+      registerWorker(repoPollWorker),
+      registerWorker(releaseBackfillWorker),
+    ],
+    notificationWorker: registerWorker(notifyWorker),
+  };
 };
 
 const main = async (): Promise<void> => {
@@ -331,10 +378,14 @@ const main = async (): Promise<void> => {
 
   redis = createWorkerRedis();
   queues = createQueues(redis);
-  workers = startWorkers(redis, queues, backfillConfig);
+  ({ otherWorkers, notificationWorker } = startWorkers(redis, queues, backfillConfig));
+  stopReleaseNotificationOutbox = startReleaseNotificationOutbox(prisma, queues.notificationQueue);
 
   const schedule = await currentPollSchedule();
-  await registerSchedule(queues.schedulerQueue, schedule);
+  const existingScheduler = await queues.schedulerQueue.getJobScheduler(SCHEDULER_ID);
+  if (!scheduleMatchesExisting(existingScheduler, schedule)) {
+    await registerSchedule(queues.schedulerQueue, schedule);
+  }
   appliedScheduleKey = pollScheduleKey(schedule);
   log.info(
     schedule.kind === "every"

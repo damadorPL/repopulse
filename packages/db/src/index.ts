@@ -127,3 +127,11 @@ export {
   type DecryptedGitHubAppSettings,
   type DecryptedSmtpSettings,
 } from "./instance-settings.js";
+export {
+  claimNotificationDelivery,
+  markNotificationDeliverySent,
+  NOTIFICATION_DELIVERY_LEASE_MS,
+  releaseNotificationDelivery,
+  type ClaimNotificationDeliveryResult,
+  type NotificationDeliveryClient,
+} from "./notification-delivery.js";

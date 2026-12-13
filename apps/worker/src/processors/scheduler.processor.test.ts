@@ -5,6 +5,7 @@ import {
   backfillSweepWhere,
   ENQUEUE_BATCH_SIZE,
   processSchedulerTick,
+  STALE_BACKFILL_MS,
 } from "./scheduler.processor.js";
 
 const fakePrisma = (due: string[], pendingBackfills: { id: string; backfillStatus: string }[]) => ({
@@ -17,10 +18,7 @@ const fakePrisma = (due: string[], pendingBackfills: { id: string; backfillStatu
         cursor?: { id: string };
         orderBy?: unknown;
       }) => {
-        if (
-          args.where === undefined ||
-          JSON.stringify(args.where) === JSON.stringify(backfillSweepWhere())
-        ) {
+        if (args.where !== undefined && JSON.stringify(args.where).includes("backfillStatus")) {
           return pendingBackfills;
         }
         let items = due.map((id) => ({ id }));
@@ -60,16 +58,23 @@ describe("processSchedulerTick backfill sweep", () => {
     });
 
     expect(result).toStrictEqual({ due: 1, backfills: 1 });
+    expect(repoPollQueue.addBulk).toHaveBeenCalledWith([
+      {
+        name: "poll-repository",
+        data: { repositoryId: "p1", trigger: "schedule" },
+        opts: { deduplication: { id: "poll-p1" }, priority: 10 },
+      },
+    ]);
     expect(releaseBackfillQueue.addBulk).toHaveBeenCalledWith([
       {
         name: "backfill-releases",
         data: { repositoryId: "a", trigger: "sweep" },
-        opts: { deduplication: { id: "backfill-a", keepLastIfActive: true }, priority: 10 },
+        opts: { deduplication: { id: "backfill-a" }, priority: 10 },
       },
       {
         name: "backfill-releases",
         data: { repositoryId: "b", trigger: "sweep" },
-        opts: { deduplication: { id: "backfill-b", keepLastIfActive: true }, priority: 10 },
+        opts: { deduplication: { id: "backfill-b" }, priority: 10 },
       },
     ]);
     // Only NONE rows move to QUEUED.
@@ -126,7 +131,7 @@ describe("processSchedulerTick backfill sweep", () => {
       1,
       expect.objectContaining({
         take: ENQUEUE_BATCH_SIZE,
-        orderBy: [{ lastPolledAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+        orderBy: [{ id: "asc" }],
       }),
     );
     expect(prisma.repository.findMany).toHaveBeenNthCalledWith(
@@ -135,7 +140,7 @@ describe("processSchedulerTick backfill sweep", () => {
         take: ENQUEUE_BATCH_SIZE,
         cursor: { id: "repo-500" },
         skip: 1,
-        orderBy: [{ lastPolledAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+        orderBy: [{ id: "asc" }],
       }),
     );
     expect(releaseBackfillQueue.addBulk).not.toHaveBeenCalled();
@@ -179,10 +184,17 @@ describe("processSchedulerTick backfill sweep", () => {
     expect(repoPollQueue.addBulk).toHaveBeenCalledOnce();
   });
 
-  it("only sweeps subscribed repositories whose history is not imported yet", () => {
-    expect(backfillSweepWhere()).toStrictEqual({
+  it("only sweeps subscribed repositories whose history is not imported yet or RUNNING past STALE_BACKFILL_MS", () => {
+    const now = new Date("2026-10-31T12:00:00Z");
+    expect(backfillSweepWhere(now)).toStrictEqual({
       subscriptions: { some: {} },
-      backfillStatus: { in: ["NONE", "QUEUED", "RUNNING"] },
+      OR: [
+        { backfillStatus: { in: ["NONE", "QUEUED"] } },
+        {
+          backfillStatus: "RUNNING",
+          updatedAt: { lt: new Date(now.getTime() - STALE_BACKFILL_MS) },
+        },
+      ],
     });
   });
 });

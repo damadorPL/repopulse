@@ -143,6 +143,7 @@ describe(bootstrapAppRole, () => {
     });
 
     const doSql = calls[2]?.sql;
+    expect(doSql).toContain("pg_advisory_xact_lock(724512, 2)");
     expect(doSql).toContain("NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS");
     expect(doSql).toContain("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public");
     expect(doSql).toContain("statement_timeout");

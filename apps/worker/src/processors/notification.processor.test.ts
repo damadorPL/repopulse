@@ -48,45 +48,110 @@ const fakePrisma = (options: {
   subscription?: { notificationLevel?: string; snoozedUntil?: Date | null };
   smtpHost?: string | null;
   smtpPasswordEncrypted?: string | null;
-}) => ({
-  instanceSettings: {
-    findUnique: vi.fn(async () => ({
-      smtpHost: options.smtpHost ?? null,
-      smtpPort: 587,
-      smtpSecure: null,
-      smtpUser: null,
-      smtpPasswordEncrypted: options.smtpPasswordEncrypted ?? null,
-      smtpFrom: null,
-    })),
-  },
-  notificationRule: {
-    findUnique: vi.fn(async () => (options.rule === null ? null : { ...RULE, ...options.rule })),
-  },
-  release: {
-    findUnique: vi.fn(async () =>
-      options.release === undefined ? releaseRow("v2.0.0", "MAJOR") : options.release,
-    ),
-  },
-  user: {
-    findUnique: vi.fn(async () =>
-      options.user === undefined
-        ? { id: "u1", email: "dev@example.com", name: "Dev" }
-        : options.user,
-    ),
-  },
-  userSubscription: {
-    findUnique: vi.fn(async () =>
-      options.subscriptionTags === null
-        ? null
-        : {
-            tags: (options.subscriptionTags ?? ["critical"]).map((tagId) => ({ tagId })),
-            notificationLevel: "ALL",
-            snoozedUntil: null,
-            ...options.subscription,
-          },
-    ),
-  },
-});
+  deliveries?: { id: string; status: "SENDING" | "SENT"; claimedAt: Date; sentAt?: Date | null }[];
+}) => {
+  const deliveries = new Map(
+    (options.deliveries ?? []).map((row) => [row.id, { ...row, sentAt: row.sentAt ?? null }]),
+  );
+  return {
+    notificationDelivery: {
+      rows: deliveries,
+      createMany: vi.fn(
+        async ({
+          data,
+          skipDuplicates,
+        }: {
+          data: { id: string; status: "SENDING" | "SENT"; claimedAt: Date }[];
+          skipDuplicates?: boolean;
+        }) => {
+          let count = 0;
+          for (const item of data) {
+            if (skipDuplicates && deliveries.has(item.id)) {
+              continue;
+            }
+            deliveries.set(item.id, { ...item, sentAt: null });
+            count += 1;
+          }
+          return { count };
+        },
+      ),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string; status?: string; claimedAt?: { lt: Date } };
+          data: { status?: "SENDING" | "SENT"; claimedAt?: Date; sentAt?: Date };
+        }) => {
+          const row = deliveries.get(where.id);
+          if (!row) {
+            return { count: 0 };
+          }
+          if (where.status !== undefined && row.status !== where.status) {
+            return { count: 0 };
+          }
+          if (where.claimedAt?.lt !== undefined && !(row.claimedAt < where.claimedAt.lt)) {
+            return { count: 0 };
+          }
+          Object.assign(row, data);
+          return { count: 1 };
+        },
+      ),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const row = deliveries.get(where.id);
+        return row ? { status: row.status } : null;
+      }),
+      deleteMany: vi.fn(async ({ where }: { where: { id: string; status?: string } }) => {
+        const row = deliveries.get(where.id);
+        if (!row) {
+          return { count: 0 };
+        }
+        if (where.status !== undefined && row.status !== where.status) {
+          return { count: 0 };
+        }
+        deliveries.delete(where.id);
+        return { count: 1 };
+      }),
+    },
+    instanceSettings: {
+      findUnique: vi.fn(async () => ({
+        smtpHost: options.smtpHost ?? null,
+        smtpPort: 587,
+        smtpSecure: null,
+        smtpUser: null,
+        smtpPasswordEncrypted: options.smtpPasswordEncrypted ?? null,
+        smtpFrom: null,
+      })),
+    },
+    notificationRule: {
+      findUnique: vi.fn(async () => (options.rule === null ? null : { ...RULE, ...options.rule })),
+    },
+    release: {
+      findUnique: vi.fn(async () =>
+        options.release === undefined ? releaseRow("v2.0.0", "MAJOR") : options.release,
+      ),
+    },
+    user: {
+      findUnique: vi.fn(async () =>
+        options.user === undefined
+          ? { id: "u1", email: "dev@example.com", name: "Dev" }
+          : options.user,
+      ),
+    },
+    userSubscription: {
+      findUnique: vi.fn(async () =>
+        options.subscriptionTags === null
+          ? null
+          : {
+              tags: (options.subscriptionTags ?? ["critical"]).map((tagId) => ({ tagId })),
+              notificationLevel: "ALL",
+              snoozedUntil: null,
+              ...options.subscription,
+            },
+      ),
+    },
+  };
+};
 
 const job = (releaseId = "rel-v2.0.0", attemptsMade = 0): Job<NotificationJobData> =>
   ({
@@ -280,8 +345,93 @@ describe(processNotification, () => {
     const dispatch = vi.fn<typeof dispatchNotification>(async () => {
       throw transient;
     });
+    const prisma = fakePrisma({});
+    await expect(processNotification(job(), { prisma: prisma as never, dispatch })).rejects.toBe(
+      transient,
+    );
+    // SENDING claim is released on failure so the retry can re-claim it.
+    expect(prisma.notificationDelivery.rows.size).toBe(0);
+  });
+
+  it("passes deterministic idempotencyKey and marks NotificationDelivery as SENT", async () => {
+    const prisma = fakePrisma({});
+    const dispatch = delivered();
+
+    await processNotification(job(), { prisma: prisma as never, dispatch });
+
+    expect(dispatch.mock.calls.at(0)?.at(1)).toMatchObject({
+      idempotencyKey: "notify-rule1-rel-v2.0.0",
+    });
+    expect(prisma.notificationDelivery.rows.get("notify-rule1-rel-v2.0.0")).toMatchObject({
+      status: "SENT",
+      sentAt: expect.any(Date),
+    });
+  });
+
+  it("skips ALREADY_SENT deliveries without dispatching", async () => {
+    const dispatch = delivered();
+    const prisma = fakePrisma({
+      deliveries: [
+        {
+          id: "notify-rule1-rel-v2.0.0",
+          status: "SENT",
+          claimedAt: new Date("2026-10-30T12:00:00Z"),
+          sentAt: new Date("2026-10-30T12:00:01Z"),
+        },
+      ],
+    });
+
     await expect(
-      processNotification(job(), { prisma: fakePrisma({}) as never, dispatch }),
-    ).rejects.toBe(transient);
+      processNotification(job(), { prisma: prisma as never, dispatch }),
+    ).resolves.toStrictEqual({ status: "SKIPPED", reason: "ALREADY_SENT" });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("throws without releasing the lock when another worker holds an active IN_PROGRESS claim", async () => {
+    const dispatch = delivered();
+    const prisma = fakePrisma({
+      deliveries: [
+        {
+          id: "notify-rule1-rel-v2.0.0",
+          status: "SENDING",
+          claimedAt: new Date(),
+        },
+      ],
+    });
+
+    await expect(processNotification(job(), { prisma: prisma as never, dispatch })).rejects.toThrow(
+      "Delivery notify-rule1-rel-v2.0.0 is already in progress",
+    );
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(prisma.notificationDelivery.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.notificationDelivery.rows.get("notify-rule1-rel-v2.0.0")?.status).toBe("SENDING");
+  });
+
+  it("returns SENT without retrying if markNotificationDeliverySent fails after dispatch", async () => {
+    const dispatch = delivered();
+    const prisma = fakePrisma({});
+    prisma.notificationDelivery.updateMany.mockRejectedValue(new Error("db hiccup"));
+
+    await expect(
+      processNotification(job(), { prisma: prisma as never, dispatch }),
+    ).resolves.toStrictEqual({
+      status: "SENT",
+      channel: "DISCORD_WEBHOOK",
+      destination: "discord.com/api/webhooks/1/secr••••",
+    });
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(prisma.notificationDelivery.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("ignores releaseNotificationDelivery errors when handling dispatch failures", async () => {
+    const dispatch = vi.fn<typeof dispatchNotification>(async () => {
+      throw new NotificationDeliveryError("HTTP 404", { permanent: true, status: 404 });
+    });
+    const prisma = fakePrisma({});
+    prisma.notificationDelivery.deleteMany.mockRejectedValueOnce(new Error("db down"));
+
+    await expect(
+      processNotification(job(), { prisma: prisma as never, dispatch }),
+    ).rejects.toBeInstanceOf(UnrecoverableError);
   });
 });

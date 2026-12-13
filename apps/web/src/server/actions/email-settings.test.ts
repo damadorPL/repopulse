@@ -204,6 +204,18 @@ describe("email-settings actions", () => {
       const rateLimited = await sendSmtpTestEmailAction({});
       expect(rateLimited).toMatchObject({ ok: false, error: { code: "RATE_LIMITED" } });
 
+      now += 10_000;
+      getSmtpConfig.mockResolvedValueOnce(null);
+      await expect(sendSmtpTestEmailAction({})).resolves.toMatchObject({
+        ok: false,
+        error: { code: "UNAVAILABLE" },
+      });
+      // Unconfigured SMTP did not mark cooldown, so the next call succeeds immediately.
+      await expect(sendSmtpTestEmailAction({})).resolves.toStrictEqual({
+        ok: true,
+        data: { to: "admin@example.com" },
+      });
+
       // Advance past cooldown and test NotificationDeliveryError mapping
       now += 10_000;
       isNotificationDeliveryError.mockReturnValueOnce(true);

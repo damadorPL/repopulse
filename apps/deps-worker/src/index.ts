@@ -50,6 +50,7 @@ import { createSandboxClient } from "./sandbox-client.js";
 
 const DEPS_NOTIFY_CONCURRENCY = 5;
 const LONG_RUNNING_LOCK_DURATION_MS = 120_000;
+const NOTIFY_SHUTDOWN_GRACE_MS = 15_000;
 // Below docker-compose's `stop_grace_period: 30s`, so we exit before Docker sends SIGKILL.
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
@@ -62,9 +63,27 @@ let healthServer: HealthServer | undefined;
 let redis: Redis | undefined;
 let queues: DepsQueues | undefined;
 let workers: ManagedWorker[] = [];
+let notifyWorkerRef: ManagedWorker | undefined;
 let stopHeartbeat: (() => void) | undefined;
 let stopNotificationOutbox: (() => Promise<void>) | undefined;
 let shuttingDown = false;
+
+const closeWorkerWithGrace = async (worker: ManagedWorker, graceMs: number): Promise<void> => {
+  let finished = false;
+  const graceTimer = setTimeout(() => {
+    if (!finished) {
+      log.warn(`notify worker still draining after ${graceMs}ms; cancelling remaining jobs`);
+      worker.cancelAllJobs("shutdown");
+    }
+  }, graceMs);
+  graceTimer.unref();
+  try {
+    await worker.close();
+  } finally {
+    finished = true;
+    clearTimeout(graceTimer);
+  }
+};
 
 const gracefulShutdown = async (reason: string, exitCode = 0): Promise<void> => {
   if (shuttingDown) {
@@ -82,14 +101,17 @@ const gracefulShutdown = async (reason: string, exitCode = 0): Promise<void> => 
   try {
     stopHeartbeat?.();
     await stopNotificationOutbox?.();
-    for (const worker of workers) {
+    const otherWorkers = workers.filter((worker) => worker !== notifyWorkerRef);
+    for (const worker of otherWorkers) {
       worker.cancelAllJobs("shutdown");
     }
-    await Promise.all(
-      workers.map(async (worker) => {
-        await worker.close();
-      }),
-    );
+    const closePromises = otherWorkers.map(async (worker) => {
+      await worker.close();
+    });
+    if (notifyWorkerRef) {
+      closePromises.push(closeWorkerWithGrace(notifyWorkerRef, NOTIFY_SHUTDOWN_GRACE_MS));
+    }
+    await Promise.all(closePromises);
     log.info(`${workers.length} BullMQ workers drained and closed`);
     closeSmtpTransports();
     if (queues) {
@@ -281,11 +303,13 @@ const main = async (): Promise<void> => {
     },
   );
 
+  const managedNotifyWorker = registerWorker(notifyWorker);
+  notifyWorkerRef = managedNotifyWorker;
   workers = [
     registerWorker(schedulerWorker),
     registerWorker(scanWorker),
     registerWorker(updateWorker),
-    registerWorker(notifyWorker),
+    managedNotifyWorker,
   ];
 
   stopHeartbeat = startHeartbeat(connection, sandboxProbe);

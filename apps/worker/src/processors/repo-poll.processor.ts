@@ -15,16 +15,14 @@ import type {
   fetchRecentTags,
   MappedRelease,
 } from "@repopulse/github";
-import {
-  JOB_NAMES,
-  notificationJobId,
-  publishUserEvent,
-  QUEUE_NAMES,
-  rateLimitDelayMs,
-} from "@repopulse/queue";
+import { publishUserEvent, QUEUE_NAMES, rateLimitDelayMs } from "@repopulse/queue";
 import type { NotificationJobData, RealtimeEvent, Redis, RepoPollJobData } from "@repopulse/queue";
 
 import { createLogger } from "../logger.js";
+import {
+  flushReleaseNotificationOutbox,
+  storeReleaseNotificationIntents,
+} from "../release-notification-outbox.js";
 import { createUserReleaseStatesInBatches } from "./batch-db.js";
 import {
   EMPTY_FAN_OUT_PLAN,
@@ -32,7 +30,7 @@ import {
   planFanOut,
   selectFreshReleases,
 } from "./fan-out.js";
-import type { FanOutPlan } from "./fan-out.js";
+import type { FanOutPlan, StoredRelease } from "./fan-out.js";
 import { tokenCandidates } from "./github-tokens.js";
 import type { TokenCandidate } from "./github-tokens.js";
 import { pollRepoPaths } from "./repo-paths.js";
@@ -181,13 +179,18 @@ const storeAndFanOut = async (
     const toInsert = missing.filter(
       (r) => !tagRowByName.has(r.tagName) && !releaseTagNames.has(r.tagName),
     );
-    const toPromote = missing.flatMap((release) => {
-      if (releaseTagNames.has(release.tagName)) {
-        return [];
+    const seenPromoteTags = new Set<string>();
+    const toPromote: { release: MappedRelease; tagRowId: string }[] = [];
+    for (const release of missing) {
+      if (releaseTagNames.has(release.tagName) || seenPromoteTags.has(release.tagName)) {
+        continue;
       }
       const tagRowId = tagRowByName.get(release.tagName);
-      return tagRowId === undefined ? [] : [{ release, tagRowId }];
-    });
+      if (tagRowId !== undefined) {
+        seenPromoteTags.add(release.tagName);
+        toPromote.push({ release, tagRowId });
+      }
+    }
 
     const insertData = [];
     for (const release of toInsert) {
@@ -202,19 +205,22 @@ const storeAndFanOut = async (
             select: STORED_RELEASE_SELECT,
           })
         : [];
-    const promoted =
-      toPromote.length > 0
-        ? await Promise.all(
-            toPromote.map(
-              async ({ release, tagRowId }) =>
-                await tx.release.update({
-                  where: { id: tagRowId },
-                  data: { ...release, source: "RELEASE", tagSha: null },
-                  select: STORED_RELEASE_SELECT,
-                }),
-            ),
-          )
-        : [];
+    const promoted: StoredRelease[] = [];
+    for (const { release, tagRowId } of toPromote) {
+      const { count } = await tx.release.updateMany({
+        where: { id: tagRowId, source: "TAG" },
+        data: { ...release, source: "RELEASE", tagSha: null },
+      });
+      if (count > 0) {
+        const row = await tx.release.findUnique({
+          where: { id: tagRowId },
+          select: STORED_RELEASE_SELECT,
+        });
+        if (row) {
+          promoted.push(row);
+        }
+      }
+    }
 
     const newestKnownAt = newestKnown?.publishedAt ?? null;
     const fresh = selectFreshReleases(created, newestKnownAt);
@@ -239,6 +245,9 @@ const storeAndFanOut = async (
           tx,
           plan.states.map((state) => ({ ...state, isRead: false })),
         );
+      }
+      if (plan.notifications.length > 0) {
+        await storeReleaseNotificationIntents(tx, repositoryId, plan.notifications);
       }
     }
 
@@ -342,15 +351,9 @@ const dispatchFanOut = async (
     return;
   }
   try {
-    await deps.notificationQueue.addBulk(
-      plan.notifications.map((data) => ({
-        name: JOB_NAMES.notify,
-        data,
-        opts: { jobId: notificationJobId(data.ruleId, data.releaseId) },
-      })),
-    );
+    await flushReleaseNotificationOutbox(deps.prisma, deps.notificationQueue);
   } catch (error) {
-    // Not rethrown: a retry of this poll would find nothing new and could not re-plan these jobs.
+    // Outbox rows remain durable for the periodic recovery timer.
     log.error(
       {
         queue: QUEUE_NAMES.repoPoll,
@@ -360,7 +363,7 @@ const dispatchFanOut = async (
         count: plan.notifications.length,
         err: error,
       },
-      `${repo.fullName}: could not enqueue ${plan.notifications.length} notification job(s)`,
+      `${repo.fullName}: could not flush ${plan.notifications.length} notification job(s)`,
     );
   }
 };

@@ -61,17 +61,62 @@ export const buildPreparedWebhookRequest = (
   }
 };
 
+const buildDeterministicMessageId = (
+  idempotencyKey: string | undefined,
+  appBaseUrl?: string,
+): string | undefined => {
+  const trimmed = idempotencyKey?.trim();
+  if (trimmed === undefined || trimmed === "") {
+    return undefined;
+  }
+  const safeLocal = trimmed.replaceAll(/[^A-Za-z0-9._-]/gu, "_").slice(0, 128);
+  if (safeLocal.length === 0) {
+    return undefined;
+  }
+  let host = "repopulse.local";
+  if (appBaseUrl !== undefined && appBaseUrl !== "") {
+    try {
+      const parsed = new URL(appBaseUrl);
+      if (parsed.hostname.length > 0) {
+        host = parsed.hostname;
+      }
+    } catch {
+      // Fallback to repopulse.local when appBaseUrl is malformed.
+    }
+  }
+  return `<${safeLocal}@${host}>`;
+};
+
+export const applyCustomWebhookIdempotencyHeaders = (
+  request: PreparedRequest,
+  idempotencyKey: string | undefined,
+): PreparedRequest => {
+  const trimmed = idempotencyKey?.trim();
+  if (trimmed !== undefined && trimmed !== "") {
+    request.headers["Idempotency-Key"] = trimmed;
+    request.headers["X-RepoPulse-Delivery"] = trimmed;
+  }
+  return request;
+};
+
 export const deliverEmailNotification = async (
   to: string,
   options: DispatchOptions,
   render: () => RenderedEmail,
+  appBaseUrl?: string,
 ): Promise<DispatchResult> => {
   const config = options.smtp ?? null;
   if (config === null) {
     throw new NotificationDeliveryError(SMTP_NOT_CONFIGURED_MESSAGE, { permanent: true });
   }
   const sendMail = options.sendMail ?? createSmtpSender(config);
-  await sendMail({ from: config.from, to, ...render() });
+  const messageId = buildDeterministicMessageId(options.idempotencyKey, appBaseUrl);
+  await sendMail({
+    from: config.from,
+    to,
+    ...render(),
+    ...(messageId === undefined ? {} : { messageId }),
+  });
   return { channel: "EMAIL_INSTANT", destination: to };
 };
 

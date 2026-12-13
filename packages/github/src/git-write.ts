@@ -758,6 +758,14 @@ export const closePullRequest = async (
   const { owner, repo, number } = params;
   const request = requestOptions(params.signal);
   try {
+    // Close before commenting: if PATCH fails, a retry won't post duplicate closing comments.
+    await octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      owner,
+      repo,
+      pull_number: number,
+      state: "closed",
+      ...request,
+    });
     if (params.comment !== undefined && params.comment !== null && params.comment !== "") {
       await octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
         owner,
@@ -767,13 +775,6 @@ export const closePullRequest = async (
         ...request,
       });
     }
-    await octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
-      owner,
-      repo,
-      pull_number: number,
-      state: "closed",
-      ...request,
-    });
   } catch (error) {
     rethrowRateLimit(error);
   }

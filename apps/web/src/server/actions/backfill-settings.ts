@@ -16,11 +16,7 @@ import type { BackfillSettingKey } from "@repopulse/queue";
 import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
 import { enqueueReleaseBackfill } from "@/server/backfill-queue";
-import {
-  getBackfillConfig,
-  getBackfillSettingsView,
-  reapplyCandidatesWhere,
-} from "@/server/backfill-settings";
+import { getBackfillConfig, getBackfillSettingsView } from "@/server/backfill-settings";
 import type { BackfillSettingView } from "@/server/backfill-settings";
 import { isRealtimeConfigured } from "@/server/realtime";
 import { getSuperAdminOrThrow } from "@/server/session";
@@ -114,17 +110,22 @@ export const reapplyBackfillSettingsAction = async (): Promise<
     await getSuperAdminOrThrow();
     const { defaultTarget } = await getBackfillConfig();
 
-    const where = reapplyCandidatesWhere(defaultTarget);
-    const repositories = await prisma.repository.findMany({ where, select: { id: true } });
-    if (repositories.length === 0) {
+    const transitioned = await prisma.$queryRaw<{ id: string }[]>`
+      UPDATE "Repository" r
+      SET "backfillStatus" = 'QUEUED', "backfillTarget" = ${defaultTarget}
+      WHERE r."backfillStatus" = 'DONE'
+        AND r."backfillNextPage" IS NOT NULL
+        AND r."backfillTarget" <= ${defaultTarget}
+        AND EXISTS (
+          SELECT 1 FROM "UserSubscription" s WHERE s."repositoryId" = r.id
+        )
+      RETURNING r.id
+    `;
+    if (transitioned.length === 0) {
       return ok({ queued: 0 });
     }
 
-    const ids = repositories.map((r) => r.id);
-    await prisma.repository.updateMany({
-      where: { ...where, id: { in: ids } },
-      data: { backfillTarget: defaultTarget, backfillStatus: "QUEUED" },
-    });
+    const ids = transitioned.map((r) => r.id);
 
     // Best effort: the scheduler's sweep also picks up QUEUED repositories, a few per run.
     if (isRealtimeConfigured()) {

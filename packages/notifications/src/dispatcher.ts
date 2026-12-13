@@ -1,5 +1,6 @@
 import { maskDestination } from "./channels.js";
 import {
+  applyCustomWebhookIdempotencyHeaders,
   assertDeliverableChannel,
   buildPreparedWebhookRequest,
   deliverEmailNotification,
@@ -31,6 +32,8 @@ export interface DispatchOptions {
   smtp?: SmtpConfig | null;
   /** Overrides `APP_BASE_URL`/`AUTH_URL` for links back to RepoPulse. */
   appBaseUrl?: string;
+  /** Deterministic delivery key (`Idempotency-Key` / `X-RepoPulse-Delivery` / email `Message-ID`). */
+  idempotencyKey?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
   /** Injected transports (tests). */
@@ -73,6 +76,7 @@ const formatReleaseWebhookRequest = (
   channel: WebhookChannel,
   url: string,
   ctx: MessageContext,
+  idempotencyKey?: string,
 ): PreparedRequest => {
   switch (channel) {
     case "DISCORD_WEBHOOK": {
@@ -90,7 +94,7 @@ const formatReleaseWebhookRequest = (
     case "CUSTOM_WEBHOOK": {
       const request = jsonRequest(url, formatCustomWebhookPayload(ctx));
       request.headers["X-RepoPulse-Event"] = ctx.test === true ? "test" : "release.published";
-      return request;
+      return applyCustomWebhookIdempotencyHeaders(request, idempotencyKey);
     }
     default: {
       const exhaustive: never = channel;
@@ -127,12 +131,12 @@ export const dispatchNotification = async (
   if (channel === "EMAIL_INSTANT") {
     const dest = rule.destinationUrl?.trim();
     const to = dest !== undefined && dest.length > 0 ? dest : input.user.email;
-    return await deliverEmailNotification(to, options, () => renderReleaseEmail(ctx));
+    return await deliverEmailNotification(to, options, () => renderReleaseEmail(ctx), appBaseUrl);
   }
 
   const url = requireWebhookUrl(channel, rule.destinationUrl);
   const request = buildPreparedWebhookRequest(channel, (webhookChannel) =>
-    formatReleaseWebhookRequest(webhookChannel, url, ctx),
+    formatReleaseWebhookRequest(webhookChannel, url, ctx, options.idempotencyKey),
   );
   return await deliverWebhookNotification(channel, destination, request, env, options);
 };

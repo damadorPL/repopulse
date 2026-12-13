@@ -88,6 +88,7 @@ interface EmailMessage {
   subject: string;
   text: string;
   html: string;
+  messageId?: string;
 }
 
 export type MailSender = (message: EmailMessage) => Promise<void>;

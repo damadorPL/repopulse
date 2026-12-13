@@ -81,9 +81,21 @@ export const syncPollSchedule = async (
   });
 };
 
+export const scheduleMatchesExisting = (
+  existing: { every?: number | undefined; pattern?: string | undefined } | undefined,
+  schedule: PollSchedule,
+): boolean => {
+  if (!existing) {
+    return false;
+  }
+  return schedule.kind === "every"
+    ? existing.every === schedule.everyMs && existing.pattern === undefined
+    : existing.pattern === schedule.pattern && existing.every === undefined;
+};
+
 /**
  * Registers (or updates) the repeatable scan on `repo-scheduler` and enqueues a deduplicated
- * one-off startup scan so a fresh deploy does not wait a full interval for its first poll.
+ * one-off startup scan for cron schedules so a fresh deploy does not wait a full interval for its first poll.
  */
 export const registerSchedule = async (
   schedulerQueue: SchedulerQueue,
@@ -96,7 +108,9 @@ export const registerSchedule = async (
         { name: JOB_NAMES.scan, data: {} },
       )
     : syncPollSchedule(schedulerQueue, scheduleOrCron));
-  await schedulerQueue.add(JOB_NAMES.scan, {}, deduplicatedJobOptions(`${SCHEDULER_ID}-startup`));
+  if (typeof scheduleOrCron === "string" || scheduleOrCron.kind !== "every") {
+    await schedulerQueue.add(JOB_NAMES.scan, {}, deduplicatedJobOptions(`${SCHEDULER_ID}-startup`));
+  }
 };
 
 /**

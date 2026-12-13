@@ -2,13 +2,16 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 
+import { encryptToken, prisma } from "@repopulse/db";
 import { convertAppManifest } from "@repopulse/github";
 
 import { getCurrentUserOrThrow, UnauthorizedError } from "@/lib/auth";
 import {
   completeManifestCallback,
+  GITHUB_APP_MANIFEST_STATE_IDENTIFIER,
   GITHUB_APP_STATE_COOKIE,
   githubAppStateCookieOptions,
+  hashManifestState,
   saveConvertedApp,
 } from "@/server/github-app";
 
@@ -44,7 +47,24 @@ export const GET = async (request: NextRequest): Promise<Response> => {
   const params = request.nextUrl.searchParams;
   const target = await completeManifestCallback(
     { code: params.get("code"), state: params.get("state"), cookieState },
-    { convert: async (code) => await convertAppManifest(code), save: saveConvertedApp },
+    {
+      consumeState: async (state) => {
+        const { count } = await prisma.verification.deleteMany({
+          where: {
+            identifier: GITHUB_APP_MANIFEST_STATE_IDENTIFIER,
+            value: hashManifestState(state),
+            expiresAt: { gt: new Date() },
+          },
+        });
+        return count === 1;
+      },
+      preflight: async () => {
+        encryptToken("preflight");
+        await prisma.$queryRaw`SELECT 1`;
+      },
+      convert: async (code) => await convertAppManifest(code),
+      save: saveConvertedApp,
+    },
   );
   redirect(target);
 };

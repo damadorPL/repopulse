@@ -17,7 +17,13 @@ import { getCurrentUserOrThrow } from "@/lib/auth";
 import { normalizeEvents, validateEventsForScope } from "@/lib/notification-events";
 import type { NotificationEventValue } from "@/lib/notification-events";
 import { notificationEventsSchema } from "@/lib/notification-events-schema";
-import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
+import {
+  fail,
+  invalidInput,
+  isForeignKeyConstraintError,
+  ok,
+  toActionError,
+} from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
 import { createCooldown } from "@/server/cooldown";
 import { normalizeDestination } from "@/server/notification-destination";
@@ -86,23 +92,6 @@ export const createNotificationRuleAction = async (input: {
       return fail("INVALID_INPUT", scopeError);
     }
 
-    const count = await prisma.notificationRule.count({ where: { userId: user.id } });
-    if (count >= MAX_NOTIFICATION_RULES) {
-      return fail(
-        "CONFLICT",
-        `You can have at most ${MAX_NOTIFICATION_RULES} notification rules. Delete one first.`,
-      );
-    }
-    if (tagId !== null) {
-      const tag = await prisma.tag.findFirst({
-        where: { id: tagId, userId: user.id },
-        select: { id: true },
-      });
-      if (!tag) {
-        return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
-      }
-    }
-
     const smtpConfigured = channel === "EMAIL_INSTANT" ? await isSmtpConfigured() : false;
     const destination = await normalizeDestination(channel, parsed.data.destinationUrl, {
       smtpConfigured,
@@ -111,21 +100,62 @@ export const createNotificationRuleAction = async (input: {
       return destination;
     }
 
-    const rule = await prisma.notificationRule.create({
-      data: {
-        userId: user.id,
-        tagId,
-        channel,
-        destinationUrl: destination.data,
-        onlyMajorReleases,
-        events,
-        enabled: true,
-      },
-      select: notificationRuleSelect,
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR UPDATE`;
+      const count = await tx.notificationRule.count({ where: { userId: user.id } });
+      if (count >= MAX_NOTIFICATION_RULES) {
+        return fail(
+          "CONFLICT",
+          `You can have at most ${MAX_NOTIFICATION_RULES} notification rules. Delete one first.`,
+        );
+      }
+      const existing = await tx.notificationRule.findFirst({
+        where: {
+          userId: user.id,
+          channel,
+          destinationUrl: destination.data,
+          tagId,
+          onlyMajorReleases,
+          events: { equals: events },
+        },
+        select: { id: true },
+      });
+      if (existing) {
+        return fail("CONFLICT", "An identical notification rule already exists.");
+      }
+      if (tagId !== null) {
+        const tag = await tx.tag.findFirst({
+          where: { id: tagId, userId: user.id },
+          select: { id: true },
+        });
+        if (!tag) {
+          return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+        }
+      }
+
+      const rule = await tx.notificationRule.create({
+        data: {
+          userId: user.id,
+          tagId,
+          channel,
+          destinationUrl: destination.data,
+          onlyMajorReleases,
+          events,
+          enabled: true,
+        },
+        select: notificationRuleSelect,
+      });
+      return ok(toNotificationRuleView(rule));
     });
+    if (!result.ok) {
+      return result;
+    }
     revalidatePath(SETTINGS_PATH);
-    return ok(toNotificationRuleView(rule));
+    return result;
   } catch (error) {
+    if (isForeignKeyConstraintError(error)) {
+      return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+    }
     return toActionError(error, "createNotificationRuleAction");
   }
 };
@@ -175,38 +205,21 @@ export const updateNotificationRuleAction = async (input: {
     }
     const { ruleId, tagId, destinationUrl, onlyMajorReleases, events } = parsed.data;
 
-    const rule = await prisma.notificationRule.findFirst({
-      where: { id: ruleId, userId: user.id },
-      select: { id: true, channel: true, tagId: true, events: true, onlyMajorReleases: true },
-    });
-    if (!rule) {
-      return fail("NOT_FOUND", "Notification rule not found.");
-    }
-
-    const nextTagId = tagId === undefined ? rule.tagId : tagId;
-    const nextEvents = events ?? normalizeEvents(rule.events);
-    const scopeError = validateEventsForScope(nextEvents, nextTagId !== null);
-    if (scopeError !== null) {
-      return fail("INVALID_INPUT", scopeError);
-    }
-
-    if (tagId !== undefined && tagId !== null) {
-      const tag = await prisma.tag.findFirst({
-        where: { id: tagId, userId: user.id },
-        select: { id: true },
-      });
-      if (!tag) {
-        return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
-      }
-    }
-
     let nextDestinationUrl: string | null | undefined;
     if (destinationUrl !== undefined) {
-      if (!isDeliverableChannel(rule.channel)) {
+      const existing = await prisma.notificationRule.findFirst({
+        where: { id: ruleId, userId: user.id },
+        select: { id: true, channel: true },
+      });
+      if (!existing) {
+        return fail("NOT_FOUND", "Notification rule not found.");
+      }
+      if (!isDeliverableChannel(existing.channel)) {
         return fail("INVALID_INPUT", "This rule's channel cannot be edited.");
       }
-      const smtpConfigured = rule.channel === "EMAIL_INSTANT" ? await isSmtpConfigured() : false;
-      const normalized = await normalizeDestination(rule.channel, destinationUrl, {
+      const smtpConfigured =
+        existing.channel === "EMAIL_INSTANT" ? await isSmtpConfigured() : false;
+      const normalized = await normalizeDestination(existing.channel, destinationUrl, {
         smtpConfigured,
       });
       if (!normalized.ok) {
@@ -215,42 +228,86 @@ export const updateNotificationRuleAction = async (input: {
       nextDestinationUrl = normalized.data;
     }
 
-    const data: {
-      tagId?: string | null;
-      destinationUrl?: string | null;
-      onlyMajorReleases?: boolean;
-      events?: NotificationEventValue[];
-    } = {};
-    if (tagId !== undefined) {
-      data.tagId = tagId;
-    }
-    if (nextDestinationUrl !== undefined) {
-      data.destinationUrl = nextDestinationUrl;
-    }
-    if (onlyMajorReleases !== undefined) {
-      data.onlyMajorReleases = onlyMajorReleases;
-    }
-    if (events !== undefined) {
-      data.events = events;
-    }
+    const result = await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "NotificationRule" WHERE id = ${ruleId} AND "userId" = ${user.id} FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        return fail("NOT_FOUND", "Notification rule not found.");
+      }
+      const rule = await tx.notificationRule.findFirst({
+        where: { id: ruleId, userId: user.id },
+        select: { id: true, channel: true, tagId: true, events: true, onlyMajorReleases: true },
+      });
+      if (!rule) {
+        return fail("NOT_FOUND", "Notification rule not found.");
+      }
 
-    const { count } = await prisma.notificationRule.updateMany({
-      where: { id: ruleId, userId: user.id },
-      data,
+      const nextTagId = tagId === undefined ? rule.tagId : tagId;
+      const nextEvents = events ?? normalizeEvents(rule.events);
+      const scopeError = validateEventsForScope(nextEvents, nextTagId !== null);
+      if (scopeError !== null) {
+        return fail("INVALID_INPUT", scopeError);
+      }
+
+      if (tagId !== undefined && tagId !== null) {
+        const tag = await tx.tag.findFirst({
+          where: { id: tagId, userId: user.id },
+          select: { id: true },
+        });
+        if (!tag) {
+          return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+        }
+      }
+
+      if (nextDestinationUrl !== undefined && !isDeliverableChannel(rule.channel)) {
+        return fail("INVALID_INPUT", "This rule's channel cannot be edited.");
+      }
+
+      const data: {
+        tagId?: string | null;
+        destinationUrl?: string | null;
+        onlyMajorReleases?: boolean;
+        events?: NotificationEventValue[];
+      } = {};
+      if (tagId !== undefined) {
+        data.tagId = tagId;
+      }
+      if (nextDestinationUrl !== undefined) {
+        data.destinationUrl = nextDestinationUrl;
+      }
+      if (onlyMajorReleases !== undefined) {
+        data.onlyMajorReleases = onlyMajorReleases;
+      }
+      if (events !== undefined) {
+        data.events = events;
+      }
+
+      const { count } = await tx.notificationRule.updateMany({
+        where: { id: ruleId, userId: user.id },
+        data,
+      });
+      if (count === 0) {
+        return fail("NOT_FOUND", "Notification rule not found.");
+      }
+      const updated = await tx.notificationRule.findFirst({
+        where: { id: ruleId, userId: user.id },
+        select: notificationRuleSelect,
+      });
+      if (!updated) {
+        return fail("NOT_FOUND", "Notification rule not found.");
+      }
+      return ok(toNotificationRuleView(updated));
     });
-    if (count === 0) {
-      return fail("NOT_FOUND", "Notification rule not found.");
-    }
-    const updated = await prisma.notificationRule.findFirst({
-      where: { id: ruleId, userId: user.id },
-      select: notificationRuleSelect,
-    });
-    if (!updated) {
-      return fail("NOT_FOUND", "Notification rule not found.");
+    if (!result.ok) {
+      return result;
     }
     revalidatePath(SETTINGS_PATH);
-    return ok(toNotificationRuleView(updated));
+    return result;
   } catch (error) {
+    if (isForeignKeyConstraintError(error)) {
+      return fail("NOT_FOUND", "That tag no longer exists. Refresh and try again.");
+    }
     return toActionError(error, "updateNotificationRuleAction");
   }
 };
