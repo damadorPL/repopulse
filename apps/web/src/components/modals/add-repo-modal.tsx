@@ -2,7 +2,7 @@
 
 import { CheckIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useActionState, useRef, useState } from "react";
+import { Activity, useActionState, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { toast } from "sonner";
 
@@ -400,7 +400,9 @@ export const AddRepoModal = ({
           return;
         }
         setOpen(next);
-        if (!next) {
+        if (next) {
+          setRepo(defaultRepo);
+        } else {
           reset();
         }
       }}
@@ -435,7 +437,7 @@ export const AddRepoModal = ({
             onChoose={choose}
           />
 
-          {tracksPaths ? (
+          <Activity mode={tracksPaths ? "visible" : "hidden"}>
             <AddRepoWatchedPathsSection
               repo={repo}
               paths={paths}
@@ -444,7 +446,7 @@ export const AddRepoModal = ({
               onPathsChange={setPaths}
               onDraftChange={setPathsDraft}
             />
-          ) : null}
+          </Activity>
 
           {tracksReleases ? (
             <Label className="font-normal">

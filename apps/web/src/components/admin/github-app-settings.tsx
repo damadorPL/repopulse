@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useRef, useState, useTransition } from "react";
+import type { ReactNode } from "react";
+import { useFormStatus } from "react-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -461,6 +463,36 @@ interface WebhooksActionState {
   done: boolean;
 }
 
+const WebhookActionButton = ({
+  rotateSecret,
+  disabled,
+  variant,
+  icon,
+  children,
+}: {
+  rotateSecret: "false" | "true";
+  disabled: boolean;
+  variant?: "outline";
+  icon: ReactNode;
+  children: string;
+}) => {
+  const { pending, data } = useFormStatus();
+  const active = pending && data?.get("rotateSecret") === rotateSecret;
+  return (
+    <Button
+      type="submit"
+      name="rotateSecret"
+      value={rotateSecret}
+      variant={variant}
+      disabled={disabled || pending}
+      aria-busy={active ? true : undefined}
+    >
+      {active ? <LoaderCircleIcon className="motion-safe:animate-spin" aria-hidden /> : icon}
+      {children}
+    </Button>
+  );
+};
+
 /**
  * "Enable webhooks". The action sets the App's webhook URL and secret on GitHub; activating
  * the hook and subscribing to events can't be done through GitHub's API, so the steps are listed.
@@ -473,7 +505,7 @@ export const GitHubAppWebhooksCard = ({
   target: GitHubAppWebhookTarget;
 }) => {
   const router = useRouter();
-  const [actionState, formAction, pending] = useActionState(
+  const [actionState, formAction] = useActionState(
     async (prev: WebhooksActionState, formData: FormData): Promise<WebhooksActionState> => {
       const rotateSecret = formData.get("rotateSecret") === "true";
       const result = await enableGitHubAppWebhooksAction({ rotateSecret });
@@ -529,30 +561,22 @@ export const GitHubAppWebhooksCard = ({
             </p>
           ) : null}
           <form action={formAction} className="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              name="rotateSecret"
-              value="false"
-              disabled={pending || !app.keyReadable}
+            <WebhookActionButton
+              rotateSecret="false"
+              disabled={!app.keyReadable}
+              icon={<WebhookIcon />}
             >
-              {pending ? (
-                <LoaderCircleIcon className="motion-safe:animate-spin" />
-              ) : (
-                <WebhookIcon />
-              )}
               Enable webhooks
-            </Button>
+            </WebhookActionButton>
             {app.webhookSecretSaved ? (
-              <Button
-                type="submit"
-                name="rotateSecret"
-                value="true"
+              <WebhookActionButton
+                rotateSecret="true"
                 variant="outline"
-                disabled={pending || !app.keyReadable}
+                disabled={!app.keyReadable}
+                icon={<RefreshCwIcon />}
               >
-                <RefreshCwIcon />
                 Replace the secret
-              </Button>
+              </WebhookActionButton>
             ) : null}
           </form>
         </>
