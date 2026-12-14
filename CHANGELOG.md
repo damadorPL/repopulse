@@ -5,9 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.10] — 2026-12-14 — Dependency, PostgreSQL image, and CI tooling updates
+
 ### Changed
 
 - **PostgreSQL image (`docker-compose.coolify.yml`, `docker-compose.dev.yml`, `docs/operations/deployment.md`)**: Switched PostgreSQL from `postgres:19-alpine3.25` to `postgres:19-alpine`.
+- **Dependencies & CI tooling (`pnpm-workspace.yaml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`)**: Updated `tsx` (`4.23.15` → `4.23.16`), `effect` override (`3.22.5` → `3.22.6`), and GitHub Actions (`actions/checkout@v7`, `actions/setup-node@v7`, `pnpm/action-setup@v6`).
 
 ## [0.9.9.9] — 2026-12-13 — Modern React 19.3 patterns, guardrails, and docs sync
 
