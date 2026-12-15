@@ -459,7 +459,7 @@ describe("buildAppManifest / appManifestFormUrl", () => {
       public: true,
       hook_attributes: { url: "https://pulse.example.com/api/github-app/webhook", active: false },
       default_permissions: { metadata: "read", contents: "write", pull_requests: "write" },
-      default_events: [],
+      default_events: ["push", "pull_request"],
     });
     expect(() => buildAppManifest({ appBaseUrl: "ftp://pulse.example.com" })).toThrow(/http\(s\)/u);
   });

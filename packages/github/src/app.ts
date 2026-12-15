@@ -598,7 +598,7 @@ export const buildAppManifest = (opts: {
     public: true,
     hook_attributes: { url: `${base}/api/github-app/webhook`, active: false },
     default_permissions: { metadata: "read", contents: "write", pull_requests: "write" },
-    default_events: [],
+    default_events: ["push", "pull_request"],
   };
 };
 
