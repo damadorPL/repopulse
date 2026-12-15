@@ -66,7 +66,7 @@ const deps: WebhookDeps = { loadSettings, findProjectsOnBranch, findPrOwnerProje
 describe("github-app-webhook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    settings = { depsEnabled: true, app: { webhookSecret: SECRET } };
+    settings = { depsEnabled: true, apps: [{ appId: 101, webhookSecret: SECRET }] };
     projects = [
       { id: "p-alice", githubRepoId: REPO_ID, defaultBranch: "main", manifestPaths: [] },
       { id: "p-bob", githubRepoId: REPO_ID, defaultBranch: "main", manifestPaths: [] },
@@ -181,19 +181,60 @@ describe("github-app-webhook", () => {
     });
 
     it("answers 404 without an App and 503 without a webhook secret", async () => {
-      settings = { depsEnabled: true, app: null };
+      settings = { depsEnabled: true, apps: [] };
       const missingApp = await handleGitHubAppWebhook(
         delivery("push", push([{ modified: ["package.json"] }])),
         deps,
       );
       expect(missingApp.status).toBe(404);
-      settings = { depsEnabled: true, app: { webhookSecret: null } };
+      settings = { depsEnabled: true, apps: [{ appId: 101, webhookSecret: null }] };
       const missingSecret = await handleGitHubAppWebhook(
         delivery("push", push([{ modified: ["package.json"] }])),
         deps,
       );
       expect(missingSecret.status).toBe(503);
       expect(enqueueScan).not.toHaveBeenCalled();
+    });
+
+    it("verifies against the targeted App when multiple Apps are configured", async () => {
+      const secret2 = "whsec-second-app-secret-0123456789";
+      settings = {
+        depsEnabled: true,
+        apps: [
+          { appId: 101, webhookSecret: SECRET },
+          { appId: 202, webhookSecret: secret2 },
+        ],
+        unreadableAppIds: [303],
+      };
+      const payload = push([{ modified: ["package.json"] }]);
+      const body = JSON.stringify(payload);
+
+      const okApp2 = await handleGitHubAppWebhook(
+        delivery("push", payload, {
+          signature: sign(body, secret2),
+          headers: { "x-github-hook-installation-target-id": "202" },
+        }),
+        deps,
+      );
+      expect(okApp2.status).toBe(202);
+
+      const wrongSecretForTarget = await handleGitHubAppWebhook(
+        delivery("push", payload, {
+          signature: sign(body, SECRET),
+          headers: { "x-github-hook-installation-target-id": "202" },
+        }),
+        deps,
+      );
+      expect(wrongSecretForTarget.status).toBe(401);
+
+      const unreadableTarget = await handleGitHubAppWebhook(
+        delivery("push", payload, {
+          signature: sign(body, SECRET),
+          headers: { "x-github-hook-installation-target-id": "303" },
+        }),
+        deps,
+      );
+      expect(unreadableTarget.status).toBe(503);
     });
 
     it("answers 401 for a missing, malformed or wrong signature, and for a tampered body", async () => {
@@ -217,7 +258,7 @@ describe("github-app-webhook", () => {
     });
 
     it("does nothing (204) while the module is disabled", async () => {
-      settings = { depsEnabled: false, app: { webhookSecret: SECRET } };
+      settings = { depsEnabled: false, apps: [{ appId: 101, webhookSecret: SECRET }] };
       const result = await handleGitHubAppWebhook(
         delivery("push", push([{ modified: ["package.json"] }])),
         deps,

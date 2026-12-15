@@ -94,7 +94,7 @@ Defined in `@repopulse/deps/sandbox-contract` (`packages/deps/src/sandbox-contra
 
 ## GitHub App Webhook Contract
 
-Endpoint: `POST /api/github-app/webhook` (`apps/web/src/app/api/github-app/webhook/route.ts`). Public route authenticated solely by `X-Hub-Signature-256` (HMAC-SHA256, constant time). Performs **no database writes**; only enqueues `deps-scan` (`trigger: "webhook"`).
+Endpoint: `POST /api/github-app/webhook` (`apps/web/src/app/api/github-app/webhook/route.ts`). Public route authenticated solely by `X-Hub-Signature-256` (HMAC-SHA256, constant time). When multiple GitHub Apps are configured, `X-GitHub-Hook-Installation-Target-ID` selects the matching App's webhook secret (falling back to trying all configured secrets when absent). Performs **no database writes**; only enqueues `deps-scan` (`trigger: "webhook"`).
 
 Check order:
 `413` (body > 5 MiB) → `404` (no GitHub App configured) → `503` (missing or unreadable webhook secret) → `401` (invalid `X-Hub-Signature-256`) → `204` (module disabled or event other than `push` / `pull_request`) → `400` (invalid JSON object) → `204` (no matching projects / ignored push or PR action / `X-GitHub-Delivery` already claimed in Redis within 24 h) → `202 { queued }`. On enqueue failure, the `X-GitHub-Delivery` Redis claim is released. Redis unavailability (`RealtimeUnavailableError`) or other DB/infrastructure errors return `503`.

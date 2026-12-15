@@ -100,7 +100,7 @@ export interface DepsUpdateDeps {
   redis: Pick<Redis, "publish">;
   updateQueue: Pick<Queue<DepsUpdateJobData>, "rateLimit">;
   notifyQueue: NotifyQueue;
-  access: Pick<GitHubAccess, "app" | "installation" | "installationToken" | "invalidate">;
+  access: Pick<GitHubAccess, "apps" | "resolveInstallation" | "installationToken" | "invalidate">;
   github?: Pick<
     GitHubApi,
     | "createOctokit"
@@ -395,8 +395,8 @@ const verifyUpdateAccess = async (params: {
   if (!ownership || ownership.githubRepoId !== project.githubRepoId) {
     throw new RefusalError("Another RepoPulse user manages pull requests for this repository.");
   }
-  const app = await deps.access.app();
-  if (!app) {
+  const apps = await deps.access.apps();
+  if (apps.length === 0) {
     throw new RefusalError(
       "The GitHub App is not set up. Ask the administrator to configure it in Admin → GitHub App.",
     );
@@ -416,9 +416,10 @@ const verifyUpdateAccess = async (params: {
 
   // Strict: only a confirmed "not installed" switches the project to notify-only. Rejected App credentials or a
   // request that failed (both `GitHubAppAuthError`) refuse this job and leave the mode and PR ownership alone.
-  let installationId: number | null;
+  let matched: Awaited<ReturnType<typeof deps.access.resolveInstallation>>;
   try {
-    installationId = await deps.access.installation(app, project.owner, project.name, {
+    matched = await deps.access.resolveInstallation(project.owner, project.name, {
+      preferredAppId: project.githubAppId,
       strict: true,
     });
   } catch (error) {
@@ -439,12 +440,23 @@ const verifyUpdateAccess = async (params: {
     }
     throw error;
   }
-  if (installationId === null) {
+  if (!matched) {
     return await loseAccess(`The GitHub App is not installed on ${project.fullName}.`);
   }
+  if (project.githubAppId !== matched.app.auth.appId) {
+    try {
+      await prisma.dependencyProject.update({
+        where: { id: project.id },
+        data: { githubAppId: matched.app.auth.appId },
+        select: { id: true },
+      });
+    } catch {
+      // Best-effort remembrance of matched App.
+    }
+  }
   const token = await deps.access.installationToken(
-    app,
-    installationId,
+    matched.app,
+    matched.installationId,
     project.githubRepoId,
     "write",
   );

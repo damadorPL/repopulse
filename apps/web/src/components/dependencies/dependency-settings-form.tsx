@@ -47,8 +47,10 @@ import {
   removeIgnoreRuleAction,
   updateDependencyProjectSettingsAction,
 } from "@/server/actions/dependencies";
+import type { AvailableGitHubApp } from "@/server/queries/dependencies";
 
 export interface DependencySettingsValues {
+  githubAppId: number | null;
   updateMode: DepsUpdateModeValue;
   maxUpdateLevel: DepsUpdateLevelValue;
   includePrereleases: boolean;
@@ -63,6 +65,7 @@ export interface DependencySettingsValues {
 }
 
 const SETTINGS_KEYS = [
+  "githubAppId",
   "updateMode",
   "maxUpdateLevel",
   "includePrereleases",
@@ -198,6 +201,7 @@ const UpdatePolicySection = ({
   form,
   savedUpdateMode,
   prModeReason,
+  availableApps,
   ageText,
   pending,
   onSet,
@@ -207,6 +211,7 @@ const UpdatePolicySection = ({
   form: DependencySettingsValues;
   savedUpdateMode: DepsUpdateModeValue;
   prModeReason: string | null;
+  availableApps: readonly AvailableGitHubApp[];
   ageText: string;
   pending: boolean;
   onSet: <K extends keyof DependencySettingsValues>(
@@ -237,6 +242,35 @@ const UpdatePolicySection = ({
         <p className="text-xs text-muted-foreground">Pull request modes: {prModeReason}</p>
       ) : null}
     </Row>
+
+    {availableApps.length > 1 || form.githubAppId !== null ? (
+      <Row
+        label="GitHub App"
+        htmlFor={`${id}-github-app`}
+        hint="Used for private reads and pull requests. Auto-detect checks owner-matched Apps first."
+      >
+        <Select
+          value={form.githubAppId === null ? "auto" : String(form.githubAppId)}
+          onValueChange={(next) => {
+            onSet("githubAppId", next === "auto" ? null : Number(next));
+          }}
+          disabled={pending}
+        >
+          <SelectTrigger id={`${id}-github-app`} className="w-full sm:w-72">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="auto">Auto-detect</SelectItem>
+            {availableApps.map((app) => (
+              <SelectItem key={app.appId} value={String(app.appId)}>
+                {app.slug}
+                {app.owner !== null && app.owner !== "" ? ` (${app.owner})` : ""}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Row>
+    ) : null}
 
     <Row
       label="Maximum update level"
@@ -489,6 +523,7 @@ export const DependencySettingsForm = ({
   fullName,
   values,
   prModeReason,
+  availableApps,
   detectedManifests,
 }: {
   projectId: string;
@@ -496,6 +531,7 @@ export const DependencySettingsForm = ({
   values: DependencySettingsValues;
   /** Why the PR modes can't be chosen, or `null` (the server re-checks the App and write access). */
   prModeReason: string | null;
+  availableApps: readonly AvailableGitHubApp[];
   detectedManifests: string[];
 }) => {
   const router = useRouter();
@@ -584,6 +620,7 @@ export const DependencySettingsForm = ({
         form={form}
         savedUpdateMode={values.updateMode}
         prModeReason={prModeReason}
+        availableApps={availableApps}
         ageText={ageText}
         pending={pending}
         onSet={set}

@@ -9,12 +9,12 @@ import {
   ManualGitHubAppForm,
   RemoveGitHubAppButton,
 } from "@/components/admin/github-app-settings";
-import { GitHubAppStatusCard } from "@/components/admin/github-app-status-card";
+import { GitHubAppStatusCard, NoGitHubAppsCard } from "@/components/admin/github-app-status-card";
 import { callbackErrorMessage, githubAppWebhookTarget } from "@/lib/github-app";
-import { getGitHubAppView } from "@/server/queries/github-app";
+import { listGitHubAppViews } from "@/server/queries/github-app";
 import { requireSuperAdmin } from "@/server/session";
 
-export const metadata: Metadata = { title: "GitHub App · Admin · RepoPulse" };
+export const metadata: Metadata = { title: "GitHub Apps · Admin · RepoPulse" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -23,23 +23,25 @@ const first = (value: string | string[] | undefined): string | undefined =>
 
 const AdminGitHubAppPage = async ({ searchParams }: { searchParams: SearchParams }) => {
   const admin = await requireSuperAdmin();
-  const [app, params] = await Promise.all([getGitHubAppView(admin.githubLogin), searchParams]);
+  const [apps, params] = await Promise.all([listGitHubAppViews(admin.githubLogin), searchParams]);
   const created = first(params.created) === "1";
   const error = callbackErrorMessage(first(params.error));
   const appBaseUrl = resolveAppBaseUrl().replace(/\/+$/u, "");
+  const webhookTarget = githubAppWebhookTarget(appBaseUrl);
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">GitHub App</h2>
+        <h2 className="text-lg font-semibold tracking-tight">GitHub Apps</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          The RepoPulse GitHub App lets Dependencies open update pull requests as a bot, with
-          short-lived tokens limited to one repository, and read private repositories. Members
-          install it on their own repositories.
+          RepoPulse GitHub Apps let Dependencies open update pull requests as a bot, with
+          short-lived tokens limited to one repository, and read private repositories. You can
+          configure multiple Apps (for example, one per organization or account); RepoPulse
+          auto-detects which installed App covers each repository.
         </p>
       </div>
 
-      {created && app.configured ? (
+      {created && apps.length > 0 ? (
         <p
           role="status"
           className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-300"
@@ -61,13 +63,22 @@ const AdminGitHubAppPage = async ({ searchParams }: { searchParams: SearchParams
         </p>
       ) : null}
 
-      <GitHubAppStatusCard app={app} />
-      {app.configured ? (
-        <GitHubAppWebhooksCard app={app} target={githubAppWebhookTarget(appBaseUrl)} />
-      ) : null}
-      <CreateGitHubAppForm appBaseUrl={appBaseUrl} replaces={app.configured} />
-      <ManualGitHubAppForm app={app} />
-      {app.configured || app.keySaved ? <RemoveGitHubAppButton /> : null}
+      {apps.length === 0 ? (
+        <NoGitHubAppsCard />
+      ) : (
+        <div className="space-y-6">
+          {apps.map((app) => (
+            <div key={app.appId} className="space-y-3 rounded-xl border bg-muted/20 p-3 sm:p-4">
+              <GitHubAppStatusCard app={app} />
+              <GitHubAppWebhooksCard app={app} target={webhookTarget} />
+              <RemoveGitHubAppButton appId={app.appId} slug={app.slug} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      <CreateGitHubAppForm appBaseUrl={appBaseUrl} hasApps={apps.length > 0} />
+      <ManualGitHubAppForm />
 
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <ShieldCheckIcon className="mt-px size-3.5 shrink-0" aria-hidden />

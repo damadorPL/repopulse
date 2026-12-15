@@ -1,7 +1,7 @@
 /**
  * Search and sort of `/dependencies`, kept in the URL like `lib/repo-list-filters.ts`
  * (`/dependencies?q=web&sort=outdated`), plus the client-side filters of a project's outdated table.
- * The lists are small (≤ 50 projects, ≤ 1000 rows), so filtering runs in memory. Browser-safe.
+ * The lists are small (≤ 1000 rows), so filtering runs in memory. Browser-safe.
  */
 
 import type { Route } from "next";

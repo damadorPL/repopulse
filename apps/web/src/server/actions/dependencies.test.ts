@@ -33,6 +33,7 @@ const prisma = {
   },
   dependencyPrOwner: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   dependencyUpdate: { findMany: vi.fn(), updateMany: vi.fn() },
+  gitHubApp: { findUnique: vi.fn() },
   repository: { findMany: vi.fn() },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
@@ -92,7 +93,8 @@ vi.mock("@/server/deps-status", () => ({
 }));
 vi.mock("@/server/queries/dependencies", () => ({
   checkRepoAccess,
-  loadAppCredentials: vi.fn(async () => ({ state: "not_configured" })),
+  loadAllAppCredentials: vi.fn(async () => ({ state: "not_configured" })),
+  orderApps: <T>(apps: readonly T[]) => [...apps],
   userDisplayName: (u: { githubLogin: string | null; name: string | null }) =>
     u.githubLogin ?? u.name ?? "another RepoPulse user",
 }));
@@ -135,7 +137,7 @@ describe("dependencies actions", () => {
     prisma.dependencyPrOwner.findUnique.mockResolvedValue(null);
     prisma.dependencyUpdate.findMany.mockResolvedValue([]);
     prisma.dependencyUpdate.updateMany.mockResolvedValue({ count: 0 });
-    checkRepoAccess.mockResolvedValue({ ok: true, installationId: 7 });
+    checkRepoAccess.mockResolvedValue({ ok: true, installationId: 7, appId: 1 });
     let n = 0;
     prisma.dependencyProject.createManyAndReturn.mockImplementation(
       async ({ data }: { data: { fullName: string; githubRepoId: bigint }[] }) =>
@@ -310,14 +312,17 @@ describe("dependencies actions", () => {
       expect(prisma.dependencyProject.createManyAndReturn).not.toHaveBeenCalled();
     });
 
-    it("enforces the per-user project limit", async () => {
+    it("allows adding projects beyond 50 per user (no per-user cap)", async () => {
       repoGet.mockResolvedValue(repoData(5, "acme/web"));
-      prisma.dependencyProject.count.mockResolvedValue(50);
+      prisma.dependencyProject.count.mockResolvedValue(150);
       const result = await actions.addDependencyProjectsAction({
         sources: [{ repoUrlOrSlug: "acme/web" }],
       });
-      expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT" } });
-      expect(prisma.dependencyProject.createManyAndReturn).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        ok: true,
+        data: { added: [{ projectId: "p1", fullName: "acme/web" }] },
+      });
+      expect(prisma.dependencyProject.createManyAndReturn).toHaveBeenCalledOnce();
     });
 
     it("needs read access through the App for a private repository, and falls back to the App when user token gets 404", async () => {
@@ -334,6 +339,7 @@ describe("dependencies actions", () => {
         currentUser,
         expect.objectContaining({ githubRepoId: 5 }),
         "read",
+        undefined,
       );
       expect(result).toMatchObject({
         ok: true,
@@ -348,14 +354,15 @@ describe("dependencies actions", () => {
           Object.assign(new Error("Not Found"), { status: 404, response: { headers: {} } }),
         )
         .mockResolvedValueOnce(repoData(6, "acme/private-app", true));
-      vi.mocked(queries.loadAppCredentials).mockResolvedValueOnce({
+      vi.mocked(queries.loadAllAppCredentials).mockResolvedValueOnce({
         state: "ok",
-        app: { auth: { appId: 1, privateKey: "pem" }, slug: "app" },
+        apps: [{ auth: { appId: 1, privateKey: "pem" }, slug: "app", owner: null }],
+        unreadableAppIds: [],
       });
       vi.mocked(github.getRepoInstallation).mockResolvedValueOnce({ installationId: 77 } as never);
       const appRequest = vi.fn(async () => ({ data: { token: "ghs_inst" } }));
       vi.mocked(github.createAppOctokit).mockReturnValueOnce({ request: appRequest } as never);
-      checkRepoAccess.mockResolvedValueOnce({ ok: true, installationId: 77 });
+      checkRepoAccess.mockResolvedValueOnce({ ok: true, installationId: 77, appId: 1 });
 
       const fallbackRes = await actions.addDependencyProjectsAction({
         sources: [{ repoUrlOrSlug: "acme/private-app" }],
@@ -399,7 +406,12 @@ describe("dependencies actions", () => {
         updateMode: "MANUAL_PR",
       });
       expect(claimed).toMatchObject({ ok: true });
-      expect(checkRepoAccess).toHaveBeenCalledWith(currentUser, expect.anything(), "write");
+      expect(checkRepoAccess).toHaveBeenCalledWith(
+        currentUser,
+        expect.anything(),
+        "write",
+        undefined,
+      );
       expect(prisma.dependencyPrOwner.create).toHaveBeenCalledWith({
         data: { githubRepoId: 5n, projectId: "p1" },
       });
@@ -528,7 +540,7 @@ describe("dependencies actions", () => {
         ok: true,
         data: { updateMode: "AUTO_PR", rescanQueued: false },
       });
-      expect(checkRepoAccess).toHaveBeenCalledWith(currentUser, storedProject, "write");
+      expect(checkRepoAccess).toHaveBeenCalledWith(currentUser, storedProject, "write", undefined);
       expect(prisma.dependencyPrOwner.create).toHaveBeenCalledWith({
         data: { githubRepoId: 5n, projectId: "p1" },
       });
@@ -634,6 +646,34 @@ describe("dependencies actions", () => {
       expect(prisma.dependencyProject.updateMany).toHaveBeenLastCalledWith({
         where: { id: "p1", userId: "u1", scanStatus: "QUEUED" },
         data: { scanStatus: "ERROR" },
+      });
+    });
+
+    it("validates and saves an explicit githubAppId or clears it back to auto-detect", async () => {
+      prisma.dependencyProject.findFirst.mockResolvedValue(storedProject);
+      prisma.gitHubApp.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        actions.updateDependencyProjectSettingsAction({ projectId: "p1", githubAppId: 999 }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(prisma.dependencyProject.update).not.toHaveBeenCalled();
+
+      prisma.gitHubApp.findUnique.mockResolvedValueOnce({ appId: 42 });
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
+      await expect(
+        actions.updateDependencyProjectSettingsAction({ projectId: "p1", githubAppId: 42 }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(prisma.dependencyProject.update).toHaveBeenCalledWith({
+        where: { id: "p1" },
+        data: expect.objectContaining({ githubAppId: 42 }),
+      });
+
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
+      await expect(
+        actions.updateDependencyProjectSettingsAction({ projectId: "p1", githubAppId: null }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(prisma.dependencyProject.update).toHaveBeenLastCalledWith({
+        where: { id: "p1" },
+        data: expect.objectContaining({ githubAppId: null }),
       });
     });
   });
@@ -753,6 +793,34 @@ describe("dependencies actions", () => {
       expect(prisma.dependencyProject.updateMany).toHaveBeenLastCalledWith({
         where: { id: "p1", userId: "u1", scanStatus: "QUEUED" },
         data: { scanStatus: "ERROR" },
+      });
+    });
+
+    it("validates and saves an explicit githubAppId or clears it back to auto-detect", async () => {
+      prisma.dependencyProject.findFirst.mockResolvedValue(storedProject);
+      prisma.gitHubApp.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        actions.updateDependencyProjectSettingsAction({ projectId: "p1", githubAppId: 999 }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(prisma.dependencyProject.update).not.toHaveBeenCalled();
+
+      prisma.gitHubApp.findUnique.mockResolvedValueOnce({ appId: 42 });
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
+      await expect(
+        actions.updateDependencyProjectSettingsAction({ projectId: "p1", githubAppId: 42 }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(prisma.dependencyProject.update).toHaveBeenCalledWith({
+        where: { id: "p1" },
+        data: expect.objectContaining({ githubAppId: 42 }),
+      });
+
+      prisma.$queryRaw.mockResolvedValueOnce([storedProject]);
+      await expect(
+        actions.updateDependencyProjectSettingsAction({ projectId: "p1", githubAppId: null }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(prisma.dependencyProject.update).toHaveBeenLastCalledWith({
+        where: { id: "p1" },
+        data: expect.objectContaining({ githubAppId: null }),
       });
     });
   });
@@ -895,7 +963,7 @@ describe("dependencies actions", () => {
         ],
       };
       prisma.dependencyProject.findFirst.mockResolvedValue(pnpmProject);
-      checkRepoAccess.mockResolvedValue({ ok: true, installationId: 9 });
+      checkRepoAccess.mockResolvedValue({ ok: true, installationId: 9, appId: 1 });
       readLockfileRegenerationAvailable.mockResolvedValueOnce(false);
       const refused = await actions.createDependencyPullRequestAction({
         projectId: "p1",
@@ -928,6 +996,7 @@ describe("dependencies actions", () => {
         currentUser,
         expect.objectContaining({ githubRepoId: 5 }),
         "write",
+        undefined,
       );
       expect(queueAdd).toHaveBeenCalledWith(
         "deps-update",
@@ -1160,6 +1229,7 @@ describe("dependencies actions", () => {
         currentUser,
         expect.objectContaining({ githubRepoId: 5 }),
         "write",
+        undefined,
       );
       expect(queueAdd).toHaveBeenCalledExactlyOnceWith(
         "deps-update",

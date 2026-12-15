@@ -10,8 +10,6 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { MAX_DEPENDENCY_PROJECTS_PER_USER } from "@repopulse/deps/limits";
-
 import { AddDependencyProjectsDialog } from "@/components/dependencies/add-dependency-projects-dialog";
 import { CheckNowButton } from "@/components/dependencies/check-now-button";
 import { DependencyListToolbar } from "@/components/dependencies/dependency-list-toolbar";
@@ -242,16 +240,11 @@ const DependenciesPage = async ({ searchParams }: PageProps<"/dependencies">) =>
     readDepsWorkerStatus(),
   ]);
   const shown = applyDependencyListFilters(projects, filters);
-  const remaining = MAX_DEPENDENCY_PROJECTS_PER_USER - projects.length;
   const justInstalled = query.installed === "1";
   const lockfileRegeneration = lockfileRegenerationAvailable(worker);
 
   const addButton = (
-    <AddDependencyProjectsDialog
-      subscriptions={addable}
-      appConfigured={appConfigured}
-      remaining={remaining}
-    >
+    <AddDependencyProjectsDialog subscriptions={addable} appConfigured={appConfigured}>
       <Button size="sm">
         <PlusIcon />
         Add projects
@@ -266,7 +259,7 @@ const DependenciesPage = async ({ searchParams }: PageProps<"/dependencies">) =>
           <h1 className="text-xl font-semibold tracking-tight">Dependencies</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Outdated npm, Bun and Python dependencies in your own repositories · {projects.length}{" "}
-            of {MAX_DEPENDENCY_PROJECTS_PER_USER} projects
+            {projects.length === 1 ? "project" : "projects"}
           </p>
         </div>
         {addButton}

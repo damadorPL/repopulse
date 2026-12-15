@@ -57,6 +57,7 @@ const ignoreRuleInput = z.strictObject({
 /** Input of `updateDependencyProjectSettingsAction`: every field optional, only the ones sent change. */
 export const dependencySettingsInput = z.strictObject({
   projectId: idSchema,
+  githubAppId: z.number().int().positive("Choose a valid GitHub App").nullable().optional(),
   updateMode: updateModeSchema.optional(),
   maxUpdateLevel: z.enum(DEPS_UPDATE_LEVELS).optional(),
   includePrereleases: z.boolean().optional(),

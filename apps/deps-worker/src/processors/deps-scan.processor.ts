@@ -668,14 +668,25 @@ const planAndPersistScan = async (params: {
   project: ProjectRow;
   repo: GitTreeSnapshot["repository"];
   commitSha: string | null;
+  matchedAppId: number | null;
   analysis: ReturnType<typeof capDependencies>;
   intervalMs: number;
   markInitialNotified: boolean;
   now: () => Date;
   signal: AbortSignal | undefined;
 }): Promise<{ manifestIds: Map<string, string>; scannedAt: Date }> => {
-  const { deps, project, repo, commitSha, analysis, intervalMs, markInitialNotified, now, signal } =
-    params;
+  const {
+    deps,
+    project,
+    repo,
+    commitSha,
+    matchedAppId,
+    analysis,
+    intervalMs,
+    markInitialNotified,
+    now,
+    signal,
+  } = params;
   const { prisma } = deps;
   const projectId = project.id;
   const lookups = await lookupRegistries(
@@ -751,6 +762,7 @@ const planAndPersistScan = async (params: {
         fullName: repo.fullName,
         defaultBranch: repo.defaultBranch,
         isPrivate: repo.isPrivate,
+        ...(matchedAppId !== null ? { githubAppId: matchedAppId } : {}),
         lastScannedAt: scannedAt,
         lastScannedSha: commitSha,
         nextScanAt: new Date(scannedAt.getTime() + intervalMs),
@@ -885,11 +897,14 @@ export const processDepsScan = async (
     );
 
     // Step 3–4: registries, policy, and persistence in one transaction.
+    const matchedAppId =
+      access.installationId !== null && access.app !== null ? access.app.auth.appId : null;
     const { manifestIds, scannedAt } = await planAndPersistScan({
       deps,
       project,
       repo,
       commitSha: snapshot.commitSha,
+      matchedAppId,
       analysis,
       intervalMs,
       markInitialNotified: firstScan && !project.notifyOnFirstScan,

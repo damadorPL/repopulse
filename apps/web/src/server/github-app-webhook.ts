@@ -160,8 +160,10 @@ const pushTouchesProject = (
 export interface WebhookAppSettings {
   /** Admin → Dependencies switch. */
   depsEnabled: boolean;
-  /** `null` when no GitHub App is saved. */
-  app: { webhookSecret: string | null } | null;
+  /** Configured GitHub Apps (`[]` when none). */
+  apps: Array<{ appId: number; webhookSecret: string | null }>;
+  /** App IDs whose stored webhook secret could not be decrypted. */
+  unreadableAppIds?: number[];
 }
 
 export interface WebhookProject {
@@ -285,16 +287,56 @@ export const handleGitHubAppWebhook = async (
   }
 
   const settings = await deps.loadSettings();
-  if (!settings.app) {
+  const unreadableAppIds = settings.unreadableAppIds ?? [];
+  if (settings.apps.length === 0 && unreadableAppIds.length === 0) {
     return { status: 404, body: { error: "no GitHub App is configured" } };
   }
-  const secret = settings.app.webhookSecret;
-  if (secret === null || secret === "") {
-    return { status: 503, body: { error: "no webhook secret is configured" } };
-  }
   const verifySignature = deps.verifySignature ?? verifyWebhookSignature;
-  if (!verifySignature(rawBody, request.headers.get("x-hub-signature-256"), secret)) {
-    return { status: 401, body: { error: "invalid signature" } };
+  const signature = request.headers.get("x-hub-signature-256");
+  const rawTargetAppId = request.headers.get("x-github-hook-installation-target-id")?.trim();
+  const parsedTargetAppId =
+    rawTargetAppId !== undefined && /^\d+$/u.test(rawTargetAppId)
+      ? positiveInt(Number(rawTargetAppId))
+      : null;
+
+  if (parsedTargetAppId !== null) {
+    if (unreadableAppIds.includes(parsedTargetAppId)) {
+      return { status: 503, body: { error: "webhook secret unreadable" } };
+    }
+    const targetedApp = settings.apps.find((app) => app.appId === parsedTargetAppId);
+    if (targetedApp) {
+      const secret = targetedApp.webhookSecret;
+      if (secret === null || secret === "") {
+        return { status: 503, body: { error: "no webhook secret is configured" } };
+      }
+      if (!verifySignature(rawBody, signature, secret)) {
+        return { status: 401, body: { error: "invalid signature" } };
+      }
+    } else {
+      const secrets = settings.apps
+        .map((app) => app.webhookSecret)
+        .filter((s): s is string => s !== null && s !== "");
+      if (secrets.length === 0) {
+        return unreadableAppIds.length > 0
+          ? { status: 503, body: { error: "webhook secret unreadable" } }
+          : { status: 503, body: { error: "no webhook secret is configured" } };
+      }
+      if (!secrets.some((secret) => verifySignature(rawBody, signature, secret))) {
+        return { status: 401, body: { error: "invalid signature" } };
+      }
+    }
+  } else {
+    const secrets = settings.apps
+      .map((app) => app.webhookSecret)
+      .filter((s): s is string => s !== null && s !== "");
+    if (secrets.length === 0) {
+      return unreadableAppIds.length > 0
+        ? { status: 503, body: { error: "webhook secret unreadable" } }
+        : { status: 503, body: { error: "no webhook secret is configured" } };
+    }
+    if (!secrets.some((secret) => verifySignature(rawBody, signature, secret))) {
+      return { status: 401, body: { error: "invalid signature" } };
+    }
   }
 
   if (!settings.depsEnabled) {

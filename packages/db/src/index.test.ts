@@ -140,8 +140,10 @@ describe("db client configuration", () => {
       },
       instanceSettings: {
         smtpPasswordEncrypted: true,
-        githubAppPrivateKeyEncrypted: true,
-        githubAppWebhookSecretEncrypted: true,
+      },
+      gitHubApp: {
+        privateKeyEncrypted: true,
+        webhookSecretEncrypted: true,
       },
     });
   });

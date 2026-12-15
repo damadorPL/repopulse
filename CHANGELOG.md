@@ -5,6 +5,20 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.11] — 2026-12-15 — Unlimited dependency projects and multiple GitHub Apps
+
+### Added
+
+- **Multiple super-admin-managed GitHub Apps (`packages/db`, `apps/web`, `apps/deps-worker`)**:
+  - Added the `GitHubApp` table and `DependencyProject.githubAppId` (`ON DELETE SET NULL`) in migration `20261215111000_multiple_github_apps`, migrating any existing App configured on `InstanceSettings` into `GitHubApp` and dropping the legacy single-App columns.
+  - Updated **Admin → GitHub Apps** to list all configured Apps with per-App webhook configuration/secret rotation and removal, while allowing new Apps to be created via the manifest flow or added/updated manually (e.g. one App per organization or personal account).
+  - Added automatic App resolution across configured Apps (prioritizing a project's remembered/pinned `githubAppId`, then owner-matched Apps, then creation order), remembering the matched App on `DependencyProject.githubAppId`, plus an optional **GitHub App** selector (`Auto-detect` or a specific App) in project settings and per-App install links in the project banner when multiple Apps are configured.
+  - Updated `/api/github-app/webhook` to verify `X-Hub-Signature-256` against the targeted App via `X-GitHub-Hook-Installation-Target-ID` (with multi-secret fallback).
+
+### Changed
+
+- **Unlimited dependency projects per user (`packages/deps`, `apps/web`)**: Removed the 50-project per-user cap (`MAX_DEPENDENCY_PROJECTS_PER_USER`) on the Dependencies module while keeping the 20-project batch limit (`MAX_PROJECTS_PER_ADD`) per add action.
+
 ## [0.9.9.10] — 2026-12-14 — Dependency, PostgreSQL image, and CI tooling updates
 
 ### Changed

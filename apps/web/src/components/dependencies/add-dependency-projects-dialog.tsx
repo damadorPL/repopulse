@@ -393,13 +393,11 @@ const AddProjectsFooter = ({
   error,
   failures,
   sourceCount,
-  limit,
   submitIdleLabel,
 }: {
   error: string | null;
   failures: AddDependencyProjectsResult["failed"];
   sourceCount: number;
-  limit: number;
   submitIdleLabel: string;
 }) => (
   <>
@@ -411,15 +409,10 @@ const AddProjectsFooter = ({
     <AddProjectsFailures failures={failures} />
 
     <DialogFooter>
-      <SubmitButton disabled={sourceCount === 0 || limit === 0} pendingLabel="Adding…">
+      <SubmitButton disabled={sourceCount === 0} pendingLabel="Adding…">
         {submitIdleLabel}
       </SubmitButton>
     </DialogFooter>
-    {limit === 0 ? (
-      <p className="text-xs text-muted-foreground">
-        You have reached the project limit. Remove a project to add another.
-      </p>
-    ) : null}
   </>
 );
 
@@ -432,13 +425,10 @@ const AddProjectsFooter = ({
 export const AddDependencyProjectsDialog = ({
   subscriptions,
   appConfigured,
-  remaining,
   children,
 }: {
   subscriptions: AddableSubscription[];
   appConfigured: boolean;
-  /** Projects the user may still add (50 minus the current count). */
-  remaining: number;
   children: ReactNode;
 }) => {
   const router = useRouter();
@@ -451,7 +441,7 @@ export const AddDependencyProjectsDialog = ({
   const [updateMode, setUpdateMode] = useState<DepsUpdateModeValue>("NOTIFY");
   const [notifyNow, setNotifyNow] = useState(false);
 
-  const limit = Math.max(0, Math.min(MAX_PROJECTS_PER_ADD, remaining));
+  const limit = MAX_PROJECTS_PER_ADD;
   const sourceCount = countSelectedSources(tab, selected.length, repo);
   const single = sourceCount <= 1;
   const prModesAvailable = appConfigured && single;
@@ -626,7 +616,6 @@ export const AddDependencyProjectsDialog = ({
             error={error}
             failures={failures}
             sourceCount={sourceCount}
-            limit={limit}
             submitIdleLabel={submitIdleLabel}
           />
         </form>

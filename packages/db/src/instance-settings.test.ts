@@ -10,7 +10,8 @@ import {
   loadBackfillOverrides,
   loadDepsDefaultScanIntervalHours,
   loadDepsEnabled,
-  loadGitHubAppSettings,
+  loadGitHubAppByAppId,
+  loadGitHubApps,
   loadGitHubAppWebhookSettings,
   loadPollIntervalOverride,
   loadSmtpSettings,
@@ -26,8 +27,14 @@ const row = {
   smtpFrom: null,
 };
 
-const client = (value: unknown) =>
-  ({ instanceSettings: { findUnique: vi.fn(async () => value) } }) as never;
+const client = (value: unknown, apps: unknown[] = []) =>
+  ({
+    instanceSettings: { findUnique: vi.fn(async () => value) },
+    gitHubApp: {
+      findMany: vi.fn(async () => apps),
+      findUnique: vi.fn(async () => apps[0] ?? null),
+    },
+  }) as never;
 
 describe(loadSmtpSettings, () => {
   const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
@@ -112,7 +119,7 @@ describe(loadPollIntervalOverride, () => {
   });
 });
 
-describe(loadGitHubAppSettings, () => {
+describe(loadGitHubApps, () => {
   const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
   beforeEach(() => {
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
@@ -122,105 +129,108 @@ describe(loadGitHubAppSettings, () => {
   });
 
   const baseAppRow = {
-    githubAppId: 4242,
-    githubAppSlug: "repopulse-app",
-    githubAppClientId: "Iv23abc",
-    githubAppOwner: "acme",
+    id: "app_1",
+    appId: 4242,
+    slug: "repopulse-app",
+    clientId: "Iv23abc",
+    owner: "acme",
+    createdAt: new Date("2026-12-01T00:00:00Z"),
   };
 
-  it("returns null when row is null or appId/slug are null", async () => {
-    const encKey = encryptToken("pem-key");
-    await expect(loadGitHubAppSettings(client(null))).resolves.toBeNull();
-    await expect(
-      loadGitHubAppSettings(
-        client({
-          ...baseAppRow,
-          githubAppId: null,
-          githubAppPrivateKeyEncrypted: encKey,
-          githubAppWebhookSecretEncrypted: null,
-        }),
-      ),
-    ).resolves.toBeNull();
-    await expect(
-      loadGitHubAppSettings(
-        client({
-          ...baseAppRow,
-          githubAppSlug: null,
-          githubAppPrivateKeyEncrypted: encKey,
-          githubAppWebhookSecretEncrypted: null,
-        }),
-      ),
-    ).resolves.toBeNull();
+  it("returns empty arrays when no GitHub Apps exist", async () => {
+    await expect(loadGitHubApps(client(null, []))).resolves.toStrictEqual({
+      apps: [],
+      unreadableAppIds: [],
+    });
   });
 
-  it("returns null when slug or encrypted private key is missing or empty", async () => {
-    const encKey = encryptToken("pem-key");
-    await expect(
-      loadGitHubAppSettings(
-        client({
+  it("decrypts private key and webhook secret for multiple Apps and never exposes ciphertext", async () => {
+    const result = await loadGitHubApps(
+      client(null, [
+        {
           ...baseAppRow,
-          githubAppSlug: "",
-          githubAppPrivateKeyEncrypted: encKey,
-          githubAppWebhookSecretEncrypted: null,
-        }),
-      ),
-    ).resolves.toBeNull();
-    await expect(
-      loadGitHubAppSettings(
-        client({
-          ...baseAppRow,
-          githubAppPrivateKeyEncrypted: null,
-          githubAppWebhookSecretEncrypted: null,
-        }),
-      ),
-    ).resolves.toBeNull();
-    await expect(
-      loadGitHubAppSettings(
-        client({
-          ...baseAppRow,
-          githubAppPrivateKeyEncrypted: "",
-          githubAppWebhookSecretEncrypted: null,
-        }),
-      ),
-    ).resolves.toBeNull();
+          privateKeyEncrypted: encryptToken("-----BEGIN RSA PRIVATE KEY-----"),
+          webhookSecretEncrypted: encryptToken("whsec_123"),
+        },
+        {
+          id: "app_2",
+          appId: 5252,
+          slug: "other-app",
+          clientId: null,
+          owner: null,
+          privateKeyEncrypted: encryptToken("pem-key-2"),
+          webhookSecretEncrypted: null,
+          createdAt: new Date("2026-12-02T00:00:00Z"),
+        },
+      ]),
+    );
+    expect(result).toStrictEqual({
+      apps: [
+        {
+          id: "app_1",
+          appId: 4242,
+          slug: "repopulse-app",
+          clientId: "Iv23abc",
+          owner: "acme",
+          privateKey: "-----BEGIN RSA PRIVATE KEY-----",
+          webhookSecret: "whsec_123",
+        },
+        {
+          id: "app_2",
+          appId: 5252,
+          slug: "other-app",
+          clientId: null,
+          owner: null,
+          privateKey: "pem-key-2",
+          webhookSecret: null,
+        },
+      ],
+      unreadableAppIds: [],
+    });
+    expect(result.apps[0]).not.toHaveProperty("privateKeyEncrypted");
+    expect(result.apps[0]).not.toHaveProperty("webhookSecretEncrypted");
   });
 
-  it("decrypts private key and webhook secret and never exposes encrypted columns", async () => {
-    const withSecret = await loadGitHubAppSettings(
-      client({
-        ...baseAppRow,
-        githubAppPrivateKeyEncrypted: encryptToken("-----BEGIN RSA PRIVATE KEY-----"),
-        githubAppWebhookSecretEncrypted: encryptToken("whsec_123"),
-      }),
-    );
-    expect(withSecret).toStrictEqual({
-      appId: 4242,
-      slug: "repopulse-app",
-      clientId: "Iv23abc",
-      owner: "acme",
-      privateKey: "-----BEGIN RSA PRIVATE KEY-----",
-      webhookSecret: "whsec_123",
-    });
-    expect(withSecret).not.toHaveProperty("githubAppPrivateKeyEncrypted");
-    expect(withSecret).not.toHaveProperty("githubAppWebhookSecretEncrypted");
+  it("isolates unreadable Apps instead of blocking healthy Apps", async () => {
+    const staleKey = encryptToken("old-pem");
+    process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+    const freshKey = encryptToken("new-pem");
 
-    const withoutSecret = await loadGitHubAppSettings(
-      client({
-        ...baseAppRow,
-        githubAppClientId: null,
-        githubAppOwner: null,
-        githubAppPrivateKeyEncrypted: encryptToken("pem-key"),
-        githubAppWebhookSecretEncrypted: null,
-      }),
+    const result = await loadGitHubApps(
+      client(null, [
+        {
+          ...baseAppRow,
+          appId: 1111,
+          privateKeyEncrypted: staleKey,
+          webhookSecretEncrypted: null,
+        },
+        {
+          ...baseAppRow,
+          id: "app_2",
+          appId: 2222,
+          slug: "healthy-app",
+          privateKeyEncrypted: freshKey,
+          webhookSecretEncrypted: null,
+        },
+      ]),
     );
-    expect(withoutSecret).toStrictEqual({
-      appId: 4242,
-      slug: "repopulse-app",
-      clientId: null,
-      owner: null,
-      privateKey: "pem-key",
-      webhookSecret: null,
-    });
+    expect(result.apps).toHaveLength(1);
+    expect(result.apps[0]?.appId).toBe(2222);
+    expect(result.unreadableAppIds).toStrictEqual([1111]);
+  });
+});
+
+describe(loadGitHubAppByAppId, () => {
+  const originalKey = process.env.TOKEN_ENCRYPTION_KEY;
+  beforeEach(() => {
+    process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+  });
+  afterEach(() => {
+    process.env.TOKEN_ENCRYPTION_KEY = originalKey;
+  });
+
+  it("returns null when the App is missing", async () => {
+    await expect(loadGitHubAppByAppId(client(null, []), 4242)).resolves.toBeNull();
   });
 
   it("throws GitHubAppKeyUnreadableError with cause when privateKey or webhookSecret fails decryption", async () => {
@@ -228,23 +238,37 @@ describe(loadGitHubAppSettings, () => {
     const validSecret = encryptToken("whsec_123");
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
 
-    const keyErr = await loadGitHubAppSettings(
-      client({
-        ...baseAppRow,
-        githubAppPrivateKeyEncrypted: validKey,
-        githubAppWebhookSecretEncrypted: null,
-      }),
+    const keyErr = await loadGitHubAppByAppId(
+      client(null, [
+        {
+          id: "app_1",
+          appId: 4242,
+          slug: "repopulse-app",
+          clientId: null,
+          owner: null,
+          privateKeyEncrypted: validKey,
+          webhookSecretEncrypted: null,
+        },
+      ]),
+      4242,
     ).catch((error: unknown) => error);
     expect(keyErr).toBeInstanceOf(GitHubAppKeyUnreadableError);
     expect((keyErr as GitHubAppKeyUnreadableError).cause).toBeInstanceOf(Error);
 
     const freshKey = encryptToken("pem-key-2");
-    const secretErr = await loadGitHubAppSettings(
-      client({
-        ...baseAppRow,
-        githubAppPrivateKeyEncrypted: freshKey,
-        githubAppWebhookSecretEncrypted: validSecret,
-      }),
+    const secretErr = await loadGitHubAppByAppId(
+      client(null, [
+        {
+          id: "app_1",
+          appId: 4242,
+          slug: "repopulse-app",
+          clientId: null,
+          owner: null,
+          privateKeyEncrypted: freshKey,
+          webhookSecretEncrypted: validSecret,
+        },
+      ]),
+      4242,
     ).catch((error: unknown) => error);
     expect(secretErr).toBeInstanceOf(GitHubAppKeyUnreadableError);
     expect((secretErr as GitHubAppKeyUnreadableError).cause).toBeInstanceOf(Error);
@@ -280,55 +304,44 @@ describe(loadGitHubAppWebhookSettings, () => {
     process.env.TOKEN_ENCRYPTION_KEY = originalKey;
   });
 
-  it("returns depsEnabled=false and app=null when row is null", async () => {
-    await expect(loadGitHubAppWebhookSettings(client(null))).resolves.toStrictEqual({
+  it("returns depsEnabled=false and empty apps when row is null", async () => {
+    await expect(loadGitHubAppWebhookSettings(client(null, []))).resolves.toStrictEqual({
       depsEnabled: false,
-      app: null,
+      apps: [],
+      unreadableAppIds: [],
     });
   });
 
-  it("returns depsEnabled and app=null without decrypting webhook secret when app is unconfigured", async () => {
-    await expect(
-      loadGitHubAppWebhookSettings(
-        client({
-          depsEnabled: true,
-          githubAppId: null,
-          githubAppSlug: "app",
-          githubAppPrivateKeyEncrypted: null,
-          githubAppWebhookSecretEncrypted: "invalid-ciphertext",
-        }),
-      ),
-    ).resolves.toStrictEqual({ depsEnabled: true, app: null });
-  });
-
-  it("decrypts webhook secret in a single query when app is configured", async () => {
-    const db = client({
-      depsEnabled: true,
-      githubAppId: 123,
-      githubAppSlug: "repopulse-app",
-      githubAppPrivateKeyEncrypted: "not-decrypted-here",
-      githubAppWebhookSecretEncrypted: encryptToken("whsec_live"),
-    });
+  it("decrypts webhook secrets for multiple Apps", async () => {
+    const db = client({ depsEnabled: true }, [
+      { appId: 123, webhookSecretEncrypted: encryptToken("whsec_live") },
+      { appId: 456, webhookSecretEncrypted: null },
+    ]);
     await expect(loadGitHubAppWebhookSettings(db)).resolves.toStrictEqual({
       depsEnabled: true,
-      app: { webhookSecret: "whsec_live" },
+      apps: [
+        { appId: 123, webhookSecret: "whsec_live" },
+        { appId: 456, webhookSecret: null },
+      ],
+      unreadableAppIds: [],
     });
   });
 
-  it("throws GitHubAppKeyUnreadableError when webhook secret decryption fails", async () => {
+  it("records unreadableAppIds when a webhook secret decryption fails", async () => {
     const encrypted = encryptToken("whsec_live");
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
     await expect(
       loadGitHubAppWebhookSettings(
-        client({
-          depsEnabled: true,
-          githubAppId: 123,
-          githubAppSlug: "repopulse-app",
-          githubAppPrivateKeyEncrypted: "opaque",
-          githubAppWebhookSecretEncrypted: encrypted,
-        }),
+        client({ depsEnabled: true }, [
+          { appId: 123, webhookSecretEncrypted: encrypted },
+          { appId: 456, webhookSecretEncrypted: encryptToken("whsec_ok") },
+        ]),
       ),
-    ).rejects.toBeInstanceOf(GitHubAppKeyUnreadableError);
+    ).resolves.toStrictEqual({
+      depsEnabled: true,
+      apps: [{ appId: 456, webhookSecret: "whsec_ok" }],
+      unreadableAppIds: [123],
+    });
   });
 });
 
@@ -342,7 +355,7 @@ describe(loadAdminSettingsSnapshot, () => {
   });
 
   it("returns safe defaults when settings row does not exist", async () => {
-    await expect(loadAdminSettingsSnapshot(client(null))).resolves.toStrictEqual({
+    await expect(loadAdminSettingsSnapshot(client(null, []))).resolves.toStrictEqual({
       publicRegistration: true,
       depsEnabled: false,
       smtp: {
@@ -355,44 +368,42 @@ describe(loadAdminSettingsSnapshot, () => {
       },
       backfillOverrides: NO_BACKFILL_OVERRIDES,
       pollIntervalMinutes: null,
-      githubApp: {
-        configured: false,
-        appId: null,
-        slug: null,
-        clientId: null,
-        owner: null,
-        keySaved: false,
-        keyReadable: false,
-        webhookSecretSaved: false,
+      githubApps: {
+        count: 0,
+        apps: [],
       },
     });
   });
 
-  it("maps all sections in one query without exposing ciphertext", async () => {
+  it("maps all sections without exposing ciphertext", async () => {
     const snap = await loadAdminSettingsSnapshot(
-      client({
-        publicRegistration: false,
-        depsEnabled: true,
-        smtpHost: "smtp.example.com",
-        smtpPort: 465,
-        smtpSecure: true,
-        smtpUser: "mailer",
-        smtpPasswordEncrypted: encryptToken("pass"),
-        smtpFrom: "noreply@example.com",
-        backfillDefaultTarget: 200,
-        backfillMaxAgeDays: 30,
-        backfillHardCap: 500,
-        backfillMinQuota: 50,
-        backfillDeepStep: 25,
-        backfillDeepCooldownMinutes: 5,
-        pollIntervalMinutes: 15,
-        githubAppId: 99,
-        githubAppSlug: "rp-app",
-        githubAppClientId: "Iv1",
-        githubAppOwner: "org",
-        githubAppPrivateKeyEncrypted: encryptToken("pem"),
-        githubAppWebhookSecretEncrypted: encryptToken("whsec"),
-      }),
+      client(
+        {
+          publicRegistration: false,
+          depsEnabled: true,
+          smtpHost: "smtp.example.com",
+          smtpPort: 465,
+          smtpSecure: true,
+          smtpUser: "mailer",
+          smtpPasswordEncrypted: encryptToken("pass"),
+          smtpFrom: "noreply@example.com",
+          backfillDefaultTarget: 200,
+          backfillMaxAgeDays: 30,
+          backfillHardCap: 500,
+          backfillMinQuota: 50,
+          backfillDeepStep: 25,
+          backfillDeepCooldownMinutes: 5,
+          pollIntervalMinutes: 15,
+        },
+        [
+          {
+            appId: 99,
+            slug: "rp-app",
+            owner: "org",
+            privateKeyEncrypted: encryptToken("pem"),
+          },
+        ],
+      ),
     );
 
     expect(snap).toStrictEqual({
@@ -415,15 +426,16 @@ describe(loadAdminSettingsSnapshot, () => {
         deepCooldownMinutes: 5,
       },
       pollIntervalMinutes: 15,
-      githubApp: {
-        configured: true,
-        appId: 99,
-        slug: "rp-app",
-        clientId: "Iv1",
-        owner: "org",
-        keySaved: true,
-        keyReadable: true,
-        webhookSecretSaved: true,
+      githubApps: {
+        count: 1,
+        apps: [
+          {
+            appId: 99,
+            slug: "rp-app",
+            owner: "org",
+            keyReadable: true,
+          },
+        ],
       },
     });
   });
@@ -432,32 +444,36 @@ describe(loadAdminSettingsSnapshot, () => {
     const encrypted = encryptToken("pem");
     process.env.TOKEN_ENCRYPTION_KEY = randomBytes(32).toString("hex");
     const snap = await loadAdminSettingsSnapshot(
-      client({
-        publicRegistration: true,
-        depsEnabled: false,
-        smtpHost: null,
-        smtpPort: 587,
-        smtpSecure: null,
-        smtpUser: null,
-        smtpPasswordEncrypted: null,
-        smtpFrom: null,
-        backfillDefaultTarget: null,
-        backfillMaxAgeDays: null,
-        backfillHardCap: null,
-        backfillMinQuota: null,
-        backfillDeepStep: null,
-        backfillDeepCooldownMinutes: null,
-        pollIntervalMinutes: null,
-        githubAppId: 99,
-        githubAppSlug: "rp-app",
-        githubAppClientId: null,
-        githubAppOwner: null,
-        githubAppPrivateKeyEncrypted: encrypted,
-        githubAppWebhookSecretEncrypted: null,
-      }),
+      client(
+        {
+          publicRegistration: true,
+          depsEnabled: false,
+          smtpHost: null,
+          smtpPort: 587,
+          smtpSecure: null,
+          smtpUser: null,
+          smtpPasswordEncrypted: null,
+          smtpFrom: null,
+          backfillDefaultTarget: null,
+          backfillMaxAgeDays: null,
+          backfillHardCap: null,
+          backfillMinQuota: null,
+          backfillDeepStep: null,
+          backfillDeepCooldownMinutes: null,
+          pollIntervalMinutes: null,
+        },
+        [
+          {
+            appId: 99,
+            slug: "rp-app",
+            owner: null,
+            privateKeyEncrypted: encrypted,
+          },
+        ],
+      ),
     );
-    expect(snap.githubApp.keySaved).toBeTruthy();
-    expect(snap.githubApp.keyReadable).toBeFalsy();
+    expect(snap.githubApps.count).toBe(1);
+    expect(snap.githubApps.apps[0]?.keyReadable).toBeFalsy();
   });
 });
 

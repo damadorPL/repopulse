@@ -3,7 +3,7 @@ import { Worker } from "bullmq";
 import {
   createCachedLoader,
   loadDepsEnabled,
-  loadGitHubAppSettings,
+  loadGitHubApps,
   loadSmtpSettings,
   prisma,
 } from "@repopulse/db";
@@ -194,12 +194,10 @@ const main = async (): Promise<void> => {
   }
 
   const loadDepsEnabledCached = createCachedLoader(async () => await loadDepsEnabled(prisma));
-  const loadGitHubAppSettingsCached = createCachedLoader(
-    async () => await loadGitHubAppSettings(prisma),
-  );
+  const loadGitHubAppsCached = createCachedLoader(async () => await loadGitHubApps(prisma));
   const loadSmtpSettingsCached = createCachedLoader(async () => await loadSmtpSettings(prisma));
 
-  const access = new GitHubAccess({ loadApp: loadGitHubAppSettingsCached });
+  const access = new GitHubAccess({ loadApps: loadGitHubAppsCached });
   const registryCache = createRedisRegistryCache(connection);
   const blobCache = createRedisBlobCache(connection);
   const lockCache = createRedisLockfileCache(connection);

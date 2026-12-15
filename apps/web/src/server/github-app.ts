@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { Route } from "next";
 
-import { encryptToken, INSTANCE_SETTINGS_ID, prisma } from "@repopulse/db";
+import { encryptToken, prisma } from "@repopulse/db";
 import { GitHubRateLimitError } from "@repopulse/github";
 import type { ConvertedAppManifest } from "@repopulse/github";
 
@@ -66,19 +66,19 @@ export const saveConvertedApp = async (
   app: Pick<ConvertedAppManifest, "id" | "slug" | "clientId" | "owner" | "pem" | "webhookSecret">,
 ): Promise<void> => {
   const data = {
-    githubAppId: app.id,
-    githubAppSlug: app.slug,
-    githubAppClientId: app.clientId,
-    githubAppOwner: app.owner,
-    githubAppPrivateKeyEncrypted: encryptToken(app.pem),
-    githubAppWebhookSecretEncrypted:
+    appId: app.id,
+    slug: app.slug,
+    clientId: app.clientId,
+    owner: app.owner,
+    privateKeyEncrypted: encryptToken(app.pem),
+    webhookSecretEncrypted:
       app.webhookSecret !== null && app.webhookSecret !== ""
         ? encryptToken(app.webhookSecret)
         : null,
   };
-  await prisma.instanceSettings.upsert({
-    where: { id: INSTANCE_SETTINGS_ID },
-    create: { id: INSTANCE_SETTINGS_ID, ...data },
+  await prisma.gitHubApp.upsert({
+    where: { appId: app.id },
+    create: data,
     update: data,
   });
 };

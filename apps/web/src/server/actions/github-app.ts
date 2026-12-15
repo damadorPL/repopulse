@@ -8,8 +8,7 @@ import { cookies } from "next/headers";
 import {
   encryptToken,
   GitHubAppKeyUnreadableError,
-  INSTANCE_SETTINGS_ID,
-  loadGitHubAppSettings,
+  loadGitHubAppByAppId,
   prisma,
 } from "@repopulse/db";
 import {
@@ -26,11 +25,13 @@ import {
   enableGitHubAppWebhooksInput,
   githubAppManifestInput,
   githubAppManualInput,
+  removeGitHubAppInput,
 } from "@/lib/github-app-schema";
 import type {
   EnableGitHubAppWebhooksInput,
   GitHubAppManifestInput,
   GitHubAppManualInput,
+  RemoveGitHubAppInput,
 } from "@/lib/github-app-schema";
 import { fail, invalidInput, ok, toActionError } from "@/server/action-result";
 import type { ActionResult } from "@/server/action-result";
@@ -43,7 +44,7 @@ import {
   githubAppStateCookieOptions,
   hashManifestState,
 } from "@/server/github-app";
-import { getGitHubAppView } from "@/server/queries/github-app";
+import { getGitHubAppViewByAppId } from "@/server/queries/github-app";
 import type { GitHubAppView } from "@/server/queries/github-app";
 import {
   getReadyRedis,
@@ -53,7 +54,7 @@ import {
 } from "@/server/realtime";
 import { getSuperAdminOrThrow } from "@/server/session";
 
-const WEBHOOK_CONFIG_LOCK_KEY = "lock:gh-app-webhook-config";
+const WEBHOOK_CONFIG_LOCK_KEY_PREFIX = "lock:gh-app-webhook-config:";
 const WEBHOOK_CONFIG_LOCK_TTL_MS = 30_000;
 const RELEASE_LOCK_LUA = `
   if redis.call("get", KEYS[1]) == ARGV[1] then
@@ -154,66 +155,67 @@ export const saveGitHubAppSettingsAction = async (
     const encryptedWebhookSecret = webhookSecret ? encryptToken(webhookSecret) : null;
 
     await prisma.$transaction(async (tx) => {
-      const current = await tx.instanceSettings.findUnique({
-        where: { id: INSTANCE_SETTINGS_ID },
-        select: { githubAppId: true },
+      const current = await tx.gitHubApp.findUnique({
+        where: { appId: app.id },
+        select: { id: true },
       });
-      // A webhook secret belongs to one App: keep the saved one only when the App is the same.
-      let secretUpdate: { githubAppWebhookSecretEncrypted?: string | null } = {};
-      if (encryptedWebhookSecret !== null) {
-        secretUpdate = { githubAppWebhookSecretEncrypted: encryptedWebhookSecret };
-      } else if (current?.githubAppId !== app.id) {
-        secretUpdate = { githubAppWebhookSecretEncrypted: null };
-      }
       const data = {
-        githubAppId: app.id,
-        githubAppSlug: app.slug,
-        githubAppClientId: app.clientId,
-        githubAppOwner: app.owner,
-        githubAppPrivateKeyEncrypted: encryptedPrivateKey,
-        ...secretUpdate,
+        appId: app.id,
+        slug: app.slug,
+        clientId: app.clientId,
+        owner: app.owner,
+        privateKeyEncrypted: encryptedPrivateKey,
+        ...(encryptedWebhookSecret !== null
+          ? { webhookSecretEncrypted: encryptedWebhookSecret }
+          : current === null
+            ? { webhookSecretEncrypted: null }
+            : {}),
       };
-      await tx.instanceSettings.upsert({
-        where: { id: INSTANCE_SETTINGS_ID },
-        create: { id: INSTANCE_SETTINGS_ID, ...data },
+      await tx.gitHubApp.upsert({
+        where: { appId: app.id },
+        create: data,
         update: data,
       });
     });
     revalidateGitHubApp();
-    return ok(await getGitHubAppView(admin.githubLogin));
+    const saved = await getGitHubAppViewByAppId(app.id, admin.githubLogin);
+    if (!saved) {
+      return fail("UNAVAILABLE", "The GitHub App could not be loaded after saving.");
+    }
+    return ok(saved);
   } catch (error) {
     return toActionError(error, "saveGitHubAppSettingsAction");
   }
 };
 
 /**
- * Forgets the App (id, slug, key, secret). The App itself stays on GitHub: delete it there too. Dependency
- * projects keep working in notify mode; PR modes need an App again.
+ * Forgets one configured App (by `appId`). The App itself stays on GitHub: delete it there too.
+ * Dependency projects that pinned this App have `githubAppId` set to `null` (auto-detect) and keep
+ * working in notify mode; PR modes need an installed App again.
  */
-export const removeGitHubAppSettingsAction = async (): Promise<ActionResult<GitHubAppView>> => {
+export const removeGitHubAppSettingsAction = async (
+  input: RemoveGitHubAppInput,
+): Promise<ActionResult<{ appId: number }>> => {
   try {
-    const admin = await getSuperAdminOrThrow();
-    const data = {
-      githubAppId: null,
-      githubAppSlug: null,
-      githubAppClientId: null,
-      githubAppOwner: null,
-      githubAppPrivateKeyEncrypted: null,
-      githubAppWebhookSecretEncrypted: null,
-    };
-    await prisma.instanceSettings.upsert({
-      where: { id: INSTANCE_SETTINGS_ID },
-      create: { id: INSTANCE_SETTINGS_ID, ...data },
-      update: data,
-    });
+    await getSuperAdminOrThrow();
+    const parsed = removeGitHubAppInput.safeParse(input);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
+    const { appId } = parsed.data;
+    const deleted = await prisma.gitHubApp.deleteMany({ where: { appId } });
+    if (deleted.count === 0) {
+      return fail("NOT_FOUND", "GitHub App not found.");
+    }
     revalidateGitHubApp();
-    return ok(await getGitHubAppView(admin.githubLogin));
+    return ok({ appId });
   } catch (error) {
     return toActionError(error, "removeGitHubAppSettingsAction");
   }
 };
 
 export interface EnableGitHubAppWebhooksResult {
+  appId: number;
   /** Where GitHub now delivers the App's webhooks. */
   webhookUrl: string;
   /** A new secret was generated (none was saved, or `rotateSecret`). */
@@ -221,7 +223,7 @@ export interface EnableGitHubAppWebhooksResult {
 }
 
 /**
- * Points the App's webhook at `<APP_BASE_URL>/api/github-app/webhook` (`PATCH /app/hook/config`,
+ * Points one App's webhook at `<APP_BASE_URL>/api/github-app/webhook` (`PATCH /app/hook/config`,
  * App JWT) with a secret RepoPulse knows: the saved one, or a new random one (32 bytes, hex) stored
  * encrypted once GitHub accepted it. Only offered for a public `https://` APP_BASE_URL.
  *
@@ -229,7 +231,7 @@ export interface EnableGitHubAppWebhooksResult {
  * and the Push + Pull request events in the App's settings (the page shows these steps).
  */
 export const enableGitHubAppWebhooksAction = async (
-  input: EnableGitHubAppWebhooksInput = {},
+  input: EnableGitHubAppWebhooksInput,
 ): Promise<ActionResult<EnableGitHubAppWebhooksResult>> => {
   try {
     await getSuperAdminOrThrow();
@@ -237,12 +239,14 @@ export const enableGitHubAppWebhooksAction = async (
     if (!parsed.success) {
       return invalidInput(parsed.error);
     }
+    const { appId, rotateSecret } = parsed.data;
 
     const target = githubAppWebhookTarget(resolveAppBaseUrl());
     if (target.url === null) {
       return fail("UNAVAILABLE", target.reason);
     }
 
+    const lockKey = `${WEBHOOK_CONFIG_LOCK_KEY_PREFIX}${appId}`;
     let lockRedis: Awaited<ReturnType<typeof getReadyRedis>> | null = null;
     let lockToken: string | null = null;
     if (isRealtimeConfigured()) {
@@ -250,13 +254,7 @@ export const enableGitHubAppWebhooksAction = async (
         const redis = await getReadyRedis();
         const candidateToken = randomUUID();
         const acquired = await withRedisTimeout(
-          redis.set(
-            WEBHOOK_CONFIG_LOCK_KEY,
-            candidateToken,
-            "PX",
-            WEBHOOK_CONFIG_LOCK_TTL_MS,
-            "NX",
-          ),
+          redis.set(lockKey, candidateToken, "PX", WEBHOOK_CONFIG_LOCK_TTL_MS, "NX"),
         );
         if (acquired !== "OK") {
           return fail(
@@ -274,9 +272,9 @@ export const enableGitHubAppWebhooksAction = async (
     }
 
     try {
-      let app: Awaited<ReturnType<typeof loadGitHubAppSettings>>;
+      let app: Awaited<ReturnType<typeof loadGitHubAppByAppId>>;
       try {
-        app = await loadGitHubAppSettings(prisma);
+        app = await loadGitHubAppByAppId(prisma, appId);
       } catch (error) {
         if (error instanceof GitHubAppKeyUnreadableError) {
           return fail("UNAVAILABLE", error.message);
@@ -284,16 +282,14 @@ export const enableGitHubAppWebhooksAction = async (
         throw error;
       }
       if (!app) {
-        return fail("NOT_FOUND", "Set up the GitHub App first.");
+        return fail("NOT_FOUND", "GitHub App not found.");
       }
 
       const existingSecret =
         app.webhookSecret !== null && app.webhookSecret !== "" ? app.webhookSecret : null;
-      const secretCreated = parsed.data.rotateSecret || existingSecret === null;
+      const secretCreated = rotateSecret || existingSecret === null;
       const secret =
-        parsed.data.rotateSecret || existingSecret === null
-          ? randomBytes(32).toString("hex")
-          : existingSecret;
+        rotateSecret || existingSecret === null ? randomBytes(32).toString("hex") : existingSecret;
       const encryptedSecret = encryptToken(secret);
       try {
         await updateAppWebhookConfig(
@@ -308,9 +304,9 @@ export const enableGitHubAppWebhooksAction = async (
       }
       // Stored only after GitHub accepted it: a failed call leaves the saved secret (and GitHub's) unchanged.
       if (secretCreated) {
-        const { count } = await prisma.instanceSettings.updateMany({
-          where: { id: INSTANCE_SETTINGS_ID, githubAppId: app.appId },
-          data: { githubAppWebhookSecretEncrypted: encryptedSecret },
+        const { count } = await prisma.gitHubApp.updateMany({
+          where: { appId: app.appId },
+          data: { webhookSecretEncrypted: encryptedSecret },
         });
         if (count === 0) {
           return fail(
@@ -320,18 +316,16 @@ export const enableGitHubAppWebhooksAction = async (
         }
       }
       revalidatePath(GITHUB_APP_ADMIN_PATH);
-      return ok({ webhookUrl: target.url, secretCreated });
+      return ok({ appId: app.appId, webhookUrl: target.url, secretCreated });
     } finally {
       if (lockRedis && lockToken !== null) {
         try {
           if (typeof lockRedis.eval === "function") {
-            await withRedisTimeout(
-              lockRedis.eval(RELEASE_LOCK_LUA, 1, WEBHOOK_CONFIG_LOCK_KEY, lockToken),
-            );
+            await withRedisTimeout(lockRedis.eval(RELEASE_LOCK_LUA, 1, lockKey, lockToken));
           } else {
-            const currentValue = await withRedisTimeout(lockRedis.get(WEBHOOK_CONFIG_LOCK_KEY));
+            const currentValue = await withRedisTimeout(lockRedis.get(lockKey));
             if (currentValue === lockToken) {
-              await withRedisTimeout(lockRedis.del(WEBHOOK_CONFIG_LOCK_KEY));
+              await withRedisTimeout(lockRedis.del(lockKey));
             }
           }
         } catch {

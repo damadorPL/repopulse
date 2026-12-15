@@ -11,7 +11,7 @@ const cookieStore = {
 };
 const prisma = {
   verification: { deleteMany: vi.fn() },
-  instanceSettings: { upsert: vi.fn() },
+  gitHubApp: { upsert: vi.fn() },
   $queryRaw: vi.fn(),
 };
 const encryptToken = vi.fn((value: string) => `enc(${value})`);

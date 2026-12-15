@@ -13,7 +13,6 @@ import {
   ignoreRulesSchema,
   isValidGroupKey,
   isValidRange,
-  MAX_DEPENDENCY_PROJECTS_PER_USER,
   MAX_IGNORE_RULES,
   satisfiesRange,
   SCAN_COOLDOWN_MS,
@@ -23,6 +22,8 @@ import {
   createAppOctokit,
   createOctokit,
   getRepoInstallation,
+  GitHubAppAuthError,
+  GitHubAppInstallationError,
   isGitHubHttpError,
   parseRepoInput,
   toRateLimitError,
@@ -71,7 +72,8 @@ import {
 } from "@/server/deps-status";
 import {
   checkRepoAccess,
-  loadAppCredentials,
+  loadAllAppCredentials,
+  orderApps,
   userDisplayName,
 } from "@/server/queries/dependencies";
 import {
@@ -380,6 +382,7 @@ interface FetchedRepo {
   fullName: string;
   defaultBranch: string;
   isPrivate: boolean;
+  matchedAppId?: number | null;
 }
 
 type FetchOutcome = { ok: true; repo: FetchedRepo } | { ok: false; message: string };
@@ -443,44 +446,55 @@ const fetchRepository = async (
       };
     }
   }
-  const credentials = await loadAppCredentials();
+  const credentials = await loadAllAppCredentials();
   if (credentials.state !== "ok") {
     return { ok: false, message: notFound };
   }
-  try {
-    const appOctokit = createAppOctokit(credentials.app.auth, { fetch: timedFetch });
-    const installation = await getRepoInstallation(credentials.app.auth, ref.owner, ref.name, {
-      octokit: appOctokit,
-    });
-    if (!installation) {
+  const orderedApps = orderApps(credentials.apps, ref.owner);
+  for (const app of orderedApps) {
+    try {
+      const appOctokit = createAppOctokit(app.auth, { fetch: timedFetch });
+      const installation = await getRepoInstallation(app.auth, ref.owner, ref.name, {
+        octokit: appOctokit,
+      });
+      if (!installation) {
+        continue;
+      }
+      const token = await appOctokit.request(
+        "POST /app/installations/{installation_id}/access_tokens",
+        {
+          installation_id: installation.installationId,
+          repositories: [ref.name],
+          permissions: { metadata: "read" },
+        },
+      );
+      const octokit = createOctokit({ accessToken: token.data.token, fetch: timedFetch });
+      const { data } = await octokit.rest.repos.get({ owner: ref.owner, repo: ref.name });
+      return { ok: true, repo: { ...toFetchedRepo(data), matchedAppId: app.auth.appId } };
+    } catch (error) {
+      const rateLimited = toRateLimitError(error);
+      if (rateLimited) {
+        throw rateLimited;
+      }
+      if (
+        error instanceof GitHubAppAuthError ||
+        error instanceof GitHubAppInstallationError ||
+        (isGitHubHttpError(error) && (error.status === 404 || error.status === 403))
+      ) {
+        continue;
+      }
+      after(() => {
+        console.warn(
+          "[addDependencyProjectsAction] App read of %s/%s failed",
+          ref.owner,
+          ref.name,
+          error instanceof Error ? error.message : error,
+        );
+      });
       return { ok: false, message: notFound };
     }
-    const token = await appOctokit.request(
-      "POST /app/installations/{installation_id}/access_tokens",
-      {
-        installation_id: installation.installationId,
-        repositories: [ref.name],
-        permissions: { metadata: "read" },
-      },
-    );
-    const octokit = createOctokit({ accessToken: token.data.token, fetch: timedFetch });
-    const { data } = await octokit.rest.repos.get({ owner: ref.owner, repo: ref.name });
-    return { ok: true, repo: toFetchedRepo(data) };
-  } catch (error) {
-    const rateLimited = toRateLimitError(error);
-    if (rateLimited) {
-      throw rateLimited;
-    }
-    after(() => {
-      console.warn(
-        "[addDependencyProjectsAction] App read of %s/%s failed",
-        ref.owner,
-        ref.name,
-        error instanceof Error ? error.message : error,
-      );
-    });
-    return { ok: false, message: notFound };
   }
+  return { ok: false, message: notFound };
 };
 
 type CurrentUser = Awaited<ReturnType<typeof getCurrentUserOrThrow>>;
@@ -540,7 +554,7 @@ const fetchAndAuthorizeRepos = async (
         return { ok: false as const, failure: { source: ref.label, message: outcome.message } };
       }
       if (outcome.repo.isPrivate) {
-        const access = await checkRepoAccess(user, outcome.repo, "read");
+        const access = await checkRepoAccess(user, outcome.repo, "read", outcome.repo.matchedAppId);
         if (!access.ok) {
           return {
             ok: false as const,
@@ -550,6 +564,7 @@ const fetchAndAuthorizeRepos = async (
             },
           };
         }
+        return { ok: true as const, repo: { ...outcome.repo, matchedAppId: access.appId } };
       }
       return { ok: true as const, repo: outcome.repo };
     }),
@@ -639,10 +654,16 @@ export const addDependencyProjectsAction = async (
 
     const [singleFetched] = fetched;
     if (updateMode !== "NOTIFY" && fetched.length === 1 && singleFetched !== undefined) {
-      const access = await checkRepoAccess(user, singleFetched, "write");
+      const access = await checkRepoAccess(
+        user,
+        singleFetched,
+        "write",
+        singleFetched.matchedAppId,
+      );
       if (!access.ok) {
         return fail(access.code, access.message);
       }
+      singleFetched.matchedAppId = access.appId;
     }
 
     const githubRepoIds = fetched.map((repo) => BigInt(repo.githubRepoId));
@@ -662,17 +683,8 @@ export const addDependencyProjectsAction = async (
         const toCreate = fetched.filter((repo) => !existingIds.has(repo.githubRepoId));
         if (toCreate.length === 0) {
           return {
-            limit: false as const,
             existingProjects: lockedExisting,
             created: [] as AddDependencyProjectsResult["added"],
-          };
-        }
-
-        const count = await tx.dependencyProject.count({ where: { userId: user.id } });
-        if (count + toCreate.length > MAX_DEPENDENCY_PROJECTS_PER_USER) {
-          return {
-            limit: true as const,
-            count,
           };
         }
 
@@ -694,6 +706,9 @@ export const addDependencyProjectsAction = async (
             defaultBranch: repo.defaultBranch,
             isPrivate: repo.isPrivate,
             repositoryId: repositoryIdByGithubId.get(repo.githubRepoId) ?? null,
+            ...(repo.matchedAppId !== undefined && repo.matchedAppId !== null
+              ? { githubAppId: repo.matchedAppId }
+              : {}),
             updateMode,
             scanIntervalHours: defaultScanIntervalHours,
             notifyOnFirstScan,
@@ -710,14 +725,8 @@ export const addDependencyProjectsAction = async (
           projectId: project.id,
           fullName: project.fullName,
         }));
-        return { limit: false as const, existingProjects: lockedExisting, created };
+        return { existingProjects: lockedExisting, created };
       });
-      if (result.limit) {
-        return fail(
-          "CONFLICT",
-          `You can check at most ${MAX_DEPENDENCY_PROJECTS_PER_USER} repositories (you have ${result.count}). Remove some projects first.`,
-        );
-      }
       existingProjects = result.existingProjects;
       added = result.created;
     }
@@ -872,10 +881,10 @@ const hasPolicyChanged = (
   );
 };
 
-const assignIfDefined = <K extends keyof Prisma.DependencyProjectUpdateInput>(
-  target: Prisma.DependencyProjectUpdateInput,
+const assignIfDefined = <K extends keyof Prisma.DependencyProjectUncheckedUpdateInput>(
+  target: Prisma.DependencyProjectUncheckedUpdateInput,
   key: K,
-  value: Prisma.DependencyProjectUpdateInput[K] | undefined,
+  value: Prisma.DependencyProjectUncheckedUpdateInput[K] | undefined,
 ): void => {
   if (value !== undefined) {
     target[key] = value;
@@ -887,8 +896,10 @@ const buildProjectUpdateData = (
   ignoreRules: IgnoreRuleValue[] | undefined,
   manifestPaths: string[] | undefined,
   lastScannedAt: Date | null,
-): Prisma.DependencyProjectUpdateInput => {
-  const data: Prisma.DependencyProjectUpdateInput = {};
+  githubAppIdUpdate?: number | null,
+): Prisma.DependencyProjectUncheckedUpdateInput => {
+  const data: Prisma.DependencyProjectUncheckedUpdateInput = {};
+  assignIfDefined(data, "githubAppId", githubAppIdUpdate);
   assignIfDefined(data, "updateMode", fields.updateMode);
   assignIfDefined(data, "maxUpdateLevel", fields.maxUpdateLevel);
   assignIfDefined(data, "includePrereleases", fields.includePrereleases);
@@ -944,6 +955,7 @@ export const updateDependencyProjectSettingsAction = async (
         owner: true,
         name: true,
         githubRepoId: true,
+        githubAppId: true,
         prOwnership: { select: { projectId: true } },
       },
     });
@@ -951,6 +963,19 @@ export const updateDependencyProjectSettingsAction = async (
       return fail("NOT_FOUND", "Project not found.");
     }
 
+    if (fields.githubAppId !== undefined && fields.githubAppId !== null) {
+      const selectedApp = await prisma.gitHubApp.findUnique({
+        where: { appId: fields.githubAppId },
+        select: { appId: true },
+      });
+      if (!selectedApp) {
+        return fail("NOT_FOUND", "Selected GitHub App was not found.");
+      }
+    }
+
+    const preferredAppId =
+      fields.githubAppId !== undefined ? fields.githubAppId : project.githubAppId;
+    let matchedAppId: number | undefined;
     let writeAccessChecked = false;
     if (
       (fields.updateMode === "MANUAL_PR" || fields.updateMode === "AUTO_PR") &&
@@ -960,11 +985,15 @@ export const updateDependencyProjectSettingsAction = async (
         user,
         { ...project, githubRepoId: Number(project.githubRepoId) },
         "write",
+        preferredAppId,
       );
       if (!access.ok) {
         return fail(access.code, access.message);
       }
       writeAccessChecked = true;
+      if (fields.githubAppId === undefined) {
+        matchedAppId = access.appId;
+      }
     }
 
     interface LockedDependencyProject {
@@ -1036,7 +1065,13 @@ export const updateDependencyProjectSettingsAction = async (
       }
       await tx.dependencyProject.update({
         where: { id: project.id },
-        data: buildProjectUpdateData(fields, ignoreRules, manifestPaths, locked.lastScannedAt),
+        data: buildProjectUpdateData(
+          fields,
+          ignoreRules,
+          manifestPaths,
+          locked.lastScannedAt,
+          fields.githubAppId !== undefined ? fields.githubAppId : matchedAppId,
+        ),
       });
       const ignored = await applyIgnoreRules(tx, project.id, addedRules);
       return {
@@ -1186,6 +1221,7 @@ const loadPrOwnedProject = async (userId: string, projectId: string) => {
       owner: true,
       name: true,
       githubRepoId: true,
+      githubAppId: true,
       updateMode: true,
       groupMode: true,
       maxOpenPrs: true,
@@ -1332,9 +1368,21 @@ export const createDependencyPullRequestAction = async (input: {
       user,
       { ...project, githubRepoId: Number(project.githubRepoId) },
       "write",
+      project.githubAppId,
     );
     if (!access.ok) {
       return fail(access.code, access.message);
+    }
+    if (project.githubAppId !== access.appId) {
+      try {
+        await prisma.dependencyProject.update({
+          where: { id: project.id },
+          data: { githubAppId: access.appId },
+          select: { id: true },
+        });
+      } catch {
+        // Best-effort remembrance of matched App.
+      }
     }
 
     if (!isRealtimeConfigured()) {
@@ -1406,9 +1454,21 @@ export const createProjectDependencyPullRequestsAction = async (input: {
       user,
       { ...project, githubRepoId: Number(project.githubRepoId) },
       "write",
+      project.githubAppId,
     );
     if (!access.ok) {
       return fail(access.code, access.message);
+    }
+    if (project.githubAppId !== access.appId) {
+      try {
+        await prisma.dependencyProject.update({
+          where: { id: project.id },
+          data: { githubAppId: access.appId },
+          select: { id: true },
+        });
+      } catch {
+        // Best-effort remembrance of matched App.
+      }
     }
 
     if (!isRealtimeConfigured()) {

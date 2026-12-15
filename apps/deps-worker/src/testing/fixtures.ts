@@ -65,17 +65,22 @@ export const fakeAccess = (
 ) => {
   const app = options.app ?? true;
   return new GitHubAccess({
-    loadApp: async () =>
-      app
-        ? {
-            appId: 1,
-            slug: "repopulse-test",
-            clientId: null,
-            owner: null,
-            privateKey: "PEM",
-            webhookSecret: null,
-          }
-        : null,
+    loadApps: async () => ({
+      apps: app
+        ? [
+            {
+              id: "app_1",
+              appId: 1,
+              slug: "repopulse-test",
+              clientId: null,
+              owner: null,
+              privateKey: "PEM",
+              webhookSecret: null,
+            },
+          ]
+        : [],
+      unreadableAppIds: [],
+    }),
     github: {
       createAppOctokit: () => ({}) as never,
       getRepoInstallation: async () => {

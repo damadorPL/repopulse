@@ -61,10 +61,10 @@ interface CreateAppState {
  */
 export const CreateGitHubAppForm = ({
   appBaseUrl,
-  replaces,
+  hasApps,
 }: {
   appBaseUrl: string;
-  replaces: boolean;
+  hasApps: boolean;
 }) => {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -109,12 +109,14 @@ export const CreateGitHubAppForm = ({
     >
       <div>
         <h2 id="github-app-create" className="font-medium">
-          Create the GitHub App
+          {hasApps ? "Create another GitHub App" : "Create a GitHub App"}
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
           GitHub creates a RepoPulse App from a prepared manifest (contents and pull requests:
           write, metadata: read; webhooks off) and sends you back here.{" "}
-          {replaces ? "The new App replaces the current one." : null}
+          {hasApps
+            ? "You can add multiple Apps, for example one per GitHub organization or personal account."
+            : null}
         </p>
       </div>
       <form action={formAction} className="grid gap-4">
@@ -192,8 +194,8 @@ interface ManualAppState {
   webhookSecret: string;
 }
 
-/** Manual setup: an existing App (id, slug, private key), validated against GitHub before saving. */
-export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
+/** Manual setup: add an existing App or update an already-saved App's key/secret. */
+export const ManualGitHubAppForm = () => {
   const router = useRouter();
 
   const [state, formAction, pending] = useActionState(
@@ -225,21 +227,19 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
       toast.success("GitHub App saved", {
         description: `${result.data.slug} (owner: ${result.data.owner ?? "unknown"}) answered with this key.`,
       });
+      router.refresh();
       return {
         error: null,
-        appId:
-          result.data.appId !== null && result.data.appId !== 0
-            ? String(result.data.appId)
-            : appIdText,
-        slug: result.data.slug ?? slug,
+        appId: "",
+        slug: "",
         privateKey: "",
         webhookSecret: "",
       };
     },
     {
       error: null,
-      appId: app.appId !== null && app.appId !== 0 ? String(app.appId) : "",
-      slug: app.slug ?? "",
+      appId: "",
+      slug: "",
       privateKey: "",
       webhookSecret: "",
     },
@@ -253,11 +253,11 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
     >
       <div>
         <h2 id="github-app-manual" className="font-medium">
-          Use an existing App
+          Add or update an existing App
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
           Enter the App ID, the slug and a private key from the App&apos;s settings on GitHub.
-          RepoPulse checks them with GitHub before saving.
+          Entering an App ID that is already saved updates its key and secret.
         </p>
       </div>
       <div className="grid items-start gap-4 sm:grid-cols-2">
@@ -308,9 +308,7 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
           disabled={pending}
         />
         <p className="text-xs text-muted-foreground">
-          {app.keySaved
-            ? "A key is saved; it is never shown again. Paste a key to replace it."
-            : "Encrypted before it is stored, and never shown again."}
+          Encrypted before it is stored, and never shown again.
         </p>
       </div>
       <div className="grid gap-2">
@@ -324,9 +322,8 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
           disabled={pending}
         />
         <p className="text-xs text-muted-foreground">
-          {app.webhookSecretSaved
-            ? "Empty keeps the saved secret for the same App."
-            : "Only for an App whose webhook already has a secret. Otherwise leave it empty: “Enable webhooks” generates one."}
+          Only for an App whose webhook already has a secret; empty keeps the saved secret when
+          updating an existing App. Otherwise leave it empty: “Enable webhooks” generates one.
         </p>
       </div>
       <ErrorText>{state.error}</ErrorText>
@@ -339,14 +336,14 @@ export const ManualGitHubAppForm = ({ app }: { app: GitHubAppView }) => {
   );
 };
 
-export const RemoveGitHubAppButton = () => {
+export const RemoveGitHubAppButton = ({ appId, slug }: { appId: number; slug: string }) => {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const remove = () => {
     startTransition(async () => {
-      const result = await removeGitHubAppSettingsAction();
+      const result = await removeGitHubAppSettingsAction({ appId });
       setConfirming(false);
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
@@ -355,24 +352,26 @@ export const RemoveGitHubAppButton = () => {
         toast.error(result.error.message);
         return;
       }
-      toast.success("GitHub App removed", {
+      toast.success(`GitHub App “${slug}” removed`, {
         description: "Delete it on GitHub too if you no longer need it.",
       });
+      router.refresh();
     });
   };
 
+  const headingId = `github-app-remove-${appId}`;
   return (
     <section
-      aria-labelledby="github-app-remove"
+      aria-labelledby={headingId}
       className="grid gap-3 rounded-lg border border-destructive/30 bg-card p-4 sm:p-5"
     >
       <div>
-        <h2 id="github-app-remove" className="font-medium">
-          Remove the App from RepoPulse
-        </h2>
+        <h3 id={headingId} className="font-medium">
+          Remove {slug} from RepoPulse
+        </h3>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Forgets the App ID, slug, key and webhook secret. Projects keep checking in notify mode;
-          update pull requests stop. The App stays on GitHub.
+          Forgets this App&apos;s ID, slug, key and webhook secret. Projects pinned to it fall back
+          to auto-detection or notify mode. The App stays on GitHub.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -508,7 +507,7 @@ export const GitHubAppWebhooksCard = ({
   const [actionState, formAction] = useActionState(
     async (prev: WebhooksActionState, formData: FormData): Promise<WebhooksActionState> => {
       const rotateSecret = formData.get("rotateSecret") === "true";
-      const result = await enableGitHubAppWebhooksAction({ rotateSecret });
+      const result = await enableGitHubAppWebhooksAction({ appId: app.appId, rotateSecret });
       if (!result.ok) {
         if (result.error.code === "UNAUTHORIZED") {
           router.push("/login");
@@ -522,25 +521,24 @@ export const GitHubAppWebhooksCard = ({
           description: "Finish on GitHub: tick Active, then subscribe to Push and Pull request.",
         },
       );
+      router.refresh();
       return { error: null, done: true };
     },
     { error: null, done: false },
   );
-  const links =
-    app.settingsUrl !== null && app.settingsUrl !== ""
-      ? githubAppWebhookSettingsUrls(app.settingsUrl)
-      : null;
+  const links = app.settingsUrl !== "" ? githubAppWebhookSettingsUrls(app.settingsUrl) : null;
+  const headingId = `github-app-webhooks-${app.appId}`;
 
   return (
     <section
-      aria-labelledby="github-app-webhooks"
+      aria-labelledby={headingId}
       className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
     >
       <div>
-        <h2 id="github-app-webhooks" className="flex items-center gap-2 font-medium">
+        <h3 id={headingId} className="flex items-center gap-2 font-medium">
           <WebhookIcon className="size-4 text-muted-foreground" aria-hidden />
-          Webhooks (optional)
-        </h2>
+          Webhooks for {app.slug} (optional)
+        </h3>
         <p className="mt-0.5 text-sm text-muted-foreground">
           With webhooks, a push that changes a manifest or lockfile on a project&apos;s default
           branch is checked right away, and merged or closed update pull requests are recorded at

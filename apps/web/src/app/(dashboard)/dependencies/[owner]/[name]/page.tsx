@@ -44,10 +44,12 @@ import type { DepsWorkerStatus } from "@/server/deps-status";
 import {
   getAppRepoStatus,
   getDependencyProject,
+  listAvailableGitHubApps,
   planPullRequests,
 } from "@/server/queries/dependencies";
 import type {
   AppRepoStatus,
+  AvailableGitHubApp,
   DependencyProjectDetail,
   PrOwnerView,
 } from "@/server/queries/dependencies";
@@ -173,11 +175,13 @@ const ProjectPullRequestsContent = async ({
 const ProjectSettingsFormContent = async ({
   project,
   appPromise,
+  availableAppsPromise,
 }: {
   project: DependencyProjectDetail;
   appPromise: Promise<AppRepoStatus>;
+  availableAppsPromise: Promise<AvailableGitHubApp[]>;
 }) => {
-  const app = await appPromise;
+  const [app, availableApps] = await Promise.all([appPromise, availableAppsPromise]);
   const { ignoreRules: _ignored, ...settingsValues } = project.settings;
   return (
     <DependencySettingsForm
@@ -186,6 +190,7 @@ const ProjectSettingsFormContent = async ({
       fullName={project.fullName}
       values={settingsValues}
       prModeReason={prModeReason(app, project.prOwner)}
+      availableApps={availableApps}
       detectedManifests={project.manifests.map((m) => m.path)}
     />
   );
@@ -388,7 +393,9 @@ const DependencyProjectPage = async ({
     project.name,
     project.githubRepoId,
     async () => await loadGitHubToken(user, "DependencyProjectPage"),
+    project.settings.githubAppId,
   );
+  const availableAppsPromise = listAvailableGitHubApps();
   const workerPromise = readDepsWorkerStatus();
   const outdated = countOutdatedLevels(project.updates);
   const busy = project.scanStatus === "QUEUED" || project.scanStatus === "SCANNING";
@@ -460,7 +467,11 @@ const DependencyProjectPage = async ({
         description="Only for this project. Policy changes re-check the project."
       >
         <Suspense fallback={<Skeleton className="h-56 w-full" />}>
-          <ProjectSettingsFormContent project={project} appPromise={appPromise} />
+          <ProjectSettingsFormContent
+            project={project}
+            appPromise={appPromise}
+            availableAppsPromise={availableAppsPromise}
+          />
         </Suspense>
         <div className="mt-6 border-t pt-5">
           <h3 className="text-sm font-medium">Ignore rules</h3>

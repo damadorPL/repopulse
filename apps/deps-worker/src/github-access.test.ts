@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { GitHubAppKeyUnreadableError } from "@repopulse/db";
 import { GitHubAppAuthError, GitHubAppInstallationError } from "@repopulse/github";
 
 import {
   GitHubAccess,
+  orderApps,
   PRIVATE_WITHOUT_APP_MESSAGE,
   TOKEN_REFRESH_MARGIN_MS,
 } from "./github-access.js";
 
 const APP = {
+  id: "app_1",
   appId: 1,
   slug: "repopulse",
   clientId: null,
@@ -22,7 +23,8 @@ const USER = { id: "u1", githubAccessTokenEncrypted: "enc" };
 
 const setup = (
   options: {
-    app?: typeof APP | null | Error;
+    apps?: (typeof APP)[];
+    unreadableAppIds?: number[];
     installed?: boolean;
     tokenError?: Error;
     log?: { warn: (arg1: string | Record<string, unknown>, arg2?: string) => void };
@@ -44,12 +46,10 @@ const setup = (
     },
   );
   const access = new GitHubAccess({
-    loadApp: async () => {
-      if (options.app instanceof Error) {
-        throw options.app;
-      }
-      return options.app === undefined ? APP : options.app;
-    },
+    loadApps: async () => ({
+      apps: options.apps ?? [APP],
+      unreadableAppIds: options.unreadableAppIds ?? [],
+    }),
     github: {
       createAppOctokit: vi.fn(() => ({}) as never),
       getRepoInstallation: vi.fn(async () =>
@@ -70,12 +70,25 @@ const setup = (
 };
 
 const requireApp = async (access: GitHubAccess) => {
-  const app = await access.app();
-  if (app === null) {
+  const [app] = await access.apps();
+  if (!app) {
     throw new Error("Expected GitHub App context");
   }
   return app;
 };
+
+describe(orderApps, () => {
+  const apps = [
+    { auth: { appId: 1, privateKey: "K1" }, slug: "app-1", owner: "other-org" },
+    { auth: { appId: 2, privateKey: "K2" }, slug: "app-2", owner: "Acme" },
+    { auth: { appId: 3, privateKey: "K3" }, slug: "app-3", owner: null },
+  ];
+
+  it("prioritizes preferredAppId, then owner match, then creation order", () => {
+    expect(orderApps(apps, "acme").map((a) => a.auth.appId)).toStrictEqual([2, 1, 3]);
+    expect(orderApps(apps, "acme", 3).map((a) => a.auth.appId)).toStrictEqual([3, 2, 1]);
+  });
+});
 
 describe(GitHubAccess, () => {
   afterEach(() => vi.restoreAllMocks());
@@ -119,6 +132,66 @@ describe(GitHubAccess, () => {
     });
   });
 
+  it("auto-detects the installed App across multiple configured Apps", async () => {
+    const app1 = { ...APP, id: "a1", appId: 10, slug: "personal-app", owner: "alice" };
+    const app2 = { ...APP, id: "a2", appId: 20, slug: "acme-app", owner: "acme" };
+    const getRepoInstallation = vi.fn(async (auth: { appId: number }) =>
+      auth.appId === 20 ? { installationId: 77, accountLogin: "acme" } : null,
+    );
+    const access = new GitHubAccess({
+      loadApps: async () => ({ apps: [app1, app2], unreadableAppIds: [] }),
+      github: {
+        createAppOctokit: vi.fn(() => ({}) as never),
+        getRepoInstallation,
+        createInstallationToken: vi.fn(async () => ({
+          token: "ghs_app2",
+          expiresAt: new Date(Date.now() + 60_000),
+        })),
+      },
+    });
+
+    const result = await access.readAccess({ ...PROJECT, isPrivate: true }, USER);
+    expect(result).toMatchObject({
+      kind: "ok",
+      installationId: 77,
+      app: { auth: { appId: 20 }, slug: "acme-app", owner: "acme" },
+      candidates: [{ source: "app", token: "ghs_app2" }],
+    });
+    // Owner match puts app2 first, so only 1 lookup was needed.
+    expect(getRepoInstallation).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to another App when the preferred App is not installed or fails auth", async () => {
+    const app1 = { ...APP, id: "a1", appId: 10, slug: "broken-app", owner: "acme" };
+    const app2 = { ...APP, id: "a2", appId: 20, slug: "working-app", owner: "other" };
+    const warn = vi.fn();
+    const getRepoInstallation = vi.fn(async (auth: { appId: number }) => {
+      if (auth.appId === 10) {
+        throw new GitHubAppAuthError("bad key");
+      }
+      return { installationId: 88, accountLogin: "acme" };
+    });
+    const access = new GitHubAccess({
+      loadApps: async () => ({ apps: [app1, app2], unreadableAppIds: [] }),
+      github: {
+        createAppOctokit: vi.fn(() => ({}) as never),
+        getRepoInstallation,
+        createInstallationToken: vi.fn() as never,
+      },
+      log: { warn },
+    });
+
+    const matched = await access.resolveInstallation("acme", "widget", {
+      preferredAppId: 10,
+      strict: true,
+    });
+    expect(matched).toMatchObject({
+      installationId: 88,
+      app: { auth: { appId: 20 }, slug: "working-app" },
+    });
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
   it("falls back to the owner's OAuth token, then anonymous", async () => {
     const { access } = setup({ installed: false });
     await expect(access.readAccess(PROJECT, USER)).resolves.toMatchObject({
@@ -129,7 +202,7 @@ describe(GitHubAccess, () => {
         { source: "anonymous", token: undefined },
       ],
     });
-    const noApp = setup({ app: null });
+    const noApp = setup({ apps: [] });
     await expect(
       noApp.access.readAccess(PROJECT, { id: "u1", githubAccessTokenEncrypted: "corrupt" }),
     ).resolves.toMatchObject({
@@ -139,7 +212,7 @@ describe(GitHubAccess, () => {
 
   it("refuses a private repository without the App (no retry, user-safe message)", async () => {
     for (const ctx of [
-      setup({ app: null }),
+      setup({ apps: [] }),
       setup({ installed: false }),
       setup({ tokenError: new GitHubAppInstallationError("lacks permissions", 422) }),
     ]) {
@@ -152,17 +225,26 @@ describe(GitHubAccess, () => {
     }
   });
 
-  it("treats an undecryptable App key as no App", async () => {
-    const { access } = setup({ app: new GitHubAppKeyUnreadableError() });
-    await expect(access.app()).resolves.toBeNull();
+  it("logs unreadable App IDs once and skips them", async () => {
+    const warn = vi.fn();
+    const { access } = setup({ apps: [], unreadableAppIds: [99], log: { warn } });
+    await expect(access.apps()).resolves.toStrictEqual([]);
+    await expect(access.apps()).resolves.toStrictEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
   });
 
-  it("caches appOctokit and recreates it on key rotation", async () => {
+  it("caches appOctokit per App and recreates it on key rotation", async () => {
     let privateKey = "PEM-1";
     const createAppOctokit = vi.fn(() => ({}) as never);
     const getRepoInstallation = vi.fn(async () => ({ installationId: 9, accountLogin: "acme" }));
     const access = new GitHubAccess({
-      loadApp: async () => ({ ...APP, privateKey }),
+      loadApps: async () => ({
+        apps: [
+          { ...APP, privateKey },
+          { ...APP, id: "app_2", appId: 2, slug: "second", privateKey: "PEM-OTHER" },
+        ],
+        unreadableAppIds: [],
+      }),
       github: {
         createAppOctokit,
         getRepoInstallation,
@@ -170,21 +252,25 @@ describe(GitHubAccess, () => {
       },
     });
 
-    const app1 = await requireApp(access);
-    await expect(access.installation(app1, "acme", "widget")).resolves.toBe(9);
-    await expect(access.installation(app1, "acme", "widget")).resolves.toBe(9);
+    await expect(access.resolveInstallation("acme", "widget")).resolves.toMatchObject({
+      installationId: 9,
+    });
+    await expect(access.resolveInstallation("acme", "widget")).resolves.toMatchObject({
+      installationId: 9,
+    });
     expect(createAppOctokit).toHaveBeenCalledOnce();
 
-    // Key rotation creates a new App Octokit and evicts the previous one
+    // Key rotation creates a new App Octokit
     privateKey = "PEM-2";
-    const app2 = await requireApp(access);
-    await expect(access.installation(app2, "acme", "widget")).resolves.toBe(9);
+    await expect(access.resolveInstallation("acme", "widget")).resolves.toMatchObject({
+      installationId: 9,
+    });
     expect(createAppOctokit).toHaveBeenCalledTimes(2);
   });
 
   it("returns null on GitHubAppAuthError unless strict is true", async () => {
     const access = new GitHubAccess({
-      loadApp: async () => ({ ...APP, privateKey: "BAD" }),
+      loadApps: async () => ({ apps: [{ ...APP, privateKey: "BAD" }], unreadableAppIds: [] }),
       github: {
         createAppOctokit: vi.fn(() => ({}) as never),
         getRepoInstallation: vi.fn(async () => {
@@ -194,10 +280,9 @@ describe(GitHubAccess, () => {
       },
     });
 
-    const appBad = await requireApp(access);
-    await expect(access.installation(appBad, "acme", "widget")).resolves.toBeNull();
+    await expect(access.resolveInstallation("acme", "widget")).resolves.toBeNull();
     await expect(
-      access.installation(appBad, "acme", "widget", { strict: true }),
+      access.resolveInstallation("acme", "widget", { strict: true }),
     ).rejects.toBeInstanceOf(GitHubAppAuthError);
   });
 

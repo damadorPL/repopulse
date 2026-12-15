@@ -66,6 +66,6 @@ Queue specs (`DEPS_QUEUE_NAMES`) are documented in [../CONTRACTS.md](../CONTRACT
 
 ## Lifecycle & Testing
 
-- Startup: `readConfig()` → health server (`:3002`) → `prisma.$connect()` → Redis & queues → 4 BullMQ workers (`lockDuration: 120_000` on scan/update; `loadDepsEnabled`, `loadGitHubAppSettings`, and `loadSmtpSettings` wrapped in 15 s `createCachedLoader` caches) → `startHeartbeat` (`deps:worker:heartbeat`, every 30 s, 90 s TTL) → `startNotificationOutbox` → `registerSchedule`.
+- Startup: `readConfig()` → health server (`:3002`) → `prisma.$connect()` → Redis & queues → 4 BullMQ workers (`lockDuration: 120_000` on scan/update; `loadDepsEnabled`, `loadGitHubApps`, and `loadSmtpSettings` wrapped in 15 s `createCachedLoader` caches) → `startHeartbeat` (`deps:worker:heartbeat`, every 30 s, 90 s TTL) → `startNotificationOutbox` → `registerSchedule`.
 - `SIGTERM`/`SIGINT`: stops heartbeat and outbox flusher, cancels non-notification workers immediately, lets `notifyWorker.close()` drain for up to 15 s before cancelling, drains remaining workers, and closes SMTP transports, queues, health server, Redis, and Prisma within 25 s.
 - Tests pass fake dependencies (`prisma`, `redis`, `sandbox`, `github`, etc.) to processors; rebuild `packages/*` before running worker tests.

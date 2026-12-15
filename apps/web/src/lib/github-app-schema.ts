@@ -62,7 +62,21 @@ export const githubAppManualInput = z.strictObject({
 });
 export type GitHubAppManualInput = z.input<typeof githubAppManualInput>;
 
+export const removeGitHubAppInput = z.strictObject({
+  appId: z
+    .number({ error: "Enter the App ID (a number)" })
+    .int("The App ID is a whole number")
+    .positive("The App ID is a positive number")
+    .max(2_147_483_647, "That App ID is too large"),
+});
+export type RemoveGitHubAppInput = z.input<typeof removeGitHubAppInput>;
+
 export const enableGitHubAppWebhooksInput = z.strictObject({
+  appId: z
+    .number({ error: "Enter the App ID (a number)" })
+    .int("The App ID is a whole number")
+    .positive("The App ID is a positive number")
+    .max(2_147_483_647, "That App ID is too large"),
   /** Generate a new secret even when one is saved (the old one stops working at once). */
   rotateSecret: z.boolean().default(false),
 });

@@ -1,6 +1,5 @@
 /** Caps and shared constants of the Dependencies module, used by `apps/web`, `apps/deps-worker`, and `apps/deps-sandbox`. Browser-safe: no Node imports. */
 
-export const MAX_DEPENDENCY_PROJECTS_PER_USER = 50;
 export const MAX_PROJECTS_PER_ADD = 20;
 export const MAX_MANIFESTS_PER_PROJECT = 25;
 export const MAX_DEPENDENCIES_PER_PROJECT = 1000;

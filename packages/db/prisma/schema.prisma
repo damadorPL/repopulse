@@ -187,18 +187,29 @@ model InstanceSettings {
   depsEnabled                     Boolean  @default(false)
   /// Default check interval in hours for newly added dependency projects (Admin → Dependencies).
   /// `null` = built-in 6-hour default. Allowed values: 6, 12, 24, 48.
-  depsDefaultScanIntervalHours    Int?
-  /// The RepoPulse GitHub App (Admin → GitHub App). Configured when id, slug and key are all set.
-  githubAppId                     Int?
-  githubAppSlug                   String?
-  githubAppClientId               String?
+  depsDefaultScanIntervalHours Int?
+  updatedAt                    DateTime @updatedAt @db.Timestamptz(3)
+}
+
+/// Super-admin-managed RepoPulse GitHub App (Admin → GitHub App). Multiple Apps may be configured
+/// (e.g. one per organization or account); dependencies auto-detect or pin an App by `appId`.
+model GitHubApp {
+  id                     String              @id @default(cuid())
+  appId                  Int                 @unique
+  slug                   String
+  clientId               String?
+  /// Account (user or organization) that owns the App, for display and auto-detection priority.
+  owner                  String?
   /// PEM private key, AES-256-GCM (`encryptToken`), never sent to the browser.
-  githubAppPrivateKeyEncrypted    String?
+  privateKeyEncrypted    String
   /// Webhook secret, AES-256-GCM (`encryptToken`), never sent to the browser.
-  githubAppWebhookSecretEncrypted String?
-  /// Account (user or organization) that owns the App, for display.
-  githubAppOwner                  String?
-  updatedAt                       DateTime @updatedAt @db.Timestamptz(3)
+  webhookSecretEncrypted String?
+  createdAt              DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime            @updatedAt @db.Timestamptz(3)
+  dependencyProjects     DependencyProject[]
+
+  @@index([slug])
+  @@index([createdAt])
 }
 
 /// Single-use sign-up link. Only the SHA-256 of the token is stored; the link is shown once.
@@ -485,6 +496,8 @@ model DependencyProject {
   isPrivate          Boolean                 @default(false)
   /// The tracked Repository, if any (quick add, "Tracked" badge).
   repositoryId       String?
+  /// Remembered/pinned GitHub App (`GitHubApp.appId`); `null` = auto-detect among configured Apps.
+  githubAppId        Int?
   updateMode         DepsUpdateMode          @default(NOTIFY)
   maxUpdateLevel     DepsUpdateLevel         @default(MINOR)
   includePrereleases Boolean                 @default(false)
@@ -515,6 +528,7 @@ model DependencyProject {
   updatedAt          DateTime                @updatedAt @db.Timestamptz(3)
   user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   repository         Repository?             @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
+  githubApp          GitHubApp?              @relation(fields: [githubAppId], references: [appId], onDelete: SetNull)
   manifests          DependencyManifest[]
   updates            DependencyUpdate[]
   pullRequests       DependencyPullRequest[]
@@ -525,6 +539,7 @@ model DependencyProject {
   @@unique([userId, githubRepoId])
   @@index([githubRepoId])
   @@index([repositoryId])
+  @@index([githubAppId])
 }
 
 /// Exact bot commit prepared before a branch write, allowing safe retry reconciliation.

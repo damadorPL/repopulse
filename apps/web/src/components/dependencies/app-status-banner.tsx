@@ -66,26 +66,52 @@ export const AppStatusBanner = ({
       );
     }
     case "not_installed": {
+      if (status.installOptions.length <= 1) {
+        const single = status.installOptions[0];
+        return (
+          <Banner tone="warn" icon={<CircleDashedIcon aria-hidden />}>
+            <span className="font-medium">Not installed:</span>{" "}
+            <a
+              href={single?.installUrl ?? status.installUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium underline underline-offset-2"
+            >
+              install {single ? `${single.slug}` : "the RepoPulse App"} on {fullName}
+              <ExternalLinkIcon className="size-3.5" aria-hidden />
+            </a>{" "}
+            to get update pull requests (and to check it if it is private). Then use “Check now”.
+          </Banner>
+        );
+      }
       return (
         <Banner tone="warn" icon={<CircleDashedIcon aria-hidden />}>
-          <span className="font-medium">Not installed:</span>{" "}
-          <a
-            href={status.installUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-medium underline underline-offset-2"
-          >
-            install the RepoPulse App on {fullName}
-            <ExternalLinkIcon className="size-3.5" aria-hidden />
-          </a>{" "}
-          to get update pull requests (and to check it if it is private). Then use “Check now”.
+          <span className="font-medium">Not installed:</span> install one of the configured
+          RepoPulse GitHub Apps on {fullName} to get update pull requests (and to check it if it is
+          private), then use “Check now”:
+          <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+            {status.installOptions.map((option) => (
+              <li key={option.appId}>
+                <a
+                  href={option.installUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-medium underline underline-offset-2"
+                >
+                  {option.slug}
+                  {option.owner !== null && option.owner !== "" ? ` (${option.owner})` : ""}
+                  <ExternalLinkIcon className="size-3.5" aria-hidden />
+                </a>
+              </li>
+            ))}
+          </ul>
         </Banner>
       );
     }
     case "installed": {
       return (
         <Banner tone="ok" icon={<CircleCheckIcon aria-hidden />}>
-          <span className="font-medium">GitHub App installed</span> on {fullName}
+          <span className="font-medium">GitHub App ({status.appSlug}) installed</span> on {fullName}
           {prOwner.kind === "self" ? ". This project manages its update pull requests." : "."}
         </Banner>
       );

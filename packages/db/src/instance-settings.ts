@@ -142,18 +142,21 @@ export const loadPollIntervalOverride = async (
   return row?.pollIntervalMinutes ?? null;
 };
 
-/** The GitHub App columns of `InstanceSettings` (Admin → GitHub App). */
-export const GITHUB_APP_SETTINGS_SELECT = {
-  githubAppId: true,
-  githubAppSlug: true,
-  githubAppClientId: true,
-  githubAppPrivateKeyEncrypted: true,
-  githubAppWebhookSecretEncrypted: true,
-  githubAppOwner: true,
+/** The columns of `GitHubApp` (Admin → GitHub App). */
+export const GITHUB_APP_SELECT = {
+  id: true,
+  appId: true,
+  slug: true,
+  clientId: true,
+  owner: true,
+  privateKeyEncrypted: true,
+  webhookSecretEncrypted: true,
+  createdAt: true,
 } as const;
 
 /** GitHub App settings with the key and the webhook secret decrypted. Server-side only: never send to the browser. */
 export interface DecryptedGitHubAppSettings {
+  id: string;
   appId: number;
   slug: string;
   clientId: string | null;
@@ -163,45 +166,36 @@ export interface DecryptedGitHubAppSettings {
   webhookSecret: string | null;
 }
 
-/** PEM private key and related types live above; {@link GitHubAppKeyUnreadableError} is re-exported from its own module. */
+export interface LoadedGitHubApps {
+  apps: DecryptedGitHubAppSettings[];
+  unreadableAppIds: number[];
+}
 
-const isGitHubAppConfiguredRow = (row: {
-  githubAppId: number | null;
-  githubAppSlug: string | null;
-  githubAppPrivateKeyEncrypted: string | null;
-}): row is {
-  githubAppId: number;
-  githubAppSlug: string;
-  githubAppPrivateKeyEncrypted: string;
-} =>
-  row.githubAppId !== null &&
-  Boolean(row.githubAppSlug) &&
-  Boolean(row.githubAppPrivateKeyEncrypted);
+interface GitHubAppSecretRow {
+  id: string;
+  appId: number;
+  slug: string;
+  clientId: string | null;
+  owner: string | null;
+  privateKeyEncrypted: string;
+  webhookSecretEncrypted: string | null;
+}
 
-/**
- * Reads the GitHub App settings, or `null` when the App is not configured (id, slug and key must all be set).
- * Throws {@link GitHubAppKeyUnreadableError} when a stored secret can't be decrypted.
- */
-export const loadGitHubAppSettings = async (
-  client: Pick<PrismaClient, "instanceSettings">,
-): Promise<DecryptedGitHubAppSettings | null> => {
-  const row = await client.instanceSettings.findUnique({
-    where: { id: INSTANCE_SETTINGS_ID },
-    select: GITHUB_APP_SETTINGS_SELECT,
-  });
-  if (!row || !isGitHubAppConfiguredRow(row)) {
-    return null;
+const decryptGitHubAppRow = (row: GitHubAppSecretRow): DecryptedGitHubAppSettings => {
+  if (row.slug.length === 0 || row.privateKeyEncrypted.length === 0) {
+    throw new GitHubAppKeyUnreadableError();
   }
   try {
     return {
-      appId: row.githubAppId,
-      slug: row.githubAppSlug,
-      clientId: row.githubAppClientId,
-      owner: row.githubAppOwner,
-      privateKey: decryptToken(row.githubAppPrivateKeyEncrypted),
+      id: row.id,
+      appId: row.appId,
+      slug: row.slug,
+      clientId: row.clientId,
+      owner: row.owner,
+      privateKey: decryptToken(row.privateKeyEncrypted),
       webhookSecret:
-        row.githubAppWebhookSecretEncrypted !== null && row.githubAppWebhookSecretEncrypted !== ""
-          ? decryptToken(row.githubAppWebhookSecretEncrypted)
+        row.webhookSecretEncrypted !== null && row.webhookSecretEncrypted !== ""
+          ? decryptToken(row.webhookSecretEncrypted)
           : null,
     };
   } catch (error) {
@@ -209,50 +203,96 @@ export const loadGitHubAppSettings = async (
   }
 };
 
-/** Combined select for the GitHub App webhook endpoint (`depsEnabled` + webhook verification secret). */
-const GITHUB_APP_WEBHOOK_SETTINGS_SELECT = {
-  depsEnabled: true,
-  githubAppId: true,
-  githubAppSlug: true,
-  githubAppPrivateKeyEncrypted: true,
-  githubAppWebhookSecretEncrypted: true,
+/**
+ * Reads all configured GitHub Apps ordered by creation time. If an individual App's key or webhook
+ * secret cannot be decrypted (e.g. `TOKEN_ENCRYPTION_KEY` changed), its `appId` is returned in
+ * `unreadableAppIds` instead of blocking other configured Apps.
+ */
+export const loadGitHubApps = async (
+  client: Pick<PrismaClient, "gitHubApp">,
+): Promise<LoadedGitHubApps> => {
+  const rows = await client.gitHubApp.findMany({
+    select: GITHUB_APP_SELECT,
+    orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
+  });
+  const apps: DecryptedGitHubAppSettings[] = [];
+  const unreadableAppIds: number[] = [];
+  for (const row of rows) {
+    try {
+      apps.push(decryptGitHubAppRow(row));
+    } catch (error) {
+      if (error instanceof GitHubAppKeyUnreadableError) {
+        unreadableAppIds.push(row.appId);
+      } else {
+        throw error;
+      }
+    }
+  }
+  return { apps, unreadableAppIds };
+};
+
+/**
+ * Reads one GitHub App by its GitHub `appId`, or `null` when it does not exist.
+ * Throws {@link GitHubAppKeyUnreadableError} when the App's stored secret can't be decrypted.
+ */
+export const loadGitHubAppByAppId = async (
+  client: Pick<PrismaClient, "gitHubApp">,
+  appId: number,
+): Promise<DecryptedGitHubAppSettings | null> => {
+  const row = await client.gitHubApp.findUnique({
+    where: { appId },
+    select: GITHUB_APP_SELECT,
+  });
+  if (!row) {
+    return null;
+  }
+  return decryptGitHubAppRow(row);
+};
+
+/** Select for the GitHub App webhook endpoint (`GitHubApp` webhook verification secrets). */
+const GITHUB_APP_WEBHOOK_SELECT = {
+  appId: true,
+  webhookSecretEncrypted: true,
 } as const;
 
 export interface GitHubAppWebhookSettings {
   depsEnabled: boolean;
-  app: { webhookSecret: string | null } | null;
+  apps: Array<{ appId: number; webhookSecret: string | null }>;
+  unreadableAppIds: number[];
 }
 
 /**
- * Loads `depsEnabled` and the GitHub App webhook secret in a single `InstanceSettings` query.
- * Decrypts `githubAppWebhookSecretEncrypted` only when the App is configured, throwing
- * {@link GitHubAppKeyUnreadableError} if the stored webhook secret cannot be decrypted.
+ * Loads `depsEnabled` and all GitHub App webhook secrets. Unreadable secrets are recorded in
+ * `unreadableAppIds` so one broken App does not block deliveries for other healthy Apps.
  */
 export const loadGitHubAppWebhookSettings = async (
-  client: Pick<PrismaClient, "instanceSettings">,
+  client: Pick<PrismaClient, "instanceSettings" | "gitHubApp">,
 ): Promise<GitHubAppWebhookSettings> => {
-  const row = await client.instanceSettings.findUnique({
-    where: { id: INSTANCE_SETTINGS_ID },
-    select: GITHUB_APP_WEBHOOK_SETTINGS_SELECT,
-  });
-  if (!row) {
-    return { depsEnabled: false, app: null };
-  }
-  if (!isGitHubAppConfiguredRow(row)) {
-    return { depsEnabled: row.depsEnabled, app: null };
-  }
-  let webhookSecret: string | null = null;
-  if (row.githubAppWebhookSecretEncrypted !== null && row.githubAppWebhookSecretEncrypted !== "") {
+  const [settingsRow, appRows] = await Promise.all([
+    client.instanceSettings.findUnique({
+      where: { id: INSTANCE_SETTINGS_ID },
+      select: { depsEnabled: true },
+    }),
+    client.gitHubApp.findMany({
+      select: GITHUB_APP_WEBHOOK_SELECT,
+      orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
+    }),
+  ]);
+  const depsEnabled = settingsRow?.depsEnabled ?? false;
+  const apps: Array<{ appId: number; webhookSecret: string | null }> = [];
+  const unreadableAppIds: number[] = [];
+  for (const row of appRows) {
+    if (row.webhookSecretEncrypted === null || row.webhookSecretEncrypted === "") {
+      apps.push({ appId: row.appId, webhookSecret: null });
+      continue;
+    }
     try {
-      webhookSecret = decryptToken(row.githubAppWebhookSecretEncrypted);
-    } catch (error) {
-      throw new GitHubAppKeyUnreadableError({ cause: error });
+      apps.push({ appId: row.appId, webhookSecret: decryptToken(row.webhookSecretEncrypted) });
+    } catch {
+      unreadableAppIds.push(row.appId);
     }
   }
-  return {
-    depsEnabled: row.depsEnabled,
-    app: { webhookSecret },
-  };
+  return { depsEnabled, apps, unreadableAppIds };
 };
 
 /** Whether the Dependencies module is enabled (Admin → Dependencies). `false` when the settings row doesn't exist. */
@@ -277,14 +317,13 @@ export const loadDepsDefaultScanIntervalHours = async (
   return row?.depsDefaultScanIntervalHours ?? null;
 };
 
-/** Combined select for the Admin overview page (`/admin`) to read all settings in one query. */
+/** Combined select for the Admin overview page (`/admin`) to read instance settings in one query. */
 const ADMIN_OVERVIEW_SETTINGS_SELECT = {
   publicRegistration: true,
   depsEnabled: true,
   ...SMTP_SETTINGS_SELECT,
   ...BACKFILL_SETTINGS_SELECT,
   ...POLL_SETTINGS_SELECT,
-  ...GITHUB_APP_SETTINGS_SELECT,
 } as const;
 
 /** Safe admin-overview snapshot (never exposes encrypted secret strings). */
@@ -301,15 +340,14 @@ export interface AdminSettingsSnapshot {
   };
   backfillOverrides: BackfillSettingsOverrides;
   pollIntervalMinutes: number | null;
-  githubApp: {
-    configured: boolean;
-    appId: number | null;
-    slug: string | null;
-    clientId: string | null;
-    owner: string | null;
-    keySaved: boolean;
-    keyReadable: boolean;
-    webhookSecretSaved: boolean;
+  githubApps: {
+    count: number;
+    apps: Array<{
+      appId: number;
+      slug: string;
+      owner: string | null;
+      keyReadable: boolean;
+    }>;
   };
 }
 
@@ -322,14 +360,34 @@ const canDecrypt = (value: string): boolean => {
   }
 };
 
-/** Reads all instance settings needed by the Admin overview page in a single `InstanceSettings` query. */
+/** Reads all instance settings and configured GitHub Apps needed by the Admin overview page. */
 export const loadAdminSettingsSnapshot = async (
-  client: Pick<PrismaClient, "instanceSettings">,
+  client: Pick<PrismaClient, "instanceSettings" | "gitHubApp">,
 ): Promise<AdminSettingsSnapshot> => {
-  const row = await client.instanceSettings.findUnique({
-    where: { id: INSTANCE_SETTINGS_ID },
-    select: ADMIN_OVERVIEW_SETTINGS_SELECT,
-  });
+  const [row, appRows] = await Promise.all([
+    client.instanceSettings.findUnique({
+      where: { id: INSTANCE_SETTINGS_ID },
+      select: ADMIN_OVERVIEW_SETTINGS_SELECT,
+    }),
+    client.gitHubApp.findMany({
+      select: {
+        appId: true,
+        slug: true,
+        owner: true,
+        privateKeyEncrypted: true,
+      },
+      orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
+    }),
+  ]);
+  const githubApps = {
+    count: appRows.length,
+    apps: appRows.map((app) => ({
+      appId: app.appId,
+      slug: app.slug,
+      owner: app.owner,
+      keyReadable: app.privateKeyEncrypted !== "" && canDecrypt(app.privateKeyEncrypted),
+    })),
+  };
   if (!row) {
     return {
       publicRegistration: true,
@@ -344,20 +402,9 @@ export const loadAdminSettingsSnapshot = async (
       },
       backfillOverrides: { ...NO_BACKFILL_OVERRIDES },
       pollIntervalMinutes: null,
-      githubApp: {
-        configured: false,
-        appId: null,
-        slug: null,
-        clientId: null,
-        owner: null,
-        keySaved: false,
-        keyReadable: false,
-        webhookSecretSaved: false,
-      },
+      githubApps,
     };
   }
-  const encryptedPrivateKey = row.githubAppPrivateKeyEncrypted;
-  const keySaved = encryptedPrivateKey !== null && encryptedPrivateKey !== "";
   return {
     publicRegistration: row.publicRegistration,
     depsEnabled: row.depsEnabled,
@@ -371,19 +418,7 @@ export const loadAdminSettingsSnapshot = async (
     },
     backfillOverrides: mapBackfillOverrides(row),
     pollIntervalMinutes: row.pollIntervalMinutes,
-    githubApp: {
-      configured: isGitHubAppConfiguredRow(row),
-      appId: row.githubAppId,
-      slug: row.githubAppSlug,
-      clientId: row.githubAppClientId,
-      owner: row.githubAppOwner,
-      keySaved,
-      keyReadable:
-        encryptedPrivateKey !== null &&
-        encryptedPrivateKey !== "" &&
-        canDecrypt(encryptedPrivateKey),
-      webhookSecretSaved: Boolean(row.githubAppWebhookSecretEncrypted),
-    },
+    githubApps,
   };
 };
 

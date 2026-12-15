@@ -12,8 +12,10 @@ const GLOBAL_OMIT = {
   },
   instanceSettings: {
     smtpPasswordEncrypted: true,
-    githubAppPrivateKeyEncrypted: true,
-    githubAppWebhookSecretEncrypted: true,
+  },
+  gitHubApp: {
+    privateKeyEncrypted: true,
+    webhookSecretEncrypted: true,
   },
 } as const;
 
@@ -109,13 +111,14 @@ export * from "./generated/prisma/client.js";
 export { encryptToken, decryptToken } from "./crypto.js";
 export {
   createCachedLoader,
-  GITHUB_APP_SETTINGS_SELECT,
+  GITHUB_APP_SELECT,
   GitHubAppKeyUnreadableError,
   INSTANCE_SETTINGS_ID,
   loadAdminSettingsSnapshot,
   loadDepsDefaultScanIntervalHours,
   loadDepsEnabled,
-  loadGitHubAppSettings,
+  loadGitHubAppByAppId,
+  loadGitHubApps,
   loadGitHubAppWebhookSettings,
   loadBackfillOverrides,
   loadPollIntervalOverride,
@@ -123,9 +126,12 @@ export {
   SMTP_SETTINGS_SELECT,
   SmtpPasswordUnreadableError,
   loadSmtpSettings,
+  type AdminSettingsSnapshot,
   type BackfillSettingsOverrides,
   type DecryptedGitHubAppSettings,
   type DecryptedSmtpSettings,
+  type GitHubAppWebhookSettings,
+  type LoadedGitHubApps,
 } from "./instance-settings.js";
 export {
   claimNotificationDelivery,

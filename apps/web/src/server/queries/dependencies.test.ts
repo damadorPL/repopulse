@@ -10,7 +10,7 @@ const prisma = {
   repository: { findUnique: vi.fn() },
   user: { update: vi.fn(async () => {}) },
 };
-const loadGitHubAppSettings = vi.fn();
+const loadGitHubApps = vi.fn();
 const github = {
   getRepoInstallation: vi.fn(),
   createInstallationToken: vi.fn(),
@@ -18,14 +18,7 @@ const github = {
   getUserLoginById: vi.fn(),
 };
 
-class GitHubAppKeyUnreadableError extends Error {
-  constructor(message?: string) {
-    super(message);
-    this.name = "GitHubAppKeyUnreadableError";
-  }
-}
-
-vi.mock("@repopulse/db", () => ({ prisma, loadGitHubAppSettings, GitHubAppKeyUnreadableError }));
+vi.mock("@repopulse/db", () => ({ prisma, loadGitHubApps }));
 vi.mock("@repopulse/github", async (importOriginal) => ({
   ...(await importOriginal<typeof GithubModule>()),
   ...github,
@@ -41,7 +34,10 @@ describe("dependencies queries", () => {
     prisma.userSubscription.findMany.mockResolvedValue([]);
     prisma.dependencyPrOwner.findUnique.mockResolvedValue(null);
     prisma.dependencyPrOwner.findMany.mockResolvedValue([]);
-    loadGitHubAppSettings.mockResolvedValue({ appId: 1, slug: "repopulse", privateKey: "pem" });
+    loadGitHubApps.mockResolvedValue({
+      apps: [{ id: "app_1", appId: 1, slug: "repopulse", owner: null, privateKey: "pem" }],
+      unreadableAppIds: [],
+    });
     github.getRepoInstallation.mockResolvedValue({ installationId: 9, accountLogin: "acme" });
     github.createInstallationToken.mockResolvedValue({ token: "t", expiresAt: new Date() });
   });
@@ -540,7 +536,13 @@ describe("dependencies queries", () => {
       }
       return project;
     };
-    const installed = { state: "installed" as const, installationId: 9, accountLogin: "acme" };
+    const installed = {
+      state: "installed" as const,
+      appId: 1,
+      appSlug: "repopulse",
+      installationId: 9,
+      accountLogin: "acme",
+    };
     const sandbox = { lockfileRegeneration: true };
 
     it("groups OUTDATED rows (majors last) and gives the slot to the first group", async () => {
@@ -574,7 +576,11 @@ describe("dependencies queries", () => {
       expect(
         queries.planPullRequests(
           await load(),
-          { state: "not_installed", installUrl: "x" },
+          {
+            state: "not_installed",
+            installUrl: "x",
+            installOptions: [{ appId: 1, slug: "repopulse", owner: null, installUrl: "x" }],
+          },
           sandbox,
         )[0]?.disabledReason,
       ).toContain("Install");
@@ -638,7 +644,7 @@ describe("dependencies queries", () => {
     const repo = { owner: "acme", name: "web", githubRepoId: 5 };
 
     it("needs the App configured and installed", async () => {
-      loadGitHubAppSettings.mockResolvedValueOnce(null);
+      loadGitHubApps.mockResolvedValueOnce({ apps: [], unreadableAppIds: [] });
       await expect(queries.checkRepoAccess(user, repo, "read")).resolves.toMatchObject({
         ok: false,
         code: "UNAVAILABLE",
@@ -655,6 +661,7 @@ describe("dependencies queries", () => {
       await expect(queries.checkRepoAccess(user, repo, "read")).resolves.toStrictEqual({
         ok: true,
         installationId: 9,
+        appId: 1,
       });
       expect(github.createInstallationToken).toHaveBeenCalledWith(
         expect.anything(),
@@ -668,12 +675,35 @@ describe("dependencies queries", () => {
       });
     });
 
+    it("auto-detects the installed App across multiple configured Apps", async () => {
+      loadGitHubApps.mockResolvedValueOnce({
+        apps: [
+          { id: "a1", appId: 10, slug: "personal", owner: "alice", privateKey: "pem1" },
+          { id: "a2", appId: 20, slug: "acme-app", owner: "acme", privateKey: "pem2" },
+        ],
+        unreadableAppIds: [],
+      });
+      github.getRepoInstallation.mockImplementation(async (auth: { appId: number }) =>
+        auth.appId === 20 ? { installationId: 77, accountLogin: "acme" } : null,
+      );
+      github.getCollaboratorPermission.mockResolvedValue("write");
+
+      await expect(queries.checkRepoAccess(user, repo, "write")).resolves.toStrictEqual({
+        ok: true,
+        installationId: 77,
+        appId: 20,
+      });
+      // Owner match puts appId=20 first -> only one lookup needed
+      expect(github.getRepoInstallation).toHaveBeenCalledOnce();
+    });
+
     it("re-resolves a changed login on a 404", async () => {
       github.getCollaboratorPermission.mockResolvedValueOnce(null).mockResolvedValueOnce("admin");
       github.getUserLoginById.mockResolvedValue("alice-new");
       await expect(queries.checkRepoAccess(user, repo, "write")).resolves.toStrictEqual({
         ok: true,
         installationId: 9,
+        appId: 1,
       });
       expect(github.getCollaboratorPermission).toHaveBeenLastCalledWith(
         expect.anything(),
@@ -687,8 +717,8 @@ describe("dependencies queries", () => {
       });
     });
 
-    it("reports an unreadable App key", async () => {
-      loadGitHubAppSettings.mockRejectedValueOnce(new GitHubAppKeyUnreadableError());
+    it("reports an unreadable App key when no readable Apps exist", async () => {
+      loadGitHubApps.mockResolvedValueOnce({ apps: [], unreadableAppIds: [1] });
       await expect(queries.checkRepoAccess(user, repo, "read")).resolves.toMatchObject({
         ok: false,
         code: "UNAVAILABLE",

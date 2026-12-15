@@ -11,6 +11,7 @@ import type { Metadata, Route } from "next";
 import Link from "next/link";
 
 import { loadAdminSettingsSnapshot, prisma } from "@repopulse/db";
+import type { AdminSettingsSnapshot } from "@repopulse/db";
 import { applyBackfillOverrides, readBackfillConfig, resolvePollSchedule } from "@repopulse/queue";
 import type { PollSchedule } from "@repopulse/queue";
 
@@ -68,6 +69,40 @@ const formatPollInterval = (schedule: PollSchedule): string => {
   return `every ${numberFormat.format(minutes)} min`;
 };
 
+const formatHistoryStatus = (
+  schedule: PollSchedule,
+  defaultTarget: number,
+  maxAgeDays: number,
+): string => {
+  const ageSuffix = maxAgeDays > 0 ? `, up to ${numberFormat.format(maxAgeDays)} days back` : "";
+  return `Rechecks ${formatPollInterval(schedule)} · ${numberFormat.format(defaultTarget)} releases on add${ageSuffix}`;
+};
+
+const formatHistoryDetails = (customCount: number): string => {
+  if (customCount === 0) {
+    return "From the environment or defaults; nothing customized yet.";
+  }
+  const noun = customCount === 1 ? "setting" : "settings";
+  return `${customCount} custom ${noun}; the rest from the environment or defaults.`;
+};
+
+const formatGitHubAppsStatus = (githubApps: AdminSettingsSnapshot["githubApps"]): string => {
+  if (githubApps.count === 0) {
+    return "Not set up";
+  }
+  if (githubApps.count === 1) {
+    const app = githubApps.apps[0]!;
+    const ownerSuffix = app.owner !== null && app.owner.length > 0 ? ` (owner: ${app.owner})` : "";
+    return `${app.slug}${ownerSuffix}`;
+  }
+  const preview = githubApps.apps
+    .slice(0, 3)
+    .map((app) => app.slug)
+    .join(", ");
+  const ellipsis = githubApps.count > 3 ? ", …" : "";
+  return `${numberFormat.format(githubApps.count)} apps: ${preview}${ellipsis}`;
+};
+
 const AdminOverviewPage = async () => {
   await requireSuperAdmin();
 
@@ -82,7 +117,7 @@ const AdminOverviewPage = async () => {
     smtp,
     backfillOverrides,
     pollIntervalMinutes,
-    githubApp,
+    githubApps,
     depsEnabled,
   } = settings;
   const backfill = applyBackfillOverrides(readBackfillConfig(), backfillOverrides);
@@ -133,23 +168,15 @@ const AdminOverviewPage = async () => {
           href="/admin/history"
           icon={RotateCcwClockIcon}
           title="Polling & history"
-          status={`Rechecks ${formatPollInterval(pollSchedule)} · ${numberFormat.format(backfill.defaultTarget)} releases on add${maxAge > 0 ? `, up to ${numberFormat.format(maxAge)} days back` : ""}`}
-          details={
-            customCount > 0
-              ? `${customCount} custom ${customCount === 1 ? "setting" : "settings"}; the rest from the environment or defaults.`
-              : "From the environment or defaults; nothing customized yet."
-          }
+          status={formatHistoryStatus(pollSchedule, backfill.defaultTarget, maxAge)}
+          details={formatHistoryDetails(customCount)}
         />
         <SectionCard
           href="/admin/github-app"
           icon={BotIcon}
-          title="GitHub App"
-          status={
-            githubApp.configured
-              ? `${githubApp.slug}${githubApp.owner !== null && githubApp.owner.length > 0 ? ` (owner: ${githubApp.owner})` : ""}`
-              : "Not set up"
-          }
-          details="Lets Dependencies open update pull requests and read private repositories."
+          title="GitHub Apps"
+          status={formatGitHubAppsStatus(githubApps)}
+          details="Let Dependencies open update pull requests and read private repositories."
         />
         <SectionCard
           href="/admin/dependencies"

@@ -1,6 +1,6 @@
 import { cache } from "react";
 
-import { GitHubAppKeyUnreadableError, loadGitHubAppSettings, prisma } from "@repopulse/db";
+import { loadGitHubApps, prisma } from "@repopulse/db";
 import type {
   DependencyEcosystem,
   DependencyKind,
@@ -419,6 +419,7 @@ export interface DependencyPullRequestView {
 }
 
 interface DependencyProjectSettings {
+  githubAppId: number | null;
   updateMode: DepsUpdateMode;
   maxUpdateLevel: DepsUpdateLevel;
   includePrereleases: boolean;
@@ -527,6 +528,7 @@ export const getDependencyProject = async (
       project.repositoryId !== null &&
       subscriptions.some((s) => s.repositoryId === project.repositoryId),
     settings: {
+      githubAppId: project.githubAppId,
       updateMode: project.updateMode,
       maxUpdateLevel: project.maxUpdateLevel,
       includePrereleases: project.includePrereleases,
@@ -645,46 +647,106 @@ export const getDependencyProjectForRepository = async (
 interface AppCredentials {
   auth: GitHubAppAuth;
   slug: string;
+  owner: string | null;
 }
 
-export type AppCredentialsResult =
-  | { state: "ok"; app: AppCredentials }
+export interface AvailableGitHubApp {
+  appId: number;
+  slug: string;
+  owner: string | null;
+}
+
+/** Lists configured GitHub Apps for UI pickers without decrypting private keys. */
+export const listAvailableGitHubApps = async (): Promise<AvailableGitHubApp[]> =>
+  await prisma.gitHubApp.findMany({
+    select: { appId: true, slug: true, owner: true },
+    orderBy: [{ createdAt: "asc" }, { appId: "asc" }],
+  });
+
+export type AllAppCredentialsResult =
+  | { state: "ok"; apps: AppCredentials[]; unreadableAppIds: number[] }
   | { state: "not_configured" }
-  /** The stored key can't be decrypted (`TOKEN_ENCRYPTION_KEY` changed). */
+  /** Stored keys can't be decrypted (`TOKEN_ENCRYPTION_KEY` changed). */
   | { state: "unreadable" };
 
-export const loadAppCredentials = async (): Promise<AppCredentialsResult> => {
-  try {
-    const settings = await loadGitHubAppSettings(prisma);
-    if (!settings) {
-      return { state: "not_configured" };
-    }
-    return {
-      state: "ok",
-      app: {
-        auth: { appId: settings.appId, privateKey: settings.privateKey },
-        slug: settings.slug,
-      },
-    };
-  } catch (error) {
-    if (error instanceof GitHubAppKeyUnreadableError) {
-      return { state: "unreadable" };
-    }
-    throw error;
+/**
+ * Orders configured GitHub Apps for a repository:
+ * 1. Pinned/remembered `preferredAppId` (if any)
+ * 2. Apps whose `owner` matches `repoOwner` (case-insensitive)
+ * 3. Remaining Apps in creation order.
+ */
+export const orderApps = <T extends { auth: { appId: number }; owner: string | null }>(
+  apps: readonly T[],
+  repoOwner: string,
+  preferredAppId?: number | null,
+): T[] => {
+  if (apps.length <= 1) {
+    return [...apps];
   }
+  const normalizedOwner = repoOwner.toLowerCase();
+  const preferred: T[] = [];
+  const ownerMatched: T[] = [];
+  const others: T[] = [];
+  for (const app of apps) {
+    if (
+      preferredAppId !== null &&
+      preferredAppId !== undefined &&
+      app.auth.appId === preferredAppId
+    ) {
+      preferred.push(app);
+    } else if (app.owner !== null && app.owner.toLowerCase() === normalizedOwner) {
+      ownerMatched.push(app);
+    } else {
+      others.push(app);
+    }
+  }
+  return [...preferred, ...ownerMatched, ...others];
 };
+
+export const loadAllAppCredentials = async (): Promise<AllAppCredentialsResult> => {
+  const { apps, unreadableAppIds } = await loadGitHubApps(prisma);
+  if (apps.length === 0 && unreadableAppIds.length === 0) {
+    return { state: "not_configured" };
+  }
+  if (apps.length === 0) {
+    return { state: "unreadable" };
+  }
+  return {
+    state: "ok",
+    apps: apps.map((settings) => ({
+      auth: { appId: settings.appId, privateKey: settings.privateKey },
+      slug: settings.slug,
+      owner: settings.owner,
+    })),
+    unreadableAppIds,
+  };
+};
+
+interface AppInstallOption {
+  appId: number;
+  slug: string;
+  owner: string | null;
+  installUrl: string;
+}
 
 export type AppRepoStatus =
   | { state: "not_configured" }
-  | { state: "not_installed"; installUrl: string }
-  | { state: "installed"; installationId: number; accountLogin: string }
+  | { state: "not_installed"; installUrl: string; installOptions: AppInstallOption[] }
+  | {
+      state: "installed";
+      appId: number;
+      appSlug: string;
+      installationId: number;
+      accountLogin: string;
+    }
   /** GitHub did not answer, or the App credentials are broken: shown as a hint, never blocking the page. */
   | { state: "unknown"; message: string };
 
 /**
- * Whether the App is installed on `owner/name`, for the project page banner (up to 2 GitHub requests
- * per page render, memoized). For "not installed", the install link pre-selects the repository when the owner's
- * numeric account id can be resolved with the viewer's token.
+ * Whether any configured App is installed on `owner/name`, for the project page banner (memoized
+ * per render). Probes `preferredAppId` first, then owner-matched Apps, then remaining Apps. For
+ * "not installed", the install links pre-select the repository when the owner's numeric account id
+ * can be resolved with the viewer's token.
  */
 export const getAppRepoStatus = cache(
   async (
@@ -692,8 +754,9 @@ export const getAppRepoStatus = cache(
     name: string,
     githubRepoId: number,
     accessToken?: string | (() => Promise<string | undefined>),
+    preferredAppId?: number | null,
   ): Promise<AppRepoStatus> => {
-    const credentials = await loadAppCredentials();
+    const credentials = await loadAllAppCredentials();
     if (credentials.state === "not_configured") {
       return { state: "not_configured" };
     }
@@ -703,25 +766,37 @@ export const getAppRepoStatus = cache(
         message: "The GitHub App key can't be read. Ask the administrator to re-enter it.",
       };
     }
-    const { app } = credentials;
-    try {
-      const installation = await getRepoInstallation(app.auth, owner, name, {
-        fetch: timedFetch(),
-      });
-      if (installation) {
-        return { state: "installed", ...installation };
+    const ordered = orderApps(credentials.apps, owner, preferredAppId);
+    const fetch = timedFetch();
+    let firstAuthError: string | null = null;
+    let sawNetworkError = false;
+    for (const app of ordered) {
+      try {
+        const installation = await getRepoInstallation(app.auth, owner, name, { fetch });
+        if (installation) {
+          return {
+            state: "installed",
+            appId: app.auth.appId,
+            appSlug: app.slug,
+            ...installation,
+          };
+        }
+      } catch (error) {
+        if (error instanceof GitHubAppAuthError) {
+          firstAuthError ??= error.message;
+          continue;
+        }
+        sawNetworkError = true;
+        console.warn(
+          `[dependencies] could not read the App installation of ${owner}/${name} (app ${app.slug})`,
+          error instanceof Error ? error.message : error,
+        );
       }
-    } catch (error) {
-      if (error instanceof GitHubAppAuthError) {
-        return { state: "unknown", message: error.message };
-      }
-      console.warn(
-        `[dependencies] could not read the App installation of ${owner}/${name}`,
-        error instanceof Error ? error.message : error,
-      );
+    }
+    if (firstAuthError !== null || sawNetworkError) {
       return {
         state: "unknown",
-        message: "GitHub did not answer. Reload the page to check again.",
+        message: firstAuthError ?? "GitHub did not answer. Reload the page to check again.",
       };
     }
     let targetId: number | undefined;
@@ -733,16 +808,27 @@ export const getAppRepoStatus = cache(
     } catch {
       targetId = undefined;
     }
-    return { state: "not_installed", installUrl: installUrl(app.slug, githubRepoId, targetId) };
+    const installOptions: AppInstallOption[] = ordered.map((app) => ({
+      appId: app.auth.appId,
+      slug: app.slug,
+      owner: app.owner,
+      installUrl: installUrl(app.slug, githubRepoId, targetId),
+    }));
+    const firstOption = installOptions[0];
+    return {
+      state: "not_installed",
+      installUrl: firstOption?.installUrl ?? installUrl(ordered[0]!.slug, githubRepoId, targetId),
+      installOptions,
+    };
   },
 );
 
 export type RepoAccessCheck =
-  | { ok: true; installationId: number }
+  | { ok: true; installationId: number; appId: number }
   | { ok: false; code: ActionErrorCode; message: string };
 
 /**
- * RepoPulse never takes the installation's word for who may use it: the App must be
+ * RepoPulse never takes the installation's word for who may use it: a configured App must be
  * installed on the repository, and the user (by `githubLogin`, re-resolved from `githubId` on a 404)
  * must have at least `min` permission, checked with an installation token narrowed to the repository.
  */
@@ -750,9 +836,10 @@ export const checkRepoAccess = async (
   user: Pick<DbUser, "id" | "githubId" | "githubLogin">,
   repo: { owner: string; name: string; githubRepoId: number },
   min: "read" | "write",
+  preferredAppId?: number | null,
 ): Promise<RepoAccessCheck> => {
   const fullName = `${repo.owner}/${repo.name}`;
-  const credentials = await loadAppCredentials();
+  const credentials = await loadAllAppCredentials();
   if (credentials.state === "not_configured") {
     return {
       ok: false,
@@ -767,57 +854,67 @@ export const checkRepoAccess = async (
       message: "The GitHub App key can't be read. Ask the administrator to re-enter it.",
     };
   }
-  const { auth } = credentials.app;
+  const ordered = orderApps(credentials.apps, repo.owner, preferredAppId);
   const fetch = timedFetch();
-  try {
-    const installation = await getRepoInstallation(auth, repo.owner, repo.name, { fetch });
-    if (!installation) {
-      return {
-        ok: false,
-        code: "CONFLICT",
-        message: `Install the RepoPulse GitHub App on ${fullName} first.`,
-      };
-    }
-    const { token } = await createInstallationToken(
-      auth,
-      installation.installationId,
-      { repositoryIds: [repo.githubRepoId], permissions: { metadata: "read" } },
-      { fetch },
-    );
-    const octokit = createOctokit({ accessToken: token, fetch });
-    let permission =
-      user.githubLogin !== null && user.githubLogin !== ""
-        ? await getCollaboratorPermission(octokit, repo.owner, repo.name, user.githubLogin)
-        : null;
-    if (!permissionAtLeast(permission, min)) {
-      // Logins can change: re-resolve it from the immutable id and try once more.
-      const login = await getUserLoginById(octokit, user.githubId);
-      if (login !== null && login !== "" && login !== user.githubLogin) {
-        permission = await getCollaboratorPermission(octokit, repo.owner, repo.name, login);
-        try {
-          await prisma.user.update({ where: { id: user.id }, data: { githubLogin: login } });
-        } catch {
-          // Best-effort login refresh; permission check already succeeded.
+  let firstAuthError: GitHubAppAuthError | GitHubAppInstallationError | null = null;
+
+  for (const app of ordered) {
+    try {
+      const installation = await getRepoInstallation(app.auth, repo.owner, repo.name, { fetch });
+      if (!installation) {
+        continue;
+      }
+      const { token } = await createInstallationToken(
+        app.auth,
+        installation.installationId,
+        { repositoryIds: [repo.githubRepoId], permissions: { metadata: "read" } },
+        { fetch },
+      );
+      const octokit = createOctokit({ accessToken: token, fetch });
+      let permission =
+        user.githubLogin !== null && user.githubLogin !== ""
+          ? await getCollaboratorPermission(octokit, repo.owner, repo.name, user.githubLogin)
+          : null;
+      if (!permissionAtLeast(permission, min)) {
+        // Logins can change: re-resolve it from the immutable id and try once more.
+        const login = await getUserLoginById(octokit, user.githubId);
+        if (login !== null && login !== "" && login !== user.githubLogin) {
+          permission = await getCollaboratorPermission(octokit, repo.owner, repo.name, login);
+          try {
+            await prisma.user.update({ where: { id: user.id }, data: { githubLogin: login } });
+          } catch {
+            // Best-effort login refresh; permission check already succeeded.
+          }
         }
       }
+      if (!permissionAtLeast(permission, min)) {
+        return {
+          ok: false,
+          code: "FORBIDDEN",
+          message:
+            min === "write"
+              ? `Update pull requests need write access to ${fullName}, which your GitHub account doesn't have.`
+              : `Your GitHub account can't read ${fullName}.`,
+        };
+      }
+      return { ok: true, installationId: installation.installationId, appId: app.auth.appId };
+    } catch (error) {
+      if (error instanceof GitHubAppAuthError || error instanceof GitHubAppInstallationError) {
+        firstAuthError ??= error;
+        continue;
+      }
+      throw error;
     }
-    if (!permissionAtLeast(permission, min)) {
-      return {
-        ok: false,
-        code: "FORBIDDEN",
-        message:
-          min === "write"
-            ? `Update pull requests need write access to ${fullName}, which your GitHub account doesn't have.`
-            : `Your GitHub account can't read ${fullName}.`,
-      };
-    }
-    return { ok: true, installationId: installation.installationId };
-  } catch (error) {
-    if (error instanceof GitHubAppAuthError || error instanceof GitHubAppInstallationError) {
-      return { ok: false, code: "UNAVAILABLE", message: error.message };
-    }
-    throw error;
   }
+
+  if (firstAuthError !== null) {
+    return { ok: false, code: "UNAVAILABLE", message: firstAuthError.message };
+  }
+  return {
+    ok: false,
+    code: "CONFLICT",
+    message: `Install a RepoPulse GitHub App on ${fullName} first.`,
+  };
 };
 
 // ---------------------------------------------------------------------------
