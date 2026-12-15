@@ -37,13 +37,16 @@ export const lockRequestSchema = z.strictObject({
   /** Workspace root (where the lockfile lives), relative to the uploaded tree. */
   workdir: workdirPath,
   files: z.array(sandboxFileSchema).min(1).max(MAX_SANDBOX_FILES),
-  /** Planned upgrades (uv: `--upgrade-package name==version`; npm / pnpm `LOCKFILE_ONLY`: `update <name>`). */
+  /** Planned upgrades (uv: `--upgrade-package name==version`; npm / pnpm: `update <name>…` when non-empty). */
   upgrade: z
     .array(
       z.strictObject({ name: z.string().min(1).max(214), version: z.string().min(1).max(128) }),
     )
     .max(1000),
-  /** `true` with `LOCKFILE_ONLY` (ranges unchanged): npm / pnpm run `update <name>…` instead of `install`. */
+  /**
+   * `true` when ranges stay unchanged (`LOCKFILE_ONLY` or any planned update keeps `newDeclared === declared`):
+   * npm / pnpm / bun / poetry run `update <name>…` instead of `install` / `lock`.
+   */
   lockfileOnly: z.boolean().default(false),
   /** Repo-relative path of the lockfile the worker expects back (e.g. `pnpm-lock.yaml`, `apps/x/uv.lock`). */
   expectLockfile: relativePath,

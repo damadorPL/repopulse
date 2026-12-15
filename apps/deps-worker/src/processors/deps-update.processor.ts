@@ -745,7 +745,11 @@ const regenerateLockfiles = async (params: {
           workdir,
           files,
           upgrade,
-          lockfileOnly: project.rangeStrategy === "LOCKFILE_ONLY",
+          lockfileOnly:
+            project.rangeStrategy === "LOCKFILE_ONLY" ||
+            lockUpdates.some(
+              (u) => (u.selection.newDeclared ?? u.dependency.declared) === u.dependency.declared,
+            ),
           expectLockfile: lockfilePath,
         },
         signal,

@@ -769,6 +769,69 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
     expect(github.files(BRANCH)["package-lock.json"]).toBe(lock("1.3.0"));
   });
 
+  it("sets lockfileOnly=true in BUMP mode when a planned update keeps newDeclared === declared (e.g. ^26)", async () => {
+    const pkg = `${JSON.stringify(
+      { name: "widget", dependencies: { "left-pad": "^1" } },
+      null,
+      2,
+    )}\n`;
+    const lockWithMajor = (leftPad: string) =>
+      `${JSON.stringify(
+        {
+          name: "widget",
+          lockfileVersion: 3,
+          requires: true,
+          packages: {
+            "": { name: "widget", dependencies: { "left-pad": "^1" } },
+            "node_modules/left-pad": { version: leftPad },
+          },
+        },
+        null,
+        2,
+      )}\n`;
+    const sandbox = fakeSandbox((request) => ({
+      path: request.expectLockfile,
+      text: lockWithMajor("1.3.0"),
+    }));
+    const ctx = setup({
+      files: { "package.json": pkg, "package-lock.json": lockWithMajor("1.0.0") },
+      sandbox,
+      registry: fakeRegistry({ "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40)] }),
+    });
+    seedRows(
+      ctx.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["package-lock.json"],
+    });
+    const firstCall = sandbox.lock.mock.calls.at(0);
+    if (firstCall === undefined) {
+      throw new Error("Expected sandbox.lock call");
+    }
+    expect(firstCall[0]).toMatchObject({
+      packageManager: "NPM",
+      upgrade: [{ name: "left-pad", version: "1.3.0" }],
+      lockfileOnly: true,
+    });
+  });
+
   it("rejects a lockfile at another path", async () => {
     const { deps, github } = npmSetup(
       fakeSandbox(() => ({ path: "other/package-lock.json", text: lock("1.3.0") })),

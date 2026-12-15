@@ -120,6 +120,28 @@ describe(buildCommands, () => {
       buildCommands(
         {
           packageManager: "NPM",
+          upgrade: [{ name: "@types/node", version: "26.6.12" }],
+          lockfileOnly: false,
+        },
+        plain,
+      ),
+    ).toStrictEqual([
+      {
+        command: "npm",
+        args: [
+          "update",
+          "--package-lock-only",
+          "--ignore-scripts",
+          "--no-audit",
+          "--no-fund",
+          "@types/node",
+        ],
+      },
+    ]);
+    expect(
+      buildCommands(
+        {
+          packageManager: "NPM",
           upgrade: [{ name: "@types/node", version: "26.1.0" }],
           lockfileOnly: true,
         },
@@ -154,6 +176,23 @@ describe(buildCommands, () => {
           "--ignore-pnpmfile",
         ],
       },
+    ]);
+    const [bumpStep] = buildCommands(
+      {
+        packageManager: "PNPM",
+        upgrade: [{ name: "@types/node", version: "26.6.12" }],
+        lockfileOnly: false,
+      },
+      { workspace: true },
+    );
+    expect(bumpStep?.args).toStrictEqual([
+      "update",
+      "--recursive",
+      "--no-save",
+      "--lockfile-only",
+      "--ignore-scripts",
+      "--ignore-pnpmfile",
+      "@types/node",
     ]);
     const [step] = buildCommands(
       { packageManager: "PNPM", upgrade: [{ name: "zod", version: "4.6.7" }], lockfileOnly: true },

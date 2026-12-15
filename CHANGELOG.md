@@ -5,6 +5,14 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.12] — 2026-12-15 — Lockfile updates for unchanged ranges in BUMP mode
+
+### Fixed
+
+- **Lockfile updates for unchanged ranges in `BUMP` mode (`apps/deps-sandbox`, `apps/deps-worker`)**:
+  - Updated `buildCommands` in `apps/deps-sandbox` so `NPM` and `PNPM` run `update … <names>` whenever target `upgrade` names are provided—even when `lockfileOnly` is `false`—instead of `install` (which kept the existing locked version whenever an imprecise or complex range such as `"^26"` was not rewritten).
+  - Updated `regenerateLockfiles` in `apps/deps-worker` to pass `lockfileOnly: true` whenever any planned update keeps `newDeclared === declared`, ensuring all lockfile-regenerating package managers (`NPM`, `PNPM`, `BUN`, `POETRY`) upgrade those packages in the lockfile instead of failing `validateLockfile` with `INVALID_LOCKFILE`.
+
 ## [0.9.9.11] — 2026-12-15 — Unlimited dependency projects and multiple GitHub Apps
 
 ### Added

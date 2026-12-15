@@ -159,16 +159,20 @@ export const buildCommands = (input: CommandInput, ctx: CommandContext): Command
       const flags = ["--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"];
       // `npm update` keeps package.json ranges (it saves only with `--save`) and updates the lockfile in place.
       // Never add `--no-save`: with npm it also stops package-lock.json from being written.
-      if (input.lockfileOnly) {
+      // Also run `update <names>` in `BUMP` mode when target names are provided: if a range stays unchanged
+      // (e.g. `"^26"` or complex ranges), `npm install` would keep the old locked version that already satisfies it.
+      if (input.lockfileOnly || names.length > 0) {
         return [{ command: "npm", args: ["update", ...flags, ...names] }];
       }
       return [{ command: "npm", args: ["install", ...flags] }];
     }
     case "PNPM": {
       const flags = ["--lockfile-only", "--ignore-scripts", "--ignore-pnpmfile"];
-      if (input.lockfileOnly) {
+      if (input.lockfileOnly || names.length > 0) {
         // `--no-save` keeps the package.json ranges (and so the lockfile specifiers) unchanged. pnpm 12's
         // `update` rejects `--no-frozen-lockfile` (verified against 12.18.0).
+        // Also run `update <names>` in `BUMP` mode when target names are provided so unchanged ranges
+        // (e.g. `"^26"` or complex ranges) still upgrade in `pnpm-lock.yaml`.
         const recursive = ctx.workspace ? ["--recursive"] : [];
         return [
           { command: "pnpm", args: ["update", ...recursive, "--no-save", ...flags, ...names] },
