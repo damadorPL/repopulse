@@ -5,6 +5,10 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies & sandbox runtime (`package.json`, `apps/web`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox`)**: Updated `uv` (`0.13.15` → `0.13.17`), `next` (`16.5.1` → `16.5.2`), `turbo` (`2.11.14` → `2.11.15`), `lucide-react` (`1.91.0` → `1.92.0`), `oxfmt` (`0.82.0` → `0.83.0`), and `tw-animate-css` (`1.4.0` → `1.5.0`).
+
 ## [0.9.9.12] — 2026-12-15 — Lockfile updates for unchanged ranges in BUMP mode
 
 ### Fixed

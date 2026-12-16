@@ -10,13 +10,13 @@
 # Debian slim (glibc) rather than Alpine: the Bun and uv release binaries are glibc builds.
 
 # Global ARG so the official uv image stage can be referenced via `COPY --from=uv-bin`.
-ARG UV_VERSION=0.13.15
+ARG UV_VERSION=0.13.17
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-bin
 
 # ---- Build stages: same pattern as deploy/alpine/Dockerfile -----------------------------------------------------
 FROM node:26-trixie-slim AS base
-RUN npm install -g --no-audit --no-fund pnpm@12.29.0 turbo@2.11.14
+RUN npm install -g --no-audit --no-fund pnpm@12.29.0 turbo@2.11.15
 ENV PNPM_CONFIG_TRUST_LOCKFILE=true \
     PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false \
     TURBO_TELEMETRY_DISABLED=1
