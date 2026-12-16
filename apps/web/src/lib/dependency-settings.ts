@@ -29,7 +29,7 @@ export const DEPENDENCY_UPDATE_STATUSES = [
 export type DependencyUpdateStatusValue = (typeof DEPENDENCY_UPDATE_STATUSES)[number];
 export const DEPENDENCY_KINDS = ["PROD", "DEV", "PEER", "OPTIONAL", "GROUP"] as const;
 export type DependencyKindValue = (typeof DEPENDENCY_KINDS)[number];
-const DEPENDENCY_ECOSYSTEMS = ["NPM", "PYPI"] as const;
+const DEPENDENCY_ECOSYSTEMS = ["NPM", "PYPI", "DOCKER", "GITHUB_ACTIONS"] as const;
 export type DependencyEcosystemValue = (typeof DEPENDENCY_ECOSYSTEMS)[number];
 export type PackageManagerValue =
   | "NPM"
@@ -327,10 +327,23 @@ export const statusExplanation = (
 };
 
 /** The registry page of a package. */
-export const registryUrl = (ecosystem: DependencyEcosystemValue, name: string): string =>
-  ecosystem === "NPM"
-    ? `https://www.npmjs.com/package/${name.split("/").map(encodeURIComponent).join("/")}`
-    : `https://pypi.org/project/${encodeURIComponent(name)}/`;
+export const registryUrl = (ecosystem: DependencyEcosystemValue, name: string): string => {
+  switch (ecosystem) {
+    case "NPM":
+      return `https://www.npmjs.com/package/${name.split("/").map(encodeURIComponent).join("/")}`;
+    case "PYPI":
+      return `https://pypi.org/project/${encodeURIComponent(name)}/`;
+    case "DOCKER": {
+      if (name.startsWith("ghcr.io/")) {
+        return `https://${name}`;
+      }
+      const slug = name.includes("/") ? name : `_/${name}`;
+      return `https://hub.docker.com/r/${slug}/tags`;
+    }
+    case "GITHUB_ACTIONS":
+      return `https://github.com/${name}/releases`;
+  }
+};
 
 /** `owner/name` of a GitHub repository URL (`sourceRepoUrl`), or `null`. */
 export const githubRepoFromUrl = (

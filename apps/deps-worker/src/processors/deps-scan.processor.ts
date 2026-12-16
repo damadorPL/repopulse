@@ -120,8 +120,20 @@ type ProjectRow = NonNullable<Awaited<ReturnType<PrismaClient["dependencyProject
 const notFoundMessage = (fullName: string): string =>
   `${fullName} was not found on GitHub. It may have been renamed, deleted or made private (install the GitHub App to check private repositories).`;
 
-const registryMessage = (error: { registry: "npm" | "pypi" }): string =>
-  `${error.registry === "npm" ? "The npm registry" : "PyPI"} is not responding. The check will be retried.`;
+const registryMessage = (error: {
+  registry: "npm" | "pypi" | "docker" | "github-actions";
+}): string => {
+  switch (error.registry) {
+    case "npm":
+      return "The npm registry is not responding. The check will be retried.";
+    case "pypi":
+      return "PyPI is not responding. The check will be retried.";
+    case "docker":
+      return "The Docker registry is not responding. The check will be retried.";
+    case "github-actions":
+      return "GitHub is not responding. The check will be retried.";
+  }
+};
 
 /** Reads the tree with each candidate in turn, moving on only when GitHub rejects a token (401). */
 const fetchWithFallback = async (
@@ -201,7 +213,7 @@ const sameStringArray = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
 interface ManifestData {
-  ecosystem: "NPM" | "PYPI";
+  ecosystem: "NPM" | "PYPI" | "DOCKER" | "GITHUB_ACTIONS";
   packageManager: "NPM" | "PNPM" | "BUN" | "YARN" | "PIP" | "PIP_TOOLS" | "UV" | "POETRY" | "NONE";
   lockfilePath: string | null;
   workspaceRoot: string | null;
@@ -1258,7 +1270,7 @@ const queueAutoUpdates = async (
   analyzedManifests: readonly {
     detected: {
       path: string;
-      ecosystem: "NPM" | "PYPI";
+      ecosystem: "NPM" | "PYPI" | "DOCKER" | "GITHUB_ACTIONS";
       packageManager:
         | "NPM"
         | "PNPM"

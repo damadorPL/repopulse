@@ -22,6 +22,7 @@ import { normalizePypiName, trimChar } from "./util.js";
 import {
   bumpRange,
   compareVersions,
+  isCompatibleCandidate,
   isPrereleaseVersion,
   isValidRange,
   maxSatisfying,
@@ -55,7 +56,9 @@ export const isValidIgnorePattern = (pattern: string): boolean =>
 const isValidIgnoreVersions = (versions: string): boolean =>
   isValidRange("npm", versions) ||
   isValidRange("pep440", versions) ||
-  isValidRange("poetry", versions);
+  isValidRange("poetry", versions) ||
+  isValidRange("docker", versions) ||
+  isValidRange("github-actions", versions);
 
 /** Case-insensitive glob match; PyPI names (and the pattern) are PEP 503-normalized first. */
 export const ignorePatternMatches = (
@@ -362,7 +365,11 @@ const finalizeSelection = (
   describe: (version: RegistryVersion | undefined) => Partial<TargetSelection>,
 ): TargetSelection => {
   const { ecosystem, declared, rangeSyntax } = dependency;
-  const lockfileOnly = policy.rangeStrategy === "LOCKFILE_ONLY" || dependency.kind === "PEER";
+  const lockfileOnly =
+    (policy.rangeStrategy === "LOCKFILE_ONLY" &&
+      ecosystem !== "DOCKER" &&
+      ecosystem !== "GITHUB_ACTIONS") ||
+    dependency.kind === "PEER";
   const { target, newDeclared } = pickTargetInRange(eligible, rangeSyntax, declared, lockfileOnly);
   if (!target) {
     const blocked = eligible.at(-1);
@@ -439,7 +446,7 @@ export const selectTarget = (
     policy,
     current,
     currentIsPrerelease,
-  );
+  ).filter((candidate) => isCompatibleCandidate(rangeSyntax, declared, candidate.version));
   const sortedUsable = usable.toSorted((a, b) => compare(a.version, b.version));
   const latestVersion = sortedUsable.at(-1)?.version ?? null;
   const wantedVersion = maxSatisfying(

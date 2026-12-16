@@ -18,6 +18,9 @@ import {
   MAX_MANIFEST_BYTES,
   MAX_SANDBOX_FILES,
   parseTarget,
+  rewriteDockerCompose,
+  rewriteDockerfile,
+  rewriteGitHubWorkflow,
   rewritePackageJson,
   rewritePnpmWorkspace,
   rewritePyproject,
@@ -595,6 +598,15 @@ const rewriteManifestFile = (file: string, text: string, fileEdits: ManifestEdit
   }
   if (name === "pyproject.toml") {
     return rewritePyproject(text, fileEdits, file);
+  }
+  if (name === "Dockerfile" || /\.dockerfile$/iu.test(name) || /^dockerfile\./iu.test(name)) {
+    return rewriteDockerfile(text, fileEdits, file);
+  }
+  if (/^(?:docker-)?compose.*\.ya?ml$/iu.test(name)) {
+    return rewriteDockerCompose(text, fileEdits, file);
+  }
+  if (file.startsWith(".github/workflows/") && /\.ya?ml$/iu.test(name)) {
+    return rewriteGitHubWorkflow(text, fileEdits, file);
   }
   return rewriteRequirements(text, fileEdits, file);
 };

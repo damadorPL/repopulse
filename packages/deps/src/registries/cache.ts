@@ -31,7 +31,14 @@ const DEFAULT_REGISTRY_MAX_BYTES = 150 * 1024 * 1024;
 /** Default maximum entries in {@link createMemoryRegistryCache}. */
 const DEFAULT_MEMORY_CACHE_MAX_ENTRIES = 1000;
 
-export type RegistryCacheNamespace = "npm" | "npm-time" | "pypi" | "pypi-meta";
+export type RegistryCacheNamespace =
+  | "npm"
+  | "npm-time"
+  | "pypi"
+  | "pypi-meta"
+  | "docker"
+  | "github-actions";
+export type RegistryName = "npm" | "pypi" | "docker" | "github-actions";
 
 /** `deps:reg:<namespace>:<name>`. */
 export const registryCacheKey = (namespace: RegistryCacheNamespace, name: string): string =>
@@ -81,13 +88,13 @@ export const createMemoryRegistryCache = (
 
 /** A 429 / 5xx / network failure: the scan job should be retried with backoff, keeping the previous results. */
 export class RegistryUnavailableError extends Error {
-  readonly registry: "npm" | "pypi";
+  readonly registry: RegistryName;
   readonly status: number | null;
   /** From `Retry-After`, when present. */
   readonly retryAfterMs: number | null;
 
   constructor(
-    registry: "npm" | "pypi",
+    registry: RegistryName,
     status: number | null,
     message: string,
     retryAfterValue: number | null = null,
@@ -208,7 +215,7 @@ export type CachedGetResult =
 
 const readAndDeriveResponse = async (
   response: Response,
-  registry: "npm" | "pypi",
+  registry: RegistryName,
   url: string,
   maxBytes: number,
   options: RegistryFetchOptions,
@@ -239,7 +246,7 @@ const readAndDeriveResponse = async (
 };
 
 const executeCachedFetch = async (params: {
-  registry: "npm" | "pypi";
+  registry: RegistryName;
   url: string;
   accept: string;
   key: string;
@@ -319,7 +326,7 @@ const executeCachedFetch = async (params: {
  * throw {@link RegistryUnavailableError}.
  */
 export const cachedGet = async (params: {
-  registry: "npm" | "pypi";
+  registry: RegistryName;
   url: string;
   accept: string;
   key: string;

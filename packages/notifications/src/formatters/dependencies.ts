@@ -23,7 +23,7 @@ export interface DependencyUpdateInput {
   level: DependencyUpdateLevel | null;
   /** Manifest path, e.g. `package.json` or `apps/api/requirements.txt`. */
   manifest: string;
-  ecosystem?: "NPM" | "PYPI";
+  ecosystem?: "NPM" | "PYPI" | "DOCKER" | "GITHUB_ACTIONS";
 }
 
 /**
@@ -447,7 +447,7 @@ export interface DependencyWebhookPayload {
     to: string;
     level: DependencyUpdateLevel | null;
     manifest: string;
-    ecosystem: "NPM" | "PYPI" | null;
+    ecosystem: "NPM" | "PYPI" | "DOCKER" | "GITHUB_ACTIONS" | null;
   }[];
   totalUpdates: number;
   pullRequest: {

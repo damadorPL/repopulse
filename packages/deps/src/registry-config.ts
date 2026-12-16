@@ -22,10 +22,14 @@ const ancestors = (path: string): string[] => {
 };
 
 /** Existing files among these candidates must be read, including ancestor configs for nested manifests. */
-export const registryConfigPaths = (path: string, ecosystem: DependencyEcosystem): string[] =>
-  ancestors(path).flatMap((dir) =>
+export const registryConfigPaths = (path: string, ecosystem: DependencyEcosystem): string[] => {
+  if (ecosystem !== "NPM" && ecosystem !== "PYPI") {
+    return [];
+  }
+  return ancestors(path).flatMap((dir) =>
     (ecosystem === "NPM" ? NPM_CONFIGS : PYTHON_CONFIGS).map((file) => joinPath(dir, file)),
   );
+};
 
 const publicRegistry = (value: unknown, ecosystem: DependencyEcosystem): boolean => {
   if (typeof value !== "string") {

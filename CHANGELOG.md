@@ -5,6 +5,19 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.13] — 2026-12-16 — Docker, Docker Compose, and GitHub Actions dependency tracking
+
+### Upgrade notes
+
+- **Migration (`20261216231500_docker_and_github_actions_ecosystems`)**: Adds `DOCKER` and `GITHUB_ACTIONS` to the `DependencyEcosystem` enum (`pnpm db:migrate:deploy`, or automatic via the `migrator` service on Coolify).
+
+### Added
+
+- **Docker, Docker Compose, and GitHub Actions dependency tracking (`packages/db`, `packages/deps`, `apps/deps-worker`, `apps/web`, `packages/notifications`)**:
+  - Added `DOCKER` and `GITHUB_ACTIONS` to `DependencyEcosystem` (migration `20261216231500_docker_and_github_actions_ecosystems`).
+  - Added manifest detection, span-preserving parsers, rewriters, version comparators, and public registry lookups (`hub.docker.com`, `ghcr.io`, `api.github.com`) for `Dockerfile` / `*.Dockerfile` (`FROM` tags including `ARG` substitution), `docker-compose*.yml` / `compose*.yml` (`services.*.image`), and `.github/workflows/*.yml` (`uses: owner/repo@ref`).
+  - Wired `DOCKER` and `GITHUB_ACTIONS` into `deps-worker` scans and PR generation, `apps/web` filters and registry links, and push webhook file detection (`isDependencyFilePath`).
+
 ### Changed
 
 - **Dependencies & sandbox runtime (`package.json`, `apps/web`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox`)**: Updated `uv` (`0.13.15` → `0.13.17`), `next` (`16.5.1` → `16.5.2`), `turbo` (`2.11.14` → `2.11.15`), `lucide-react` (`1.91.0` → `1.92.0`), `oxfmt` (`0.82.0` → `0.83.0`), and `tw-animate-css` (`1.4.0` → `1.5.0`).

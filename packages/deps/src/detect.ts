@@ -37,7 +37,14 @@ export interface RepoTreeEntry {
 const stringArray = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
-export type ManifestFormat = "package.json" | "pnpm-workspace" | "pyproject" | "requirements";
+export type ManifestFormat =
+  | "package.json"
+  | "pnpm-workspace"
+  | "pyproject"
+  | "requirements"
+  | "dockerfile"
+  | "docker-compose"
+  | "github-actions";
 
 export interface ManifestCandidate {
   path: string;
@@ -138,6 +145,15 @@ const manifestFormatOf = (path: string, explicit = false): ManifestFormat | null
   if (explicit && /\.(?:txt|in)$/iu.test(file)) {
     return "requirements";
   }
+  if (file === "Dockerfile" || /\.dockerfile$/iu.test(file) || /^dockerfile\./iu.test(file)) {
+    return "dockerfile";
+  }
+  if (/^(?:docker-)?compose.*\.ya?ml$/iu.test(file)) {
+    return "docker-compose";
+  }
+  if (dirname(path) === ".github/workflows" && /\.ya?ml$/iu.test(file)) {
+    return "github-actions";
+  }
   return null;
 };
 
@@ -181,7 +197,7 @@ const collectExplicitCandidates = (
     const format = manifestFormatOf(path, true);
     if (!format) {
       warnings.push(
-        `${path} is not a supported manifest (package.json, pnpm-workspace.yaml, pyproject.toml, requirements .txt / .in)`,
+        `${path} is not a supported manifest (package.json, pnpm-workspace.yaml, pyproject.toml, requirements .txt / .in, Dockerfile, docker-compose, GitHub workflow)`,
       );
     } else if (blobs.has(path)) {
       candidates.push(toCandidate(path, format));
@@ -254,6 +270,13 @@ const addCandidateFilesToRead = (
     }
     return;
   }
+  if (
+    candidate.format === "dockerfile" ||
+    candidate.format === "docker-compose" ||
+    candidate.format === "github-actions"
+  ) {
+    return;
+  }
   if (/\.txt$/iu.test(candidate.path)) {
     const source = candidate.path.replace(/\.txt$/iu, ".in");
     if (blobs.has(source)) {
@@ -277,12 +300,24 @@ export const detectManifests = (
   const explicit = (options.manifestPaths ?? [])
     .map((path) => path.trim().replace(/^\/+/u, ""))
     .filter(Boolean);
+  const ecosystemFor = (format: ManifestFormat): DependencyEcosystem => {
+    if (format === "package.json" || format === "pnpm-workspace") {
+      return "NPM";
+    }
+    if (format === "dockerfile" || format === "docker-compose") {
+      return "DOCKER";
+    }
+    if (format === "github-actions") {
+      return "GITHUB_ACTIONS";
+    }
+    return "PYPI";
+  };
   const toCandidate = (path: string, format: ManifestFormat): ManifestCandidate => {
     const blob = blobs.get(path);
     return {
       path,
       format,
-      ecosystem: format === "package.json" || format === "pnpm-workspace" ? "NPM" : "PYPI",
+      ecosystem: ecosystemFor(format),
       blobSha: blob?.sha ?? null,
       size: blob?.size ?? null,
     };
@@ -692,6 +727,21 @@ export const resolveManifestGroups = (
 
     if (candidate.format === "pyproject") {
       manifests.push(resolvePyprojectManifest(base, dir, text, blobs, files, sha));
+      continue;
+    }
+
+    if (
+      candidate.format === "dockerfile" ||
+      candidate.format === "docker-compose" ||
+      candidate.format === "github-actions"
+    ) {
+      manifests.push({
+        ...base,
+        packageManager: "NONE",
+        lockfilePath: null,
+        lockfileBlobSha: null,
+        warnings: [],
+      });
       continue;
     }
 

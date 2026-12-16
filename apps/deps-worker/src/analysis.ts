@@ -8,6 +8,9 @@ import {
   MAX_LOCKFILE_BYTES,
   MAX_MANIFEST_BYTES,
   mapWithConcurrency,
+  parseDockerCompose,
+  parseDockerfile,
+  parseGitHubWorkflow,
   parsePackageJson,
   parsePnpmCatalogRef,
   parsePnpmWorkspace,
@@ -393,6 +396,36 @@ const parseManifestContent = async (
         parsed: dependencies,
         requiresPython,
         requiresPythonSyntax,
+        fallbackVersions: new Map(),
+        warnings,
+      };
+    }
+    if (detected.format === "dockerfile") {
+      const { dependencies, warnings } = parseDockerfile(text, detected.path);
+      return {
+        parsed: dependencies,
+        requiresPython: null,
+        requiresPythonSyntax: "pep440",
+        fallbackVersions: new Map(),
+        warnings,
+      };
+    }
+    if (detected.format === "docker-compose") {
+      const { dependencies, warnings } = parseDockerCompose(text, detected.path);
+      return {
+        parsed: dependencies,
+        requiresPython: null,
+        requiresPythonSyntax: "pep440",
+        fallbackVersions: new Map(),
+        warnings,
+      };
+    }
+    if (detected.format === "github-actions") {
+      const { dependencies, warnings } = parseGitHubWorkflow(text, detected.path);
+      return {
+        parsed: dependencies,
+        requiresPython: null,
+        requiresPythonSyntax: "pep440",
         fallbackVersions: new Map(),
         warnings,
       };

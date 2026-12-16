@@ -401,6 +401,8 @@ model NotificationRule {
 enum DependencyEcosystem {
   NPM
   PYPI
+  DOCKER
+  GITHUB_ACTIONS
 }
 
 enum PackageManager {

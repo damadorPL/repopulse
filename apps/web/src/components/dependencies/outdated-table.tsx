@@ -225,7 +225,14 @@ const RowActions = ({
             className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-accent"
           >
             <ExternalLinkIcon className="size-4 text-muted-foreground" aria-hidden />
-            {row.ecosystem === "NPM" ? "npm" : "PyPI"} page
+            {row.ecosystem === "NPM"
+              ? "npm"
+              : row.ecosystem === "PYPI"
+                ? "PyPI"
+                : row.ecosystem === "DOCKER"
+                  ? "Docker"
+                  : "GitHub"}{" "}
+            page
           </a>
           {source && !tracked ? (
             <button
@@ -339,6 +346,8 @@ export const OutdatedTable = ({
             options={[
               { value: "NPM", label: "npm" },
               { value: "PYPI", label: "PyPI" },
+              { value: "DOCKER", label: "Docker" },
+              { value: "GITHUB_ACTIONS", label: "GitHub Actions" },
             ]}
           />
         ) : null}

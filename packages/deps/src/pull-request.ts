@@ -122,10 +122,36 @@ export const escapeMarkdownText = (value: string): string =>
     .replaceAll(/#(?<digit>\d)/gu, "#&#8203;$<digit>")
     .replaceAll("@", "@&#8203;");
 
-const registryUrl = (update: PrUpdate): string =>
-  update.ecosystem === "NPM"
-    ? `https://www.npmjs.com/package/${update.name}/v/${encodeURIComponent(update.toVersion)}`
-    : `https://pypi.org/project/${encodeURIComponent(update.name)}/${encodeURIComponent(update.toVersion)}/`;
+const registryUrl = (update: PrUpdate): string => {
+  switch (update.ecosystem) {
+    case "NPM":
+      return `https://www.npmjs.com/package/${update.name}/v/${encodeURIComponent(update.toVersion)}`;
+    case "PYPI":
+      return `https://pypi.org/project/${encodeURIComponent(update.name)}/${encodeURIComponent(update.toVersion)}/`;
+    case "DOCKER": {
+      if (update.name.startsWith("ghcr.io/")) {
+        return `https://${update.name}`;
+      }
+      const slug = update.name.includes("/") ? update.name : `_/${update.name}`;
+      return `https://hub.docker.com/r/${slug}/tags`;
+    }
+    case "GITHUB_ACTIONS":
+      return `https://github.com/${update.name}/releases/tag/${encodeURIComponent(update.toVersion)}`;
+  }
+};
+
+const registryLabel = (ecosystem: PrUpdate["ecosystem"]): string => {
+  switch (ecosystem) {
+    case "NPM":
+      return "npm";
+    case "PYPI":
+      return "PyPI";
+    case "DOCKER":
+      return "Docker";
+    case "GITHUB_ACTIONS":
+      return "GitHub";
+  }
+};
 
 const changelogCell = (update: PrUpdate): string => {
   const links: string[] = [];
@@ -136,7 +162,7 @@ const changelogCell = (update: PrUpdate): string => {
   ) {
     links.push(`[releases](${update.sourceRepoUrl}/releases)`);
   }
-  links.push(`[${update.ecosystem === "NPM" ? "npm" : "PyPI"}](${registryUrl(update)})`);
+  links.push(`[${registryLabel(update.ecosystem)}](${registryUrl(update)})`);
   return links.join(" · ");
 };
 

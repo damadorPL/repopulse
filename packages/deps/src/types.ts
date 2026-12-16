@@ -3,7 +3,7 @@
  * `packages/db/prisma/schema.prisma`, so web and the worker can pass Prisma values straight in.
  */
 
-export type DependencyEcosystem = "NPM" | "PYPI";
+export type DependencyEcosystem = "NPM" | "PYPI" | "DOCKER" | "GITHUB_ACTIONS";
 export type PackageManager =
   | "NPM"
   | "PNPM"
@@ -29,10 +29,10 @@ export type DepsGroupMode = "SINGLE" | "SEPARATE_MAJORS" | "PER_DEPENDENCY";
 export type DepsRangeStrategy = "BUMP" | "LOCKFILE_ONLY";
 
 /**
- * Syntax of a declared range: npm semver ranges, PEP 440 specifiers (PEP 508 strings, requirements files) or
- * Poetry constraints (`^` / `~` / `||` on top of PEP 440).
+ * Syntax of a declared range: npm semver ranges, PEP 440 specifiers (PEP 508 strings, requirements files),
+ * Poetry constraints (`^` / `~` / `||` on top of PEP 440), Docker image tags, or GitHub Actions tag refs.
  */
-export type RangeSyntax = "npm" | "pep440" | "poetry";
+export type RangeSyntax = "npm" | "pep440" | "poetry" | "docker" | "github-actions";
 
 /** Half-open `[start, end)` offsets into the file text (JavaScript string indices, i.e. UTF-16 code units). */
 export interface TextSpan {

@@ -262,6 +262,12 @@ const rangeSyntaxes = (
   if (ecosystem === "NPM") {
     return ["npm"];
   }
+  if (ecosystem === "DOCKER") {
+    return ["docker"];
+  }
+  if (ecosystem === "GITHUB_ACTIONS") {
+    return ["github-actions"];
+  }
   return packageManager === "POETRY" ? ["poetry", "pep440"] : ["pep440", "poetry"];
 };
 

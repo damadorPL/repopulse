@@ -98,6 +98,20 @@ export const isDependencyFilePath = (path: string): boolean => {
   if (file.endsWith(".txt") && segments.at(-2)?.toLowerCase() === "requirements") {
     return true;
   }
+  if (file === "dockerfile" || file.endsWith(".dockerfile") || file.startsWith("dockerfile.")) {
+    return true;
+  }
+  if (/^(?:docker-)?compose.*\.ya?ml$/u.test(file)) {
+    return true;
+  }
+  if (
+    segments.length >= 3 &&
+    segments[0]?.toLowerCase() === ".github" &&
+    segments[1]?.toLowerCase() === "workflows" &&
+    /\.ya?ml$/u.test(file)
+  ) {
+    return true;
+  }
   return file.endsWith(".in");
 };
 
