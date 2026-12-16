@@ -37,7 +37,10 @@ export const fetchGitHubAction = async (
   options: GitHubActionsFetchOptions,
 ): Promise<RegistryLookup> => {
   const normalized = name.trim().toLowerCase();
-  if (!REPO_NAME_RE.test(normalized)) {
+  if (
+    !REPO_NAME_RE.test(normalized) ||
+    normalized.split("/").some((segment) => segment === "." || segment === "..")
+  ) {
     return { found: false, reason: "Invalid GitHub Action repository name" };
   }
   const res = await cachedGet({

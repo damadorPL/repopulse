@@ -11,7 +11,9 @@ class MockAPIError extends Error {
 }
 
 let capturedAuthConfig: {
+  disabledPaths?: string[];
   account?: { accountLinking?: { enabled?: boolean } };
+  user?: { additionalFields?: Record<string, { input?: boolean }> };
   databaseHooks?: {
     user?: {
       create?: {
@@ -37,11 +39,13 @@ const cookieStore = {
 };
 const admitNewGitHubUser = vi.fn();
 
+const getSessionMock = vi.fn();
+
 vi.mock("better-auth", () => ({
   APIError: MockAPIError,
   betterAuth: vi.fn((config: typeof capturedAuthConfig) => {
     capturedAuthConfig = config;
-    return { api: { getSession: vi.fn() } };
+    return { api: { getSession: getSessionMock } };
   }),
 }));
 vi.mock("better-auth/adapters/prisma", () => ({
@@ -61,7 +65,7 @@ vi.mock("@repopulse/db", () => ({
 }));
 vi.mock("@/server/registration", () => ({ admitNewGitHubUser }));
 
-const { auth } = await import("./auth");
+const { auth, getCurrentUserOrThrow } = await import("./auth");
 
 describe("auth", () => {
   beforeEach(() => {
@@ -74,6 +78,49 @@ describe("auth", () => {
 
   it("disables Better Auth account linking", () => {
     expect(capturedAuthConfig.account?.accountLinking?.enabled).toBe(false);
+  });
+
+  it("marks githubId, githubLogin, and isSuperAdmin as non-writable (input: false)", () => {
+    expect(capturedAuthConfig.user?.additionalFields?.githubId?.input).toBe(false);
+    expect(capturedAuthConfig.user?.additionalFields?.githubLogin?.input).toBe(false);
+    expect(capturedAuthConfig.user?.additionalFields?.isSuperAdmin?.input).toBe(false);
+  });
+
+  it("disables unused Better Auth HTTP endpoints", () => {
+    expect(capturedAuthConfig.disabledPaths).toEqual(
+      expect.arrayContaining([
+        "/update-user",
+        "/sign-in/social",
+        "/link-social",
+        "/unlink-account",
+      ]),
+    );
+  });
+
+  it("bypasses cookie cache when getCurrentUserOrThrow(true) is called", async () => {
+    getSessionMock.mockResolvedValue({
+      user: {
+        id: "u1",
+        email: "u1@example.com",
+        emailVerified: true,
+        name: "User 1",
+        image: null,
+        githubId: "123",
+        githubLogin: "octocat",
+        isSuperAdmin: true,
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+        updatedAt: new Date("2026-01-01T00:00:00Z"),
+      },
+    });
+
+    await getCurrentUserOrThrow();
+    expect(getSessionMock).toHaveBeenLastCalledWith({ headers: expect.any(Headers) });
+
+    await getCurrentUserOrThrow(true);
+    expect(getSessionMock).toHaveBeenLastCalledWith({
+      headers: expect.any(Headers),
+      query: { disableCookieCache: true },
+    });
   });
 
   it("passes array-form $transaction straight through without wrapping in txStorage", async () => {

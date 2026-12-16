@@ -134,4 +134,17 @@ describe(fetchRepoTree, () => {
       }),
     ).rejects.toBeInstanceOf(GitHubRateLimitError);
   });
+
+  it("throws GitHubRepositoryNotFoundError for private repositories without fetching the tree", async () => {
+    const fetch = mockFetch(() => json({ private: true, default_branch: "main" }));
+    await expect(
+      fetchRepoTree({
+        owner: "acme",
+        name: "secret",
+        accessToken: "gho_token",
+        octokit: createOctokit({ fetch }),
+      }),
+    ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });

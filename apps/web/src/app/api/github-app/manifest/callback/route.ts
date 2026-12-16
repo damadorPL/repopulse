@@ -24,7 +24,7 @@ import {
  */
 const authorizeSuperAdmin = async (): Promise<boolean> => {
   try {
-    const { isSuperAdmin } = await getCurrentUserOrThrow();
+    const { isSuperAdmin } = await getCurrentUserOrThrow(true);
     return isSuperAdmin;
   } catch (error) {
     if (!(error instanceof UnauthorizedError)) {

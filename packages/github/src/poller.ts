@@ -216,6 +216,9 @@ export const validateAndFetchRepo = async (
       octokit.rest.repos.listReleases({ owner, repo: name, per_page: RELEASES_PAGE_SIZE }),
     ]);
     const repo = repoResponse.data;
+    if (repo.private === true) {
+      throw new GitHubRepositoryNotFoundError(owner, name);
+    }
 
     return {
       repository: {

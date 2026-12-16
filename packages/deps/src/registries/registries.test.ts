@@ -11,6 +11,8 @@ import {
   registryCacheKey,
 } from "./cache.js";
 import { toGitHubRepoUrl } from "./github-url.js";
+import { fetchDockerImage } from "./docker.js";
+import { fetchGitHubAction } from "./github-actions.js";
 import { fetchNpmPackage, npmPackageUrl } from "./npm.js";
 import { fetchPypiPackage, versionFromFilename } from "./pypi.js";
 
@@ -442,6 +444,23 @@ describe("helpers", () => {
       null,
       null,
     ]);
+  });
+
+  it("rejects dot segments in GitHub Actions and Docker registry names without fetching", async () => {
+    const { fetch, calls } = fakeFetch(() => json({}));
+    for (const actionName of ["../..", "owner/..", "./repo", "owner/."]) {
+      await expect(fetchGitHubAction(actionName, { fetch })).resolves.toStrictEqual({
+        found: false,
+        reason: "Invalid GitHub Action repository name",
+      });
+    }
+    for (const imageName of ["..", "org/..", "ghcr.io/org/..", "docker.io/./nginx"]) {
+      await expect(fetchDockerImage(imageName, { fetch })).resolves.toStrictEqual({
+        found: false,
+        reason: "Unsupported Docker registry or image name",
+      });
+    }
+    expect(calls).toHaveLength(0);
   });
 
   it("handles HTTP-date Retry-After, caller AbortSignal rethrow, and corrupt derive wrapping", async () => {

@@ -264,6 +264,29 @@ describe(processDepsNotify, () => {
       reason: "PULL_REQUEST_GONE",
     });
 
+    // PR belonging to another projectId -> skipped as PULL_REQUEST_GONE without dispatching
+    const crossProject = setup();
+    crossProject.prisma.dependencyPullRequest.rows.push({
+      id: "other-pr",
+      projectId: "other-project",
+      groupKey: "all",
+      branch: "repopulse/deps/all",
+      number: 99,
+      htmlUrl: "https://github.com/other/repo/pull/99",
+      state: "OPEN",
+      headSha: "deadbeef",
+      targets: [],
+      openedAt: new Date("2026-11-05T10:00:00Z"),
+      closedAt: null,
+    });
+    await expect(
+      processDepsNotify(job({ ...prEvent("opened"), prId: "other-pr" }), crossProject.deps),
+    ).resolves.toStrictEqual({
+      status: "SKIPPED",
+      reason: "PULL_REQUEST_GONE",
+    });
+    expect(crossProject.dispatch).not.toHaveBeenCalled();
+
     // SmtpPasswordUnreadableError on EMAIL_INSTANT channel -> permanent failure -> UnrecoverableError
     const emailCtx = setup({ rule: { channel: "EMAIL_INSTANT", destinationUrl: null } });
     emailCtx.prisma.instanceSettings.rows[0] = {

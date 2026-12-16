@@ -115,6 +115,29 @@ const createAuth = () => {
     onAPIError: {
       errorURL: "/login",
     },
+    disabledPaths: [
+      "/update-user",
+      "/sign-in/social",
+      "/sign-up/email",
+      "/sign-in/email",
+      "/link-social",
+      "/unlink-account",
+      "/delete-user",
+      "/delete-user/callback",
+      "/change-email",
+      "/change-password",
+      "/set-password",
+      "/request-password-reset",
+      "/request-password-reset/callback",
+      "/reset-password",
+      "/verify-password",
+      "/verify-email",
+      "/send-verification-email",
+      "/update-session",
+      "/refresh-token",
+      "/get-access-token",
+      "/account-info",
+    ],
     database: prismaAdapter(prismaWithTxTracking, {
       provider: "postgresql",
       transaction: true,
@@ -135,8 +158,8 @@ const createAuth = () => {
         image: "avatarUrl",
       },
       additionalFields: {
-        githubId: { type: "string", required: false },
-        githubLogin: { type: "string", required: false },
+        githubId: { type: "string", required: false, input: false },
+        githubLogin: { type: "string", required: false, input: false },
         isSuperAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
       },
     },
@@ -315,9 +338,12 @@ export const auth: BetterAuthInstance = new Proxy({} as BetterAuthInstance, {
  * Memoized per request so multiple callers in one render/action share one session lookup.
  * Encrypted GitHub OAuth tokens are loaded lazily via `loadGitHubToken()` only when needed.
  */
-export const getCurrentUserOrThrow = cache(async (): Promise<DbUser> => {
+export const getCurrentUserOrThrow = cache(async (disableCookieCache = false): Promise<DbUser> => {
   const requestHeaders = await headers();
-  const session = await auth.api.getSession({ headers: requestHeaders });
+  const session = await auth.api.getSession({
+    headers: requestHeaders,
+    ...(disableCookieCache ? { query: { disableCookieCache: true } } : {}),
+  });
   const sessionUser = session?.user;
   if (sessionUser === undefined || sessionUser.id.length === 0) {
     throw new UnauthorizedError();

@@ -5,6 +5,14 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Access control & security hardening (`apps/web`, `packages/github`, `packages/deps`, `apps/deps-worker`)**:
+  - Marked `User.githubId` and `User.githubLogin` as `input: false` in Better Auth, disabled unused Better Auth HTTP endpoints via `disabledPaths` (including `/update-user`, `/sign-in/social`, `/link-social`, and `/unlink-account`), and bypassed the 30 s session cookie cache (`disableCookieCache: true`) in super-admin guards (`requireSuperAdmin`, `getSuperAdminOrThrow`, and `/api/github-app/manifest/callback`).
+  - Eliminated the private-repository existence and canonical-casing oracle in `addDependencyProjectsAction` when `checkRepoAccess` denies access, and enforced `isDepsEnabled()` in `removeDependencyProjectAction`, `updateDependencyProjectSettingsAction`, `ignoreDependencyAction`, and `removeIgnoreRuleAction`.
+  - Rejected private repositories (`repo.private === true`) with `GitHubRepositoryNotFoundError` in `validateAndFetchRepo` and `fetchRepoTree` so Releases tracking never ingests private repositories.
+  - Rejected `.` and `..` path segments in GitHub Actions and Docker registry lookups, and scoped `deps-notify` pull-request lookups to `projectId`.
+
 ## [0.9.9.13] — 2026-12-16 — Docker, Docker Compose, and GitHub Actions dependency tracking
 
 ### Upgrade notes

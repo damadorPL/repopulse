@@ -418,6 +418,9 @@ const timedFetch: typeof globalThis.fetch = async (input, init) =>
     signal: init?.signal ?? AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
   });
 
+const repoNotFoundMessage = (owner: string, name: string): string =>
+  `${owner}/${name} was not found. For a private repository, install the RepoPulse GitHub App on it first.`;
+
 /**
  * Reads the repository with the user's token. The sign-in token can't read private repositories, so a
  * 404 falls back to the GitHub App: when it is installed on the repository, a metadata-only
@@ -427,7 +430,7 @@ const fetchRepository = async (
   ref: RepoRefInput,
   userToken: string | undefined,
 ): Promise<FetchOutcome> => {
-  const notFound = `${ref.owner}/${ref.name} was not found. For a private repository, install the RepoPulse GitHub App on it first.`;
+  const notFound = repoNotFoundMessage(ref.owner, ref.name);
   try {
     const octokit = createOctokit({ accessToken: userToken, fetch: timedFetch });
     const { data } = await octokit.rest.repos.get({ owner: ref.owner, repo: ref.name });
@@ -565,8 +568,11 @@ const fetchAndAuthorizeRepos = async (
           return {
             ok: false as const,
             failure: {
-              source: outcome.repo.fullName,
-              message: `${outcome.repo.fullName} is private: ${access.message}`,
+              source: ref.label,
+              message:
+                access.code === "FORBIDDEN" || access.code === "CONFLICT"
+                  ? repoNotFoundMessage(ref.owner, ref.name)
+                  : access.message,
             },
           };
         }
@@ -774,6 +780,9 @@ export const removeDependencyProjectAction = async (input: {
     if (!parsed.success) {
       return invalidInput(parsed.error);
     }
+    if (!(await isDepsEnabled())) {
+      return fail("UNAVAILABLE", DISABLED_MESSAGE);
+    }
     const { count } = await prisma.dependencyProject.deleteMany({
       where: { id: parsed.data.projectId, userId: user.id },
     });
@@ -942,6 +951,9 @@ export const updateDependencyProjectSettingsAction = async (
       return invalidInput(parsed.error);
     }
     const { projectId, ignoreRules: rawRules, manifestPaths: rawPaths, ...fields } = parsed.data;
+    if (!(await isDepsEnabled())) {
+      return fail("UNAVAILABLE", DISABLED_MESSAGE);
+    }
 
     const parsedRules = parseIgnoreRulesInput(rawRules);
     if (!parsedRules.ok) {
@@ -1522,6 +1534,9 @@ export const ignoreDependencyAction = async (
     if (!parsed.success) {
       return invalidInput(parsed.error);
     }
+    if (!(await isDepsEnabled())) {
+      return fail("UNAVAILABLE", DISABLED_MESSAGE);
+    }
     const ruleParsed = ignoreRuleSchema.safeParse({
       name: parsed.data.name,
       versions: parsed.data.versions,
@@ -1591,6 +1606,9 @@ export const removeIgnoreRuleAction = async (
     const parsed = ignoreDependencyInput.safeParse(input);
     if (!parsed.success) {
       return invalidInput(parsed.error);
+    }
+    if (!(await isDepsEnabled())) {
+      return fail("UNAVAILABLE", DISABLED_MESSAGE);
     }
 
     const txResult = await prisma.$transaction(async (tx) => {

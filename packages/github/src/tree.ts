@@ -1,7 +1,7 @@
 import type { Octokit } from "@octokit/rest";
 
 import { createOctokit, isGitHubHttpError } from "./client.js";
-import { rethrowGitHubError } from "./poller.js";
+import { GitHubRepositoryNotFoundError, rethrowGitHubError } from "./poller.js";
 
 /**
  * Most entries returned by {@link fetchRepoTree} (about 600 KB of paths). Shallower entries are kept
@@ -96,6 +96,9 @@ export const fetchRepoTree = async (params: {
       repo: name,
       ...request,
     });
+    if (repo.data.private === true) {
+      throw new GitHubRepositoryNotFoundError(owner, name);
+    }
     defaultBranch = repo.data.default_branch;
   } catch (error) {
     rethrowGitHubError(error, owner, name);

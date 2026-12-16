@@ -377,6 +377,48 @@ describe("dependencies actions", () => {
       );
     });
 
+    it("does not leak private repo existence or canonical casing when checkRepoAccess denies access", async () => {
+      const github = await import("@repopulse/github");
+      const queries = await import("@/server/queries/dependencies");
+      repoGet
+        .mockRejectedValueOnce(
+          Object.assign(new Error("Not Found"), { status: 404, response: { headers: {} } }),
+        )
+        .mockResolvedValueOnce(repoData(99, "Org/Secret", true));
+      vi.mocked(queries.loadAllAppCredentials).mockResolvedValueOnce({
+        state: "ok",
+        apps: [{ auth: { appId: 1, privateKey: "pem" }, slug: "app", owner: null }],
+        unreadableAppIds: [],
+      });
+      vi.mocked(github.getRepoInstallation).mockResolvedValueOnce({ installationId: 77 } as never);
+      const appRequest = vi.fn(async () => ({ data: { token: "ghs_inst" } }));
+      vi.mocked(github.createAppOctokit).mockReturnValueOnce({ request: appRequest } as never);
+      checkRepoAccess.mockResolvedValueOnce({
+        ok: false,
+        code: "FORBIDDEN",
+        message: "Your GitHub account can't read Org/Secret.",
+      });
+
+      const result = await actions.addDependencyProjectsAction({
+        sources: [{ repoUrlOrSlug: "org/secret" }],
+      });
+      expect(result).toStrictEqual({
+        ok: true,
+        data: {
+          added: [],
+          existing: [],
+          failed: [
+            {
+              source: "org/secret",
+              message:
+                "org/secret was not found. For a private repository, install the RepoPulse GitHub App on it first.",
+            },
+          ],
+          scansQueued: false,
+        },
+      });
+    });
+
     it("maps P2002 unique constraint violations to CONFLICT", async () => {
       repoGet.mockResolvedValueOnce(repoData(5, "acme/web"));
       prisma.dependencyProject.createManyAndReturn.mockRejectedValueOnce({ code: "P2002" });
@@ -469,6 +511,17 @@ describe("dependencies actions", () => {
         ok: false,
         error: { code: "NOT_FOUND" },
       });
+    });
+
+    it("refuses when the Dependencies module is disabled", async () => {
+      isDepsEnabled.mockResolvedValueOnce(false);
+      await expect(
+        actions.removeDependencyProjectAction({ projectId: "p1" }),
+      ).resolves.toMatchObject({
+        ok: false,
+        error: { code: "UNAVAILABLE" },
+      });
+      expect(prisma.dependencyProject.deleteMany).not.toHaveBeenCalled();
     });
   });
 
@@ -1465,6 +1518,22 @@ describe("dependencies actions", () => {
       const [settingsCall] = prisma.$queryRaw.mock.calls;
       const settingsSql = ((settingsCall?.[0] as string[] | undefined) ?? []).join("");
       expect(settingsSql).toContain("FOR UPDATE");
+    });
+
+    it("refuses settings and ignore-rule mutations when the Dependencies module is disabled", async () => {
+      isDepsEnabled.mockResolvedValue(false);
+      await expect(
+        actions.updateDependencyProjectSettingsAction({ projectId: "p1", maxOpenPrs: 3 }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+      await expect(
+        actions.ignoreDependencyAction({ projectId: "p1", name: "react" }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+      await expect(
+        actions.removeIgnoreRuleAction({ projectId: "p1", name: "react" }),
+      ).resolves.toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+      expect(prisma.dependencyProject.findFirst).not.toHaveBeenCalled();
+      expect(prisma.dependencyProject.update).not.toHaveBeenCalled();
+      expect(queueAdd).not.toHaveBeenCalled();
     });
   });
 });

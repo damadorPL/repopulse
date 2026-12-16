@@ -59,10 +59,21 @@ describe("session", () => {
       const admin = { id: "admin1", isSuperAdmin: true };
       getCurrentUserOrThrow.mockResolvedValueOnce(admin);
       await expect(requireSuperAdmin()).resolves.toBe(admin);
+      expect(getCurrentUserOrThrow).toHaveBeenLastCalledWith(true);
 
       getCurrentUserOrThrow.mockResolvedValueOnce({ id: "u1", isSuperAdmin: false });
       await expect(requireSuperAdmin()).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(getCurrentUserOrThrow).toHaveBeenLastCalledWith(true);
       expect(notFound).toHaveBeenCalledOnce();
+    });
+
+    it("redirects to /login on UnauthorizedError and rethrows unexpected errors", async () => {
+      getCurrentUserOrThrow.mockRejectedValueOnce(new UnauthorizedError("Not signed in"));
+      await expect(requireSuperAdmin()).rejects.toThrow("NEXT_REDIRECT:/login");
+      expect(redirect).toHaveBeenCalledWith("/login");
+
+      getCurrentUserOrThrow.mockRejectedValueOnce(new Error("DB error"));
+      await expect(requireSuperAdmin()).rejects.toThrow("DB error");
     });
   });
 
@@ -71,9 +82,11 @@ describe("session", () => {
       const admin = { id: "admin1", isSuperAdmin: true };
       getCurrentUserOrThrow.mockResolvedValueOnce(admin);
       await expect(getSuperAdminOrThrow()).resolves.toBe(admin);
+      expect(getCurrentUserOrThrow).toHaveBeenLastCalledWith(true);
 
       getCurrentUserOrThrow.mockResolvedValueOnce({ id: "u1", isSuperAdmin: false });
       await expect(getSuperAdminOrThrow()).rejects.toBeInstanceOf(ForbiddenError);
+      expect(getCurrentUserOrThrow).toHaveBeenLastCalledWith(true);
     });
   });
 });

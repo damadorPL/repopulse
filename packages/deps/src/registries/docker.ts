@@ -25,6 +25,9 @@ const parseDockerImageRef = (
     return null;
   }
   const parts = lower.split("/");
+  if (parts.some((part) => part === "." || part === "..")) {
+    return null;
+  }
   if (parts.length === 1) {
     return { registry: "dockerhub", repo: `library/${lower}` };
   }

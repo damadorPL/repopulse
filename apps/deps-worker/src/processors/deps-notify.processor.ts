@@ -193,10 +193,11 @@ const loadPrPayload = async (
   | { status: "ok"; updates: DependencyUpdateInput[]; pullRequest: PullRequestPayload }
   | { status: "gone" }
 > => {
-  const pr = await prisma.dependencyPullRequest.findUnique({
+  const rawPr = await prisma.dependencyPullRequest.findUnique({
     where: { id: data.prId },
-    select: { number: true, htmlUrl: true, targets: true },
+    select: { projectId: true, number: true, htmlUrl: true, targets: true },
   });
+  const pr = rawPr?.projectId === projectId ? rawPr : null;
   if (!pr && data.event !== "access_lost") {
     return { status: "gone" };
   }

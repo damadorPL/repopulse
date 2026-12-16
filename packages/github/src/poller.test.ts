@@ -133,6 +133,27 @@ describe(validateAndFetchRepo, () => {
     ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
   });
 
+  it("throws GitHubRepositoryNotFoundError for private repositories", async () => {
+    const fetch = mockFetch((url) => {
+      if (url.pathname === "/repos/acme/secret") {
+        return json({
+          id: 99,
+          name: "secret",
+          full_name: "acme/secret",
+          private: true,
+          description: null,
+          html_url: "https://github.com/acme/secret",
+          stargazers_count: 0,
+          owner: { avatar_url: "" },
+        });
+      }
+      return json([]);
+    });
+    await expect(
+      validateAndFetchRepo("acme", "secret", "gho_token", { octokit: createOctokit({ fetch }) }),
+    ).rejects.toBeInstanceOf(GitHubRepositoryNotFoundError);
+  });
+
   it("throws GitHubRateLimitError when the quota is exhausted", async () => {
     const fetch = mockFetch(() =>
       json(
