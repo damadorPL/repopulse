@@ -5,11 +5,22 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.14] — 2026-12-17 — Dockerfile npm-global tracking & breaking-update overrides
+
+### Upgrade notes
+
+- **Migrations**:
+  - `20261217190000_dependency_update_ecosystem`: Adds nullable `DependencyUpdate.ecosystem` (`DependencyEcosystem`).
+  - `20261217191500_allow_breaking_rules`: Adds `DependencyProject.allowBreakingRules` (`JSONB`, default `'[]'`).
+
 ### Added
 
 - **Dockerfile `RUN npm install -g` tracking (`packages/db`, `packages/deps`, `apps/deps-worker`, `apps/web`)**:
   - Added optional `DependencyUpdate.ecosystem` column (migration `20261217190000_dependency_update_ecosystem`) so manifests can embed dependencies from another ecosystem.
   - Extended `parseDockerfile` / `rewriteDockerfile` to parse and update `RUN npm install -g` / `npm i --global` pinned packages (including multi-line continuations, `&&` chains, scoped packages, and `ARG` substitutions) under `NPM` with group `npm-global`.
+- **Per-package breaking-update overrides (`packages/db`, `packages/deps`, `apps/deps-worker`, `apps/web`)**:
+  - Added `DependencyProject.allowBreakingRules` (migration `20261217191500_allow_breaking_rules`) and `selectTarget` support for `allowBreakingRules` (`{ name, version? }`).
+  - Added **Allow \<version\> once** and **Always allow breaking updates** actions to `ABOVE_LEVEL` rows in `OutdatedTable` plus a **Breaking-update overrides** editor in project settings.
 
 ### Fixed
 

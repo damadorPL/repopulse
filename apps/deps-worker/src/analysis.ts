@@ -1,4 +1,5 @@
 import {
+  allowBreakingRulesSchema,
   applyPolicy,
   applyRegistryPolicy,
   detectManifests,
@@ -25,6 +26,7 @@ import {
   resolveManifestGroups,
 } from "@repopulse/deps";
 import type {
+  AllowBreakingRule,
   DependencyEcosystem,
   DepsPolicy,
   DetectedManifest,
@@ -665,11 +667,18 @@ export interface ProjectPolicySource {
   minReleaseAgeDays: number;
   rangeStrategy: DepsPolicy["rangeStrategy"];
   ignoreRules: unknown;
+  allowBreakingRules?: unknown;
 }
 
 /** Stored ignore rules, validated (invalid JSON → no rules). */
 export const parseIgnoreRules = (value: unknown): IgnoreRule[] => {
   const parsed = ignoreRulesSchema.safeParse(value);
+  return parsed.success ? parsed.data : [];
+};
+
+/** Stored allow-breaking rules, validated (invalid JSON → no rules). */
+const parseAllowBreakingRules = (value: unknown): AllowBreakingRule[] => {
+  const parsed = allowBreakingRulesSchema.safeParse(value);
   return parsed.success ? parsed.data : [];
 };
 
@@ -692,6 +701,7 @@ export const planAnalysis = (
   filter?: (manifest: AnalyzedManifest, dependency: AnalyzedDependency) => boolean,
 ): PlannedDependency[] => {
   const ignoreRules = parseIgnoreRules(project.ignoreRules);
+  const allowBreakingRules = parseAllowBreakingRules(project.allowBreakingRules);
   const out: PlannedDependency[] = [];
   for (const manifest of manifests) {
     const policy: DepsPolicy = {
@@ -700,6 +710,7 @@ export const planAnalysis = (
       minReleaseAgeDays: project.minReleaseAgeDays,
       rangeStrategy: project.rangeStrategy,
       ignoreRules,
+      allowBreakingRules,
       requiresPython: manifest.requiresPython,
       requiresPythonSyntax: manifest.requiresPythonSyntax,
     };

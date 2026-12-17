@@ -106,6 +106,32 @@ export const ignoreRuleSchema = z.strictObject({
 export const ignoreRulesSchema = z.array(ignoreRuleSchema).max(MAX_IGNORE_RULES);
 
 // ---------------------------------------------------------------------------
+// Allow breaking rules (per-package overrides above maxUpdateLevel)
+// ---------------------------------------------------------------------------
+
+export interface AllowBreakingRule {
+  /** Name glob: `*` only at the start and/or end (`@types/*`, `oxfmt`). */
+  name: string;
+  /** Optional exact version to allow once; omit to always allow breaking updates for `name`. */
+  version?: string | undefined;
+}
+
+export const allowBreakingRuleSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .refine(isValidIgnorePattern, { error: "Invalid package name or pattern" }),
+  version: z
+    .string()
+    .trim()
+    .max(128)
+    .optional()
+    .transform((value) => (value === "" ? undefined : value)),
+});
+
+export const allowBreakingRulesSchema = z.array(allowBreakingRuleSchema).max(MAX_IGNORE_RULES);
+
+// ---------------------------------------------------------------------------
 // Classification
 // ---------------------------------------------------------------------------
 
@@ -170,6 +196,7 @@ export interface DepsPolicy {
   minReleaseAgeDays: number;
   rangeStrategy: DepsRangeStrategy;
   ignoreRules: readonly IgnoreRule[];
+  allowBreakingRules?: readonly AllowBreakingRule[];
   /** The manifest's `requires-python` (PyPI only), in `requiresPythonSyntax` (default PEP 440). */
   requiresPython?: string | null;
   requiresPythonSyntax?: "pep440" | "poetry";
@@ -492,9 +519,18 @@ export const selectTarget = (
       : {};
 
   // Step 4.
+  const allowBreakingRules = policy.allowBreakingRules ?? [];
+  const isAllowedBreaking = (candidateVersion: string): boolean =>
+    allowBreakingRules.some(
+      (rule) =>
+        ignorePatternMatches(rule.name, dependency.name, ecosystem) &&
+        (rule.version === undefined || rule.version === candidateVersion),
+    );
   const maxRank = LEVEL_RANK[policy.maxUpdateLevel];
   const withinLevel = above.filter(
-    (candidate) => updateRank(current, candidate.version, ecosystem) <= maxRank,
+    (candidate) =>
+      updateRank(current, candidate.version, ecosystem) <= maxRank ||
+      isAllowedBreaking(candidate.version),
   );
   if (withinLevel.length === 0) {
     return baseSelection({

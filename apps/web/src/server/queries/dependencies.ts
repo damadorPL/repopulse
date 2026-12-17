@@ -30,8 +30,12 @@ import {
 } from "@repopulse/github";
 import type { GitHubAppAuth } from "@repopulse/github";
 
-import { readIgnoreRules } from "@/lib/dependency-settings";
-import type { IgnoreRuleValue, LevelCounts } from "@/lib/dependency-settings";
+import { readAllowBreakingRules, readIgnoreRules } from "@/lib/dependency-settings";
+import type {
+  AllowBreakingRuleValue,
+  IgnoreRuleValue,
+  LevelCounts,
+} from "@/lib/dependency-settings";
 import type { ActionErrorCode } from "@/server/action-result";
 
 import { parseRepoSegment } from "./repository-settings";
@@ -432,6 +436,7 @@ interface DependencyProjectSettings {
   scanIntervalHours: number;
   notificationLevel: NotificationLevel;
   ignoreRules: IgnoreRuleValue[];
+  allowBreakingRules: AllowBreakingRuleValue[];
   manifestPaths: string[];
   commitPrefix: string;
 }
@@ -541,6 +546,7 @@ export const getDependencyProject = async (
       scanIntervalHours: project.scanIntervalHours,
       notificationLevel: project.notificationLevel,
       ignoreRules: readIgnoreRules(project.ignoreRules),
+      allowBreakingRules: readAllowBreakingRules(project.allowBreakingRules),
       manifestPaths: project.manifestPaths,
       commitPrefix: project.commitPrefix,
     },

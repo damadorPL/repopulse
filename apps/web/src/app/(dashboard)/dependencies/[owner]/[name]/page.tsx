@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { AppStatusBanner } from "@/components/dependencies/app-status-banner";
 import { CheckNowButton } from "@/components/dependencies/check-now-button";
 import {
+  AllowBreakingRulesEditor,
   DependencySettingsForm,
   IgnoreRulesEditor,
 } from "@/components/dependencies/dependency-settings-form";
@@ -480,6 +481,17 @@ const DependencyProjectPage = async ({
             ignores only those versions.
           </p>
           <IgnoreRulesEditor projectId={project.id} rules={project.settings.ignoreRules} />
+        </div>
+        <div className="mt-6 border-t pt-5">
+          <h3 className="text-sm font-medium">Breaking-update overrides</h3>
+          <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
+            Allow updates above the project&apos;s maximum update level once (for an exact version)
+            or always.
+          </p>
+          <AllowBreakingRulesEditor
+            projectId={project.id}
+            rules={project.settings.allowBreakingRules}
+          />
         </div>
       </Section>
 

@@ -557,3 +557,113 @@ describe(groupCapability, () => {
     }
   });
 });
+
+describe("allowBreakingRules", () => {
+  const candidates = [
+    {
+      version: "0.81.0",
+      publishedAt: new Date("2026-12-01T00:00:00Z"),
+      deprecated: false,
+      yanked: false,
+      requiresPython: null,
+      sha256: [],
+    },
+    {
+      version: "0.83.0",
+      publishedAt: new Date("2026-12-10T00:00:00Z"),
+      deprecated: false,
+      yanked: false,
+      requiresPython: null,
+      sha256: [],
+    },
+    {
+      version: "0.84.0",
+      publishedAt: new Date("2026-12-12T00:00:00Z"),
+      deprecated: false,
+      yanked: false,
+      requiresPython: null,
+      sha256: [],
+    },
+  ];
+  const dep = {
+    ecosystem: "NPM" as const,
+    name: "oxfmt",
+    kind: "DEV" as const,
+    declared: "^0.81.0",
+    rangeSyntax: "npm" as const,
+    currentVersion: "0.81.0",
+    supported: true,
+  };
+  const now = new Date("2026-12-17T00:00:00Z");
+
+  it("allows only the specified breaking version once", () => {
+    const blocked = selectTarget(
+      candidates,
+      dep,
+      {
+        maxUpdateLevel: "MINOR",
+        includePrereleases: false,
+        minReleaseAgeDays: 0,
+        rangeStrategy: "BUMP",
+        ignoreRules: [],
+      },
+      now,
+    );
+    expect(blocked.status).toBe("ABOVE_LEVEL");
+
+    const once = selectTarget(
+      candidates,
+      dep,
+      {
+        maxUpdateLevel: "MINOR",
+        includePrereleases: false,
+        minReleaseAgeDays: 0,
+        rangeStrategy: "BUMP",
+        ignoreRules: [],
+        allowBreakingRules: [{ name: "oxfmt", version: "0.83.0" }],
+      },
+      now,
+    );
+    expect(once).toMatchObject({
+      status: "OUTDATED",
+      targetVersion: "0.83.0",
+      newDeclared: "^0.83.0",
+    });
+
+    const afterMerge = selectTarget(
+      candidates,
+      { ...dep, declared: "^0.83.0", currentVersion: "0.83.0" },
+      {
+        maxUpdateLevel: "MINOR",
+        includePrereleases: false,
+        minReleaseAgeDays: 0,
+        rangeStrategy: "BUMP",
+        ignoreRules: [],
+        allowBreakingRules: [{ name: "oxfmt", version: "0.83.0" }],
+      },
+      now,
+    );
+    expect(afterMerge.status).toBe("ABOVE_LEVEL");
+  });
+
+  it("always allows breaking updates when version is omitted", () => {
+    const always = selectTarget(
+      candidates,
+      dep,
+      {
+        maxUpdateLevel: "MINOR",
+        includePrereleases: false,
+        minReleaseAgeDays: 0,
+        rangeStrategy: "BUMP",
+        ignoreRules: [],
+        allowBreakingRules: [{ name: "oxfmt" }],
+      },
+      now,
+    );
+    expect(always).toMatchObject({
+      status: "OUTDATED",
+      targetVersion: "0.84.0",
+      newDeclared: "^0.84.0",
+    });
+  });
+});

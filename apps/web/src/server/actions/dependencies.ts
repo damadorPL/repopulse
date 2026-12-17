@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { prisma } from "@repopulse/db";
 import type { DepsScanStatus, DepsUpdateMode, Prisma } from "@repopulse/db";
 import {
+  allowBreakingRuleSchema,
   groupCapability,
   groupUpdates,
   ignorePatternMatches,
@@ -41,10 +42,16 @@ import {
 import type { DepsScanQueue, DepsScanTrigger, DepsUpdateQueue } from "@repopulse/queue";
 
 import { getCurrentUserOrThrow } from "@/lib/auth";
-import { readIgnoreRules, sameIgnoreRule } from "@/lib/dependency-settings";
-import type { IgnoreRuleValue } from "@/lib/dependency-settings";
+import {
+  readAllowBreakingRules,
+  readIgnoreRules,
+  sameAllowBreakingRule,
+  sameIgnoreRule,
+} from "@/lib/dependency-settings";
+import type { AllowBreakingRuleValue, IgnoreRuleValue } from "@/lib/dependency-settings";
 import {
   addDependencyProjectsInput,
+  allowBreakingDependencyInput,
   createPullRequestInput,
   dependencySettingsInput,
   ignoreDependencyInput,
@@ -52,6 +59,7 @@ import {
 } from "@/lib/dependency-settings-schema";
 import type {
   AddDependencyProjectsInput,
+  AllowBreakingDependencyInput,
   DependencySettingsInput,
   IgnoreDependencyInput,
 } from "@/lib/dependency-settings-schema";
@@ -247,6 +255,22 @@ const lockAndReadIgnoreRules = async (
 ): Promise<{ ignoreRules: Prisma.JsonValue; scanStatus?: DepsScanStatus } | null> => {
   const rows = await tx.$queryRaw<{ ignoreRules: Prisma.JsonValue; scanStatus?: DepsScanStatus }[]>`
     SELECT "ignoreRules", "scanStatus"
+    FROM "DependencyProject"
+    WHERE "id" = ${projectId} AND "userId" = ${userId}
+    FOR UPDATE
+  `;
+  return rows[0] ?? null;
+};
+
+const lockAndReadAllowBreakingRules = async (
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  userId: string,
+): Promise<{ allowBreakingRules: Prisma.JsonValue; scanStatus?: DepsScanStatus } | null> => {
+  const rows = await tx.$queryRaw<
+    { allowBreakingRules: Prisma.JsonValue; scanStatus?: DepsScanStatus }[]
+  >`
+    SELECT "allowBreakingRules", "scanStatus"
     FROM "DependencyProject"
     WHERE "id" = ${projectId} AND "userId" = ${userId}
     FOR UPDATE
@@ -1646,5 +1670,135 @@ export const removeIgnoreRuleAction = async (
     return ok({ ignoreRules: txResult.next, ignored: 0, rescanQueued });
   } catch (error) {
     return toDependencyActionError(error, "removeIgnoreRuleAction");
+  }
+};
+
+export interface AllowBreakingRulesResult {
+  allowBreakingRules: AllowBreakingRuleValue[];
+  rescanQueued: boolean;
+}
+
+/**
+ * Allows a breaking/major update above `maxUpdateLevel` either once (for an exact `version`) or
+ * always (when `version` is omitted), and queues a re-check so the row updates right away.
+ */
+export const allowBreakingDependencyAction = async (
+  input: AllowBreakingDependencyInput,
+): Promise<ActionResult<AllowBreakingRulesResult>> => {
+  try {
+    const user = await getCurrentUserOrThrow();
+    const parsed = allowBreakingDependencyInput.safeParse(input);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
+    if (!(await isDepsEnabled())) {
+      return fail("UNAVAILABLE", DISABLED_MESSAGE);
+    }
+    const ruleParsed = allowBreakingRuleSchema.safeParse({
+      name: parsed.data.name,
+      version: parsed.data.version,
+    });
+    if (!ruleParsed.success) {
+      return invalidInput(ruleParsed.error);
+    }
+    const hasVersion = ruleParsed.data.version !== undefined && ruleParsed.data.version !== "";
+    const rule: AllowBreakingRuleValue = hasVersion
+      ? { name: ruleParsed.data.name, version: ruleParsed.data.version }
+      : { name: ruleParsed.data.name };
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const locked = await lockAndReadAllowBreakingRules(tx, parsed.data.projectId, user.id);
+      if (!locked) {
+        return { status: "not_found" as const };
+      }
+      const rules = readAllowBreakingRules(locked.allowBreakingRules);
+      if (rules.some((r) => sameAllowBreakingRule(r, rule))) {
+        return { status: "duplicate" as const, rules };
+      }
+      if (rules.length >= MAX_IGNORE_RULES) {
+        return { status: "limit" as const };
+      }
+      const next = [...rules, rule];
+      await tx.dependencyProject.update({
+        where: { id: parsed.data.projectId },
+        data: { allowBreakingRules: next },
+      });
+      return { status: "updated" as const, next, scanStatus: locked.scanStatus };
+    });
+    if (txResult.status === "not_found") {
+      return fail("NOT_FOUND", "Project not found.");
+    }
+    if (txResult.status === "duplicate") {
+      return ok({ allowBreakingRules: txResult.rules, rescanQueued: false });
+    }
+    if (txResult.status === "limit") {
+      return fail(
+        "INVALID_INPUT",
+        `A project can have at most ${MAX_IGNORE_RULES} breaking-update overrides.`,
+      );
+    }
+    const rescanQueued = await queueRecheck(
+      parsed.data.projectId,
+      user.id,
+      "allowBreakingDependencyAction",
+      txResult.scanStatus,
+    );
+    revalidateDependencies();
+    return ok({ allowBreakingRules: txResult.next, rescanQueued });
+  } catch (error) {
+    return toDependencyActionError(error, "allowBreakingDependencyAction");
+  }
+};
+
+/**
+ * Removes a breaking-update override and queues a re-check.
+ */
+export const removeAllowBreakingRuleAction = async (
+  input: AllowBreakingDependencyInput,
+): Promise<ActionResult<AllowBreakingRulesResult>> => {
+  try {
+    const user = await getCurrentUserOrThrow();
+    const parsed = allowBreakingDependencyInput.safeParse(input);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
+    if (!(await isDepsEnabled())) {
+      return fail("UNAVAILABLE", DISABLED_MESSAGE);
+    }
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const locked = await lockAndReadAllowBreakingRules(tx, parsed.data.projectId, user.id);
+      if (!locked) {
+        return { status: "not_found" as const, message: "Project not found." };
+      }
+      const rules = readAllowBreakingRules(locked.allowBreakingRules);
+      const target: AllowBreakingRuleValue = {
+        name: parsed.data.name,
+        version: parsed.data.version,
+      };
+      const next = rules.filter((rule) => !sameAllowBreakingRule(rule, target));
+      if (next.length === rules.length) {
+        return { status: "not_found" as const, message: "Breaking-update override not found." };
+      }
+      await tx.dependencyProject.update({
+        where: { id: parsed.data.projectId },
+        data: { allowBreakingRules: next },
+      });
+      return { status: "updated" as const, next, scanStatus: locked.scanStatus };
+    });
+    if (txResult.status === "not_found") {
+      return fail("NOT_FOUND", txResult.message);
+    }
+
+    const rescanQueued = await queueRecheck(
+      parsed.data.projectId,
+      user.id,
+      "removeAllowBreakingRuleAction",
+      txResult.scanStatus,
+    );
+    revalidateDependencies();
+    return ok({ allowBreakingRules: txResult.next, rescanQueued });
+  } catch (error) {
+    return toDependencyActionError(error, "removeAllowBreakingRuleAction");
   }
 };

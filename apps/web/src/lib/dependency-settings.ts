@@ -237,6 +237,39 @@ export const formatIgnoreRule = (rule: IgnoreRuleValue): string =>
     ? `${rule.name} ${rule.versions}`
     : rule.name;
 
+// oxlint-disable-next-line typescript/consistent-type-definitions -- type alias required for Prisma InputJsonObject structural index signature.
+export type AllowBreakingRuleValue = { name: string; version?: string | undefined };
+
+/** Same allow-breaking rule identity: name (case-insensitive) + optional exact version. */
+export const sameAllowBreakingRule = (
+  a: AllowBreakingRuleValue,
+  b: AllowBreakingRuleValue,
+): boolean =>
+  a.name.trim().toLowerCase() === b.name.trim().toLowerCase() &&
+  (a.version?.trim() ?? "") === (b.version?.trim() ?? "");
+
+/** Reads a stored `allowBreakingRules` JSON value defensively (anything malformed is dropped). */
+export const readAllowBreakingRules = (value: unknown): AllowBreakingRuleValue[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((entry) => {
+    if (!isObjectRecord(entry)) {
+      return [];
+    }
+    const { name, version } = entry;
+    if (typeof name !== "string" || name.trim() === "") {
+      return [];
+    }
+    return [typeof version === "string" && version.trim() !== "" ? { name, version } : { name }];
+  });
+};
+
+export const formatAllowBreakingRule = (rule: AllowBreakingRuleValue): string =>
+  rule.version !== undefined && rule.version.length > 0
+    ? `${rule.name} (${rule.version} once)`
+    : `${rule.name} (always)`;
+
 // ---------------------------------------------------------------------------
 // Display helpers
 // ---------------------------------------------------------------------------

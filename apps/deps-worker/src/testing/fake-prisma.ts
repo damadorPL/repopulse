@@ -321,6 +321,7 @@ export const PROJECT_DEFAULTS = {
   scanIntervalHours: 24,
   notificationLevel: "MINOR_AND_UP",
   ignoreRules: [],
+  allowBreakingRules: [],
   manifestPaths: [],
   commitPrefix: "chore(deps):",
   notifyOnFirstScan: false,
@@ -348,7 +349,7 @@ export const createFakePrisma = () => {
       events: ["RELEASES"],
     })),
     dependencyProject: new FakeTable(
-      () => ({ ...PROJECT_DEFAULTS, ignoreRules: [], manifestPaths: [] }),
+      () => ({ ...PROJECT_DEFAULTS, ignoreRules: [], allowBreakingRules: [], manifestPaths: [] }),
       true,
     ),
     dependencyManifest: new FakeTable(

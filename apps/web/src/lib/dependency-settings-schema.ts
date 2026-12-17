@@ -109,6 +109,18 @@ export const ignoreDependencyInput = z.strictObject({
 });
 export type IgnoreDependencyInput = z.input<typeof ignoreDependencyInput>;
 
+export const allowBreakingDependencyInput = z.strictObject({
+  projectId: idSchema,
+  name: ignoreRuleInput.shape.name,
+  version: z
+    .string()
+    .trim()
+    .max(128, "At most 128 characters")
+    .optional()
+    .transform((value) => (value === "" ? undefined : value)),
+});
+export type AllowBreakingDependencyInput = z.input<typeof allowBreakingDependencyInput>;
+
 export const createPullRequestInput = z.strictObject({
   projectId: idSchema,
   groupKey: z.string().min(1).max(80),

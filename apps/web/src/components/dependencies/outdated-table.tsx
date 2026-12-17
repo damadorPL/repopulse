@@ -1,6 +1,14 @@
 "use client";
 
-import { BanIcon, EllipsisIcon, ExternalLinkIcon, FileTextIcon, RssIcon } from "lucide-react";
+import {
+  ArrowUpCircleIcon,
+  BanIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  RssIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -31,7 +39,10 @@ import {
 } from "@/lib/dependency-settings";
 import type { DependencyUpdateStatusValue } from "@/lib/dependency-settings";
 import { cn } from "@/lib/utils";
-import { ignoreDependencyAction } from "@/server/actions/dependencies";
+import {
+  allowBreakingDependencyAction,
+  ignoreDependencyAction,
+} from "@/server/actions/dependencies";
 import { addRepositoryAction } from "@/server/actions/repositories";
 import type { DependencyManifestView, DependencyUpdateView } from "@/server/queries/dependencies";
 
@@ -96,28 +107,30 @@ const Version = ({ value, className }: { value: string | null; className?: strin
     <span className="text-muted-foreground">—</span>
   );
 
-/** Row actions: ignore this version / the dependency, changelog, and "Track releases" (the bridge back to the feed). */
-const RowActions = ({
+const ECOSYSTEM_REGISTRY_LABELS: Record<string, string> = {
+  NPM: "npm",
+  PYPI: "PyPI",
+  DOCKER: "Docker",
+};
+
+const menuButtonClass = "flex items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent";
+
+const useDependencyRowActions = ({
   projectId,
   row,
-  tracked,
   onUnauthorized,
   onTracked,
 }: {
   projectId: string;
   row: DependencyUpdateView;
-  /** The dependency's source repository is already tracked (or unknown). */
-  tracked: boolean;
   onUnauthorized: () => void;
   onTracked: () => void;
 }) => {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
-  const version = row.targetVersion ?? row.latestVersion;
-  const changelog = changelogUrl(row.sourceRepoUrl);
   const source = githubRepoFromUrl(row.sourceRepoUrl);
 
-  const handle = (code: string, message: string) => {
+  const handleActionError = (code: string, message: string) => {
     if (code === "UNAUTHORIZED") {
       onUnauthorized();
     }
@@ -128,7 +141,7 @@ const RowActions = ({
     startTransition(async () => {
       const result = await ignoreDependencyAction({ projectId, name: row.name, versions });
       if (!result.ok) {
-        handle(result.error.code, result.error.message);
+        handleActionError(result.error.code, result.error.message);
         return;
       }
       setOpen(false);
@@ -156,7 +169,7 @@ const RowActions = ({
         tagIds: [],
       });
       if (!result.ok) {
-        handle(result.error.code, result.error.message);
+        handleActionError(result.error.code, result.error.message);
         return;
       }
       setOpen(false);
@@ -165,7 +178,172 @@ const RowActions = ({
     });
   };
 
+  const allowBreaking = (targetVersion?: string) => {
+    startTransition(async () => {
+      const result = await allowBreakingDependencyAction({
+        projectId,
+        name: row.name,
+        version: targetVersion,
+      });
+      if (!result.ok) {
+        handleActionError(result.error.code, result.error.message);
+        return;
+      }
+      setOpen(false);
+      toast.success(
+        targetVersion !== undefined && targetVersion !== ""
+          ? `Allowing ${row.name} ${targetVersion} once`
+          : `Always allowing breaking updates for ${row.name}`,
+        {
+          description: result.data.rescanQueued
+            ? "Re-checking the project…"
+            : "Manage overrides in Settings.",
+        },
+      );
+    });
+  };
+
+  return {
+    open,
+    setOpen,
+    pending,
+    source,
+    ignore,
+    track,
+    allowBreaking,
+  };
+};
+
+const RowMutationActions = ({
+  row,
+  version,
+  pending,
+  onAllowBreaking,
+  onIgnore,
+}: {
+  row: DependencyUpdateView;
+  version: string | null;
+  pending: boolean;
+  onAllowBreaking: (targetVersion?: string) => void;
+  onIgnore: (versions?: string) => void;
+}) => {
+  const hasVersion = version !== null && version !== "";
   const canIgnore = row.status !== "IGNORED" && row.status !== "UNSUPPORTED_SOURCE";
+  const canAllowBreaking = row.status === "ABOVE_LEVEL";
+
+  return (
+    <>
+      {canAllowBreaking && hasVersion ? (
+        <button
+          type="button"
+          className={menuButtonClass}
+          onClick={() => {
+            onAllowBreaking(version);
+          }}
+          disabled={pending}
+        >
+          <ArrowUpCircleIcon className="size-4 text-muted-foreground" aria-hidden />
+          Allow {version} once
+        </button>
+      ) : null}
+      {canAllowBreaking ? (
+        <button
+          type="button"
+          className={menuButtonClass}
+          onClick={() => {
+            onAllowBreaking();
+          }}
+          disabled={pending}
+        >
+          <ShieldCheckIcon className="size-4 text-muted-foreground" aria-hidden />
+          Always allow breaking updates
+        </button>
+      ) : null}
+      {canIgnore && hasVersion ? (
+        <button
+          type="button"
+          className={menuButtonClass}
+          onClick={() => {
+            onIgnore(row.ecosystem === "PYPI" ? `==${version}` : version);
+          }}
+          disabled={pending}
+        >
+          <BanIcon className="size-4 text-muted-foreground" aria-hidden />
+          Ignore {version}
+        </button>
+      ) : null}
+      {canIgnore ? (
+        <button
+          type="button"
+          className={menuButtonClass}
+          onClick={() => {
+            onIgnore();
+          }}
+          disabled={pending}
+        >
+          <BanIcon className="size-4 text-muted-foreground" aria-hidden />
+          Ignore {row.name}
+        </button>
+      ) : null}
+    </>
+  );
+};
+
+const RowExternalLinks = ({ row }: { row: DependencyUpdateView }) => {
+  const changelog = changelogUrl(row.sourceRepoUrl);
+  const registryLabel = ECOSYSTEM_REGISTRY_LABELS[row.ecosystem] ?? "GitHub";
+
+  return (
+    <>
+      {changelog !== null && changelog !== "" ? (
+        <a
+          href={changelog}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-accent"
+        >
+          <FileTextIcon className="size-4 text-muted-foreground" aria-hidden />
+          Changelog
+          <ExternalLinkIcon className="ml-auto size-3.5 text-muted-foreground" aria-hidden />
+        </a>
+      ) : null}
+      <a
+        href={registryUrl(row.ecosystem, row.name)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-accent"
+      >
+        <ExternalLinkIcon className="size-4 text-muted-foreground" aria-hidden />
+        {registryLabel} page
+      </a>
+    </>
+  );
+};
+
+/** Row actions: ignore this version / the dependency, changelog, and "Track releases" (the bridge back to the feed). */
+const RowActions = ({
+  projectId,
+  row,
+  tracked,
+  onUnauthorized,
+  onTracked,
+}: {
+  projectId: string;
+  row: DependencyUpdateView;
+  /** The dependency's source repository is already tracked (or unknown). */
+  tracked: boolean;
+  onUnauthorized: () => void;
+  onTracked: () => void;
+}) => {
+  const { open, setOpen, pending, source, ignore, track, allowBreaking } = useDependencyRowActions({
+    projectId,
+    row,
+    onUnauthorized,
+    onTracked,
+  });
+  const version = row.targetVersion ?? row.latestVersion;
+  const trackableSourceName = source && !tracked ? source.fullName : null;
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -180,69 +358,18 @@ const RowActions = ({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-60 p-1">
         <div className="grid text-sm">
-          {canIgnore && version !== null && version !== "" ? (
-            <button
-              type="button"
-              className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
-              onClick={() => {
-                ignore(row.ecosystem === "PYPI" ? `==${version}` : version);
-              }}
-              disabled={pending}
-            >
-              <BanIcon className="size-4 text-muted-foreground" aria-hidden />
-              Ignore {version}
-            </button>
-          ) : null}
-          {canIgnore ? (
-            <button
-              type="button"
-              className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
-              onClick={() => {
-                ignore();
-              }}
-              disabled={pending}
-            >
-              <BanIcon className="size-4 text-muted-foreground" aria-hidden />
-              Ignore {row.name}
-            </button>
-          ) : null}
-          {changelog !== null && changelog !== "" ? (
-            <a
-              href={changelog}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-accent"
-            >
-              <FileTextIcon className="size-4 text-muted-foreground" aria-hidden />
-              Changelog
-              <ExternalLinkIcon className="ml-auto size-3.5 text-muted-foreground" aria-hidden />
-            </a>
-          ) : null}
-          <a
-            href={registryUrl(row.ecosystem, row.name)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 rounded-sm px-2 py-1.5 hover:bg-accent"
-          >
-            <ExternalLinkIcon className="size-4 text-muted-foreground" aria-hidden />
-            {row.ecosystem === "NPM"
-              ? "npm"
-              : row.ecosystem === "PYPI"
-                ? "PyPI"
-                : row.ecosystem === "DOCKER"
-                  ? "Docker"
-                  : "GitHub"}{" "}
-            page
-          </a>
-          {source && !tracked ? (
-            <button
-              type="button"
-              className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent"
-              onClick={track}
-              disabled={pending}
-            >
+          <RowMutationActions
+            row={row}
+            version={version}
+            pending={pending}
+            onAllowBreaking={allowBreaking}
+            onIgnore={ignore}
+          />
+          <RowExternalLinks row={row} />
+          {trackableSourceName !== null ? (
+            <button type="button" className={menuButtonClass} onClick={track} disabled={pending}>
               <RssIcon className="size-4 text-muted-foreground" aria-hidden />
-              Track releases of {source.fullName}
+              Track releases of {trackableSourceName}
             </button>
           ) : null}
         </div>

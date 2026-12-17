@@ -514,6 +514,8 @@ model DependencyProject {
   notificationLevel  NotificationLevel       @default(MINOR_AND_UP)
   /// `[{ name: "pattern", versions?: "range" }]`, at most 50.
   ignoreRules        Json                    @default("[]")
+  /// `[{ name: "pattern", version?: "1.2.3" }]`, at most 50. Allows breaking updates above `maxUpdateLevel`.
+  allowBreakingRules Json                    @default("[]")
   /// Empty = auto-detect; otherwise only these paths.
   manifestPaths      String[]                @default([])
   commitPrefix       String                  @default("chore(deps):")

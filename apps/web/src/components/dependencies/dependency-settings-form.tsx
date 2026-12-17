@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   COMMIT_PREFIX_MAX_LENGTH,
   DEPS_NOTIFICATION_LEVEL_OPTIONS,
+  formatAllowBreakingRule,
   formatIgnoreRule,
   GROUP_MODE_OPTIONS,
   MANIFEST_PATH_SUGGESTIONS,
@@ -34,6 +35,7 @@ import {
   UPDATE_MODE_OPTIONS,
 } from "@/lib/dependency-settings";
 import type {
+  AllowBreakingRuleValue,
   DepsGroupModeValue,
   DepsRangeStrategyValue,
   DepsUpdateLevelValue,
@@ -43,7 +45,9 @@ import type {
 import type { NotificationLevelValue } from "@/lib/subscription-settings";
 import { cn } from "@/lib/utils";
 import {
+  allowBreakingDependencyAction,
   ignoreDependencyAction,
+  removeAllowBreakingRuleAction,
   removeIgnoreRuleAction,
   updateDependencyProjectSettingsAction,
 } from "@/server/actions/dependencies";
@@ -816,6 +820,172 @@ export const IgnoreRulesEditor = ({
         </form>
       ) : (
         <p className="text-xs text-muted-foreground">At most {MAX_IGNORE_RULES} rules.</p>
+      )}
+      {error !== null && error !== "" ? (
+        <p role="alert" className={cn("text-sm text-destructive")}>
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+};
+
+interface AllowBreakingRulesState {
+  error: string | null;
+  name: string;
+  version: string;
+}
+
+type AllowBreakingRuleCommand =
+  | { type: "remove"; rule: AllowBreakingRuleValue }
+  | { type: "add"; formData: FormData };
+
+/**
+ * Breaking-update overrides (`allowBreakingRules`): allow a single version once or all future
+ * breaking updates for a package/pattern above `maxUpdateLevel`.
+ */
+export const AllowBreakingRulesEditor = ({
+  projectId,
+  rules,
+}: {
+  projectId: string;
+  rules: AllowBreakingRuleValue[];
+}) => {
+  const router = useRouter();
+  const id = useId();
+
+  const [state, dispatch, busy] = useActionState(
+    async (
+      prev: AllowBreakingRulesState,
+      command: AllowBreakingRuleCommand,
+    ): Promise<AllowBreakingRulesState> => {
+      if (command.type === "remove") {
+        const result = await removeAllowBreakingRuleAction({
+          projectId,
+          name: command.rule.name,
+          version: command.rule.version,
+        });
+        if (!result.ok) {
+          if (result.error.code === "UNAUTHORIZED") {
+            router.push("/login");
+          }
+          toast.error(result.error.message);
+          return { ...prev, error: result.error.message };
+        }
+        toast.success(`Removed “${formatAllowBreakingRule(command.rule)}”`, {
+          description: result.data.rescanQueued ? "Re-checking…" : "The next check applies it.",
+        });
+        return { ...prev, error: null };
+      }
+
+      const rawName = command.formData.get("name");
+      const rawVersion = command.formData.get("version");
+      const name = typeof rawName === "string" ? rawName : "";
+      const version = typeof rawVersion === "string" ? rawVersion : "";
+
+      if (!name.trim()) {
+        return { error: "Enter a package name or pattern.", name, version };
+      }
+      const result = await allowBreakingDependencyAction({
+        projectId,
+        name: name.trim(),
+        version: version.trim() || undefined,
+      });
+      if (!result.ok) {
+        if (result.error.code === "UNAUTHORIZED") {
+          router.push("/login");
+        }
+        toast.error(result.error.message);
+        return { error: result.error.message, name, version };
+      }
+      toast.success("Breaking-update override added", {
+        description: result.data.rescanQueued ? "Re-checking the project…" : undefined,
+      });
+      return { error: null, name: "", version: "" };
+    },
+    { error: null, name: "", version: "" },
+  );
+
+  const error = state.error;
+
+  return (
+    <div className="grid gap-3">
+      {rules.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No breaking-update overrides. Use a row&apos;s menu on an &ldquo;Above level&rdquo;
+          dependency, or add one here.
+        </p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5">
+          {rules.map((rule) => (
+            <li
+              key={formatAllowBreakingRule(rule)}
+              className="inline-flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-2.5 font-mono text-xs"
+            >
+              {rule.name}
+              <span className="text-muted-foreground">
+                {rule.version !== undefined && rule.version !== ""
+                  ? `${rule.version} once`
+                  : "always"}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  startTransition(() => {
+                    dispatch({ type: "remove", rule });
+                  });
+                }}
+                disabled={busy}
+                className="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                aria-label={`Remove breaking-update override ${formatAllowBreakingRule(rule)}`}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rules.length < MAX_IGNORE_RULES ? (
+        <form
+          action={(formData) => {
+            dispatch({ type: "add", formData });
+          }}
+          className="flex flex-wrap items-end gap-2"
+        >
+          <div className="grid gap-1">
+            <Label htmlFor={`${id}-name`} className="text-xs">
+              Package or pattern
+            </Label>
+            <Input
+              id={`${id}-name`}
+              name="name"
+              defaultValue={state.name}
+              placeholder="oxfmt"
+              className="h-8 w-48 font-mono text-xs"
+              maxLength={214}
+              disabled={busy}
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor={`${id}-version`} className="text-xs">
+              Version once (optional)
+            </Label>
+            <Input
+              id={`${id}-version`}
+              name="version"
+              defaultValue={state.version}
+              placeholder="0.83.0"
+              className="h-8 w-32 font-mono text-xs"
+              maxLength={128}
+              disabled={busy}
+            />
+          </div>
+          <SubmitButton size="sm" variant="outline" disabled={busy} idleIcon={<PlusIcon />}>
+            Allow breaking
+          </SubmitButton>
+        </form>
+      ) : (
+        <p className="text-xs text-muted-foreground">At most {MAX_IGNORE_RULES} overrides.</p>
       )}
       {error !== null && error !== "" ? (
         <p role="alert" className={cn("text-sm text-destructive")}>
