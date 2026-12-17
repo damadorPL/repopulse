@@ -18,19 +18,22 @@ const VALID_REQUEST = {
 };
 
 describe("lockRequestSchema validation", () => {
-  it("accepts a valid request and defaults lockfileOnly to false", () => {
+  it("accepts a valid request and defaults lockfileOnly to false and pinnedFiles to []", () => {
     expect(lockRequestSchema.parse(VALID_REQUEST)).toStrictEqual({
       ...VALID_REQUEST,
       lockfileOnly: false,
+      pinnedFiles: [],
     });
     expect(
       lockRequestSchema.parse({
         ...VALID_REQUEST,
         workdir: "apps/web",
         expectLockfile: "apps/web/package-lock.json",
+        pinnedFiles: [VALID_FILE],
       }),
     ).toMatchObject({
       workdir: "apps/web",
+      pinnedFiles: [VALID_FILE],
     });
   });
 
@@ -61,6 +64,13 @@ describe("lockRequestSchema validation", () => {
         lockRequestSchema.safeParse({ ...VALID_REQUEST, expectLockfile: bad }).success,
         `expectLockfile=${JSON.stringify(bad)}`,
       ).toBeFalsy();
+      expect(
+        lockRequestSchema.safeParse({
+          ...VALID_REQUEST,
+          pinnedFiles: [{ path: bad, contentBase64: "" }],
+        }).success,
+        `pinnedFiles.path=${JSON.stringify(bad)}`,
+      ).toBeFalsy();
     }
 
     for (const badWorkdir of badPaths.filter((p) => p !== "")) {
@@ -83,6 +93,7 @@ describe("lockRequestSchema validation", () => {
     expect([
       lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [] }).success,
       lockRequestSchema.safeParse({ ...VALID_REQUEST, files: tooManyFiles }).success,
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, pinnedFiles: tooManyFiles }).success,
       lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: tooManyUpgrades }).success,
       lockRequestSchema.safeParse({ ...VALID_REQUEST, upgrade: [{ name: "", version: "1.0.0" }] })
         .success,
@@ -96,13 +107,17 @@ describe("lockRequestSchema validation", () => {
         ...VALID_REQUEST,
         upgrade: [{ name: "a", version: "1".repeat(129) }],
       }).success,
-    ]).toStrictEqual([false, false, false, false, false, false, false]);
+    ]).toStrictEqual([false, false, false, false, false, false, false, false]);
   });
 
   it("rejects unknown keys via .strict()", () => {
     expect(lockRequestSchema.safeParse({ ...VALID_REQUEST, token: "secret" }).success).toBeFalsy();
     expect(
       lockRequestSchema.safeParse({ ...VALID_REQUEST, files: [{ ...VALID_FILE, extra: 1 }] })
+        .success,
+    ).toBeFalsy();
+    expect(
+      lockRequestSchema.safeParse({ ...VALID_REQUEST, pinnedFiles: [{ ...VALID_FILE, extra: 1 }] })
         .success,
     ).toBeFalsy();
     expect(

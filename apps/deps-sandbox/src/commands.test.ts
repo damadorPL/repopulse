@@ -300,6 +300,107 @@ describe(buildCommands, () => {
     ]);
   });
 
+  it("pinned: runs install/lock twice and restores manifests before step 2 for NPM/PNPM/BUN/POETRY", () => {
+    for (const lockfileOnly of [false, true]) {
+      expect(
+        buildCommands(
+          {
+            packageManager: "NPM",
+            upgrade: [{ name: "lucide-react", version: "1.93.0" }],
+            lockfileOnly,
+            pinned: true,
+          },
+          plain,
+        ),
+      ).toStrictEqual([
+        {
+          command: "npm",
+          args: ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
+        },
+        {
+          command: "npm",
+          args: ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"],
+          restoreManifests: true,
+        },
+      ]);
+
+      expect(
+        buildCommands(
+          {
+            packageManager: "PNPM",
+            upgrade: [{ name: "zod", version: "4.6.7" }],
+            lockfileOnly,
+            pinned: true,
+          },
+          { workspace: true },
+        ),
+      ).toStrictEqual([
+        {
+          command: "pnpm",
+          args: [
+            "install",
+            "--no-frozen-lockfile",
+            "--lockfile-only",
+            "--ignore-scripts",
+            "--ignore-pnpmfile",
+          ],
+        },
+        {
+          command: "pnpm",
+          args: [
+            "install",
+            "--no-frozen-lockfile",
+            "--lockfile-only",
+            "--ignore-scripts",
+            "--ignore-pnpmfile",
+          ],
+          restoreManifests: true,
+        },
+      ]);
+
+      expect(
+        buildCommands(
+          {
+            packageManager: "BUN",
+            upgrade: [{ name: "ms", version: "2.1.3" }],
+            lockfileOnly,
+            pinned: true,
+          },
+          plain,
+        ),
+      ).toStrictEqual([
+        {
+          command: "bun",
+          args: ["install", "--lockfile-only", "--ignore-scripts", "--no-env-file"],
+        },
+        {
+          command: "bun",
+          args: ["install", "--lockfile-only", "--ignore-scripts", "--no-env-file"],
+          restoreManifests: true,
+        },
+      ]);
+
+      expect(
+        buildCommands(
+          {
+            packageManager: "POETRY",
+            upgrade: [{ name: "django", version: "5.3.0" }],
+            lockfileOnly,
+            pinned: true,
+          },
+          plain,
+        ),
+      ).toStrictEqual([
+        { command: "poetry", args: ["--no-plugins", "--no-interaction", "--no-ansi", "lock"] },
+        {
+          command: "poetry",
+          args: ["--no-plugins", "--no-interaction", "--no-ansi", "lock"],
+          restoreManifests: true,
+        },
+      ]);
+    }
+  });
+
   it("refuses lockfileOnly without names for NPM/PNPM/BUN/POETRY, allows it for UV, and refuses names that look like flags", () => {
     expect(
       codeOf(() =>

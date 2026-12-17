@@ -905,6 +905,165 @@ describe(runLock, () => {
       await fs.rm(outsideTarget, { force: true });
     }
   });
+
+  it("pinnedFiles: writes pinned manifests for step 1 and restores original files (replacing symlinks) before step 2", async () => {
+    const outsideTarget = path.join(tmpRoot, `outside-pinned-${Date.now()}.json`);
+    await fs.writeFile(outsideTarget, '{"untouched":true}');
+    const originalPkg = JSON.stringify({ dependencies: { "lucide-react": "^1.93.0" } });
+    const pinnedPkg = JSON.stringify({ dependencies: { "lucide-react": "1.93.0" } });
+    const npmSeen: string[] = [];
+    const { spawn: npmSpawn, calls: npmCalls } = fakeSpawn(async (call, child) => {
+      const manifest = path.join(call.options.cwd, "package.json");
+      npmSeen.push(await fs.readFile(manifest, "utf-8"));
+      if (npmSeen.length === 1) {
+        await fs.rm(manifest, { force: true });
+        try {
+          await fs.symlink(outsideTarget, manifest);
+        } catch {
+          await fs.writeFile(manifest, '{"corrupted":true}');
+        }
+      }
+      await writes("package-lock.json", NPM_LOCK)(call, child);
+    });
+    try {
+      const npmResult = await runLock(
+        parse({
+          packageManager: "NPM",
+          workdir: "",
+          files: [file("package.json", originalPkg), file("package-lock.json", NPM_LOCK)],
+          pinnedFiles: [file("package.json", pinnedPkg)],
+          upgrade: [{ name: "lucide-react", version: "1.93.0" }],
+          expectLockfile: "package-lock.json",
+        }),
+        options({ spawn: npmSpawn }),
+      );
+      expect(npmResult.ok).toBeTruthy();
+      expect(npmCalls.map((c) => c.args[0])).toStrictEqual(["install", "install"]);
+      expect(npmSeen).toStrictEqual([pinnedPkg, originalPkg]);
+      await expect(fs.readFile(outsideTarget, "utf-8")).resolves.toBe('{"untouched":true}');
+    } finally {
+      await fs.rm(outsideTarget, { force: true });
+    }
+
+    const originalWorkspace = "packages:\n  - apps/*\ncatalog:\n  zod: ^3.24.1\n";
+    const pinnedWorkspace = "packages:\n  - apps/*\ncatalog:\n  zod: 3.24.1\n";
+    const pnpmLock = "lockfileVersion: '9.0'\n";
+    const pnpmSeen: string[] = [];
+    const { spawn: pnpmSpawn, calls: pnpmCalls } = fakeSpawn(async (call, child) => {
+      pnpmSeen.push(await fs.readFile(path.join(call.options.cwd, "pnpm-workspace.yaml"), "utf-8"));
+      await writes("pnpm-lock.yaml", pnpmLock)(call, child);
+    });
+    const pnpmResult = await runLock(
+      parse({
+        packageManager: "PNPM",
+        workdir: "",
+        files: [
+          file("package.json", PKG),
+          file("pnpm-workspace.yaml", originalWorkspace),
+          file("pnpm-lock.yaml", pnpmLock),
+        ],
+        pinnedFiles: [file("pnpm-workspace.yaml", pinnedWorkspace)],
+        upgrade: [{ name: "zod", version: "3.24.1" }],
+        expectLockfile: "pnpm-lock.yaml",
+      }),
+      options({ spawn: pnpmSpawn }),
+    );
+    expect(pnpmResult.ok).toBeTruthy();
+    expect(pnpmCalls.map((c) => c.args[0])).toStrictEqual(["install", "install"]);
+    expect(pnpmSeen).toStrictEqual([pinnedWorkspace, originalWorkspace]);
+
+    const originalPyproject =
+      '[tool.poetry]\nname = "x"\nversion = "0.1.0"\n[tool.poetry.dependencies]\npython = "^3.12"\ndjango = "^5.1.0"\n';
+    const pinnedPyproject =
+      '[tool.poetry]\nname = "x"\nversion = "0.1.0"\n[tool.poetry.dependencies]\npython = "^3.12"\ndjango = "==5.1.2"\n';
+    const poetryLock = '[metadata]\nlock-version = "2.1"\n';
+    const poetrySeen: string[] = [];
+    const { spawn: poetrySpawn, calls: poetryCalls } = fakeSpawn(async (call, child) => {
+      poetrySeen.push(await fs.readFile(path.join(call.options.cwd, "pyproject.toml"), "utf-8"));
+      await writes("poetry.lock", poetryLock)(call, child);
+    });
+    const poetryResult = await runLock(
+      parse({
+        packageManager: "POETRY",
+        workdir: "",
+        files: [file("pyproject.toml", originalPyproject), file("poetry.lock", poetryLock)],
+        pinnedFiles: [file("pyproject.toml", pinnedPyproject)],
+        upgrade: [{ name: "django", version: "5.1.2" }],
+        expectLockfile: "poetry.lock",
+      }),
+      options({ spawn: poetrySpawn }),
+    );
+    expect(poetryResult.ok).toBeTruthy();
+    expect(poetryCalls.map((c) => c.args.at(-1))).toStrictEqual(["lock", "lock"]);
+    expect(poetrySeen).toStrictEqual([pinnedPyproject, originalPyproject]);
+  });
+
+  it("pinnedFiles validation: rejects missing path, non-manifest, UV, risky config, and custom registries", async () => {
+    const { spawn, calls } = fakeSpawn((_c, child) => {
+      child.exit(0);
+    });
+    const run = async (req: LockRequest) => await runLock(parse(req), options({ spawn }));
+    const npmBase = {
+      packageManager: "NPM" as const,
+      workdir: "",
+      files: [file("package.json", PKG), file("package-lock.json", NPM_LOCK)],
+      upgrade: [{ name: "react", version: "19.0.0" }],
+      expectLockfile: "package-lock.json",
+    };
+
+    await expect(
+      run({ ...npmBase, pinnedFiles: [file("apps/web/package.json", PKG)] }),
+    ).resolves.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      run({ ...npmBase, pinnedFiles: [file("package-lock.json", NPM_LOCK)] }),
+    ).resolves.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      run({
+        ...npmBase,
+        files: [...npmBase.files, file(".npmrc", "registry=https://registry.npmjs.org/\n")],
+        pinnedFiles: [file(".npmrc", "registry=https://registry.npmjs.org/\n")],
+      }),
+    ).resolves.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      run({
+        packageManager: "UV",
+        workdir: "",
+        files: [file("pyproject.toml", '[project]\nname = "x"\nversion = "0.1.0"\n')],
+        pinnedFiles: [file("pyproject.toml", '[project]\nname = "x"\nversion = "0.1.0"\n')],
+        upgrade: [{ name: "ruff", version: "0.14.2" }],
+        expectLockfile: "uv.lock",
+      }),
+    ).resolves.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      run({
+        packageManager: "PNPM",
+        workdir: "",
+        files: [file("package.json", PKG), file("pnpm-workspace.yaml", "packages:\n  - apps/*\n")],
+        pinnedFiles: [
+          file("pnpm-workspace.yaml", "packages:\n  - apps/*\nregistry: https://npm.acme.dev/\n"),
+        ],
+        upgrade: [{ name: "zod", version: "3.24.1" }],
+        expectLockfile: "pnpm-lock.yaml",
+      }),
+    ).resolves.toMatchObject({ code: "UNSUPPORTED_REGISTRY" });
+    await expect(
+      run({
+        packageManager: "POETRY",
+        workdir: "",
+        files: [file("pyproject.toml", '[tool.poetry]\nname = "x"\nversion = "0.1.0"\n')],
+        pinnedFiles: [
+          file(
+            "pyproject.toml",
+            '[tool.poetry]\nname = "x"\nversion = "0.1.0"\n[[tool.poetry.source]]\nname = "acme"\nurl = "https://acme"\n',
+          ),
+        ],
+        upgrade: [{ name: "django", version: "5.1.2" }],
+        expectLockfile: "poetry.lock",
+      }),
+    ).resolves.toMatchObject({ code: "UNSUPPORTED_REGISTRY" });
+    expect(calls).toHaveLength(0);
+    await expectNoJobDirs();
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------

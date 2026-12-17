@@ -137,6 +137,8 @@ export interface CommandInput {
   packageManager: SandboxPackageManager;
   upgrade: readonly Upgrade[];
   lockfileOnly: boolean;
+  /** True when step 1 runs against temporarily exact-pinned manifests and step 2 restores the intended manifests. */
+  pinned?: boolean;
 }
 
 /**
@@ -146,7 +148,7 @@ export interface CommandInput {
 export const buildCommands = (input: CommandInput, ctx: CommandContext): CommandStep[] => {
   const upgrades = validateUpgrades(input.packageManager, input.upgrade);
   const names = upgrades.map((u) => u.name);
-  const needsNames = input.lockfileOnly && input.packageManager !== "UV";
+  const needsNames = input.lockfileOnly && input.pinned !== true && input.packageManager !== "UV";
   if (needsNames && names.length === 0) {
     throw new LockJobError(
       "BAD_REQUEST",
@@ -157,6 +159,10 @@ export const buildCommands = (input: CommandInput, ctx: CommandContext): Command
   switch (input.packageManager) {
     case "NPM": {
       const flags = ["--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"];
+      const install: CommandStep = { command: "npm", args: ["install", ...flags] };
+      if (input.pinned === true) {
+        return [install, { ...install, restoreManifests: true }];
+      }
       // `npm update` keeps package.json ranges (it saves only with `--save`) and updates the lockfile in place.
       // Never add `--no-save`: with npm it also stops package-lock.json from being written.
       // Also run `update <names>` in `BUMP` mode when target names are provided: if a range stays unchanged
@@ -164,10 +170,18 @@ export const buildCommands = (input: CommandInput, ctx: CommandContext): Command
       if (input.lockfileOnly || names.length > 0) {
         return [{ command: "npm", args: ["update", ...flags, ...names] }];
       }
-      return [{ command: "npm", args: ["install", ...flags] }];
+      return [install];
     }
     case "PNPM": {
       const flags = ["--lockfile-only", "--ignore-scripts", "--ignore-pnpmfile"];
+      // pnpm defaults to `--frozen-lockfile` when CI is set, so `install` turns it off explicitly.
+      const install: CommandStep = {
+        command: "pnpm",
+        args: ["install", "--no-frozen-lockfile", ...flags],
+      };
+      if (input.pinned === true) {
+        return [install, { ...install, restoreManifests: true }];
+      }
       if (input.lockfileOnly || names.length > 0) {
         // `--no-save` keeps the package.json ranges (and so the lockfile specifiers) unchanged. pnpm 12's
         // `update` rejects `--no-frozen-lockfile` (verified against 12.18.0).
@@ -178,13 +192,15 @@ export const buildCommands = (input: CommandInput, ctx: CommandContext): Command
           { command: "pnpm", args: ["update", ...recursive, "--no-save", ...flags, ...names] },
         ];
       }
-      // pnpm defaults to `--frozen-lockfile` when CI is set, so `install` turns it off explicitly.
-      return [{ command: "pnpm", args: ["install", "--no-frozen-lockfile", ...flags] }];
+      return [install];
     }
     case "BUN": {
       // `--no-env-file`: Bun would otherwise load `.env*` files from the tree.
       const flags = ["--lockfile-only", "--ignore-scripts", "--no-env-file"];
       const install: CommandStep = { command: "bun", args: ["install", ...flags] };
+      if (input.pinned === true) {
+        return [install, { ...install, restoreManifests: true }];
+      }
       if (!input.lockfileOnly) {
         return [install];
       }
@@ -208,11 +224,15 @@ export const buildCommands = (input: CommandInput, ctx: CommandContext): Command
     case "POETRY": {
       // Global options first. `--no-plugins` also skips `[tool.poetry.requires-plugins]` project plugins.
       const global = ["--no-plugins", "--no-interaction", "--no-ansi"];
+      const lock: CommandStep = { command: "poetry", args: [...global, "lock"] };
+      if (input.pinned === true) {
+        return [lock, { ...lock, restoreManifests: true }];
+      }
       // Poetry 2 `lock` keeps unrelated locked versions; `update --lock <names>` refreshes only those packages.
       if (input.lockfileOnly) {
         return [{ command: "poetry", args: [...global, "update", "--lock", ...names] }];
       }
-      return [{ command: "poetry", args: [...global, "lock"] }];
+      return [lock];
     }
     default: {
       const exhaustive: never = input.packageManager;

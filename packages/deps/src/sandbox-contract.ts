@@ -50,6 +50,13 @@ export const lockRequestSchema = z.strictObject({
   lockfileOnly: z.boolean().default(false),
   /** Repo-relative path of the lockfile the worker expects back (e.g. `pnpm-lock.yaml`, `apps/x/uv.lock`). */
   expectLockfile: relativePath,
+  /**
+   * Optional exact-pinned manifest overrides written for step 1 so range-based package managers
+   * (`NPM`, `PNPM`, `BUN`, `POETRY`) resolve each planned upgrade to its exact target version instead
+   * of a newer in-range version blocked by policy. The original `files` manifests are restored before
+   * step 2 to sync lockfile specifiers / hashes without upgrading past the pinned versions.
+   */
+  pinnedFiles: z.array(sandboxFileSchema).max(MAX_SANDBOX_FILES).default([]),
 });
 export type LockRequest = z.input<typeof lockRequestSchema>;
 export type ParsedLockRequest = z.output<typeof lockRequestSchema>;

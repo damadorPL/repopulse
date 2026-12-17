@@ -830,6 +830,238 @@ describe("processDepsUpdate: lockfiles through the sandbox", () => {
       upgrade: [{ name: "left-pad", version: "1.3.0" }],
       lockfileOnly: true,
     });
+    const sentPinned = firstCall[0].pinnedFiles?.find((f) => f.path === "package.json");
+    expect(sentPinned).toBeDefined();
+    expect(Buffer.from(sentPinned?.contentBase64 ?? "", "base64").toString("utf-8")).toContain(
+      '"left-pad": "1.3.0"',
+    );
+  });
+
+  it("sends pinnedFiles with exact targets when minReleaseAgeDays holds back a newer in-range version", async () => {
+    const sandbox = fakeSandbox((request) => ({
+      path: request.expectLockfile,
+      text: lock("1.3.0"),
+    }));
+    const ctx = setup({
+      project: { minReleaseAgeDays: 1 },
+      files: { "package.json": PACKAGE_JSON, "package-lock.json": lock("1.0.0") },
+      sandbox,
+      registry: fakeRegistry({
+        "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40), version("1.4.0", 0)],
+      }),
+    });
+    seedRows(
+      ctx.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["package-lock.json", "package.json"],
+    });
+    const request = sandbox.lock.mock.calls.at(0)?.[0];
+    expect(request).toBeDefined();
+    const sentManifest = request?.files.find((f) => f.path === "package.json");
+    const sentPinned = request?.pinnedFiles?.find((f) => f.path === "package.json");
+    expect(Buffer.from(sentManifest?.contentBase64 ?? "", "base64").toString("utf-8")).toContain(
+      '"left-pad": "^1.3.0"',
+    );
+    expect(Buffer.from(sentPinned?.contentBase64 ?? "", "base64").toString("utf-8")).toContain(
+      '"left-pad": "1.3.0"',
+    );
+  });
+
+  it("sends pinnedFiles in LOCKFILE_ONLY mode while keeping the original range in files", async () => {
+    const sandbox = fakeSandbox((request) => ({
+      path: request.expectLockfile,
+      text: lock("1.3.0"),
+    }));
+    const ctx = setup({
+      project: { rangeStrategy: "LOCKFILE_ONLY", minReleaseAgeDays: 1 },
+      files: { "package.json": PACKAGE_JSON, "package-lock.json": lock("1.0.0") },
+      sandbox,
+      registry: fakeRegistry({
+        "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40), version("1.4.0", 0)],
+      }),
+    });
+    seedRows(
+      ctx.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "^1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["package-lock.json"],
+    });
+    const request = sandbox.lock.mock.calls.at(0)?.[0];
+    const sentManifest = request?.files.find((f) => f.path === "package.json");
+    const sentPinned = request?.pinnedFiles?.find((f) => f.path === "package.json");
+    expect(Buffer.from(sentManifest?.contentBase64 ?? "", "base64").toString("utf-8")).toContain(
+      '"left-pad": "^1.0.0"',
+    );
+    expect(Buffer.from(sentPinned?.contentBase64 ?? "", "base64").toString("utf-8")).toContain(
+      '"left-pad": "1.3.0"',
+    );
+  });
+
+  it("omits pinnedFiles when the planned manifest spec is already an exact pin", async () => {
+    const exactPkg = `{\n  "name": "widget",\n  "dependencies": {\n    "left-pad": "1.0.0"\n  }\n}\n`;
+    const sandbox = fakeSandbox((request) => ({
+      path: request.expectLockfile,
+      text: lock("1.3.0"),
+    }));
+    const ctx = setup({
+      files: { "package.json": exactPkg, "package-lock.json": lock("1.0.0") },
+      sandbox,
+      registry: fakeRegistry({ "NPM:left-pad": [version("1.0.0", 300), version("1.3.0", 40)] }),
+    });
+    seedRows(
+      ctx.prisma,
+      {
+        path: "package.json",
+        packageManager: "NPM",
+        lockfilePath: "package-lock.json",
+        ecosystem: "NPM",
+      },
+      [
+        {
+          name: "left-pad",
+          declared: "1.0.0",
+          currentVersion: "1.0.0",
+          targetVersion: "1.3.0",
+          level: "MINOR",
+        },
+      ],
+    );
+
+    await expect(processDepsUpdate(updateJob(), ctx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["package-lock.json", "package.json"],
+    });
+    const request = sandbox.lock.mock.calls.at(0)?.[0];
+    expect(request?.pinnedFiles).toBeUndefined();
+  });
+
+  it("sends pinnedFiles with ==version for POETRY and omits pinnedFiles for UV", async () => {
+    const poetryToml =
+      '[tool.poetry]\nname = "demo"\nversion = "0.1.0"\n\n[tool.poetry.dependencies]\npython = "^3.12"\ndjango = "^5.0.0"\n';
+    const poetryLock = (ver: string) =>
+      `[[package]]\nname = "django"\nversion = "${ver}"\nfiles = []\n\n[metadata]\nlock-version = "2.1"\npython-versions = "^3.12"\ncontent-hash = "abc"\n`;
+    const poetrySandbox = fakeSandbox((request) => ({
+      path: request.expectLockfile,
+      text: poetryLock("5.1.2"),
+    }));
+    const poetryCtx = setup({
+      project: { minReleaseAgeDays: 1 },
+      files: { "pyproject.toml": poetryToml, "poetry.lock": poetryLock("5.0.3") },
+      sandbox: poetrySandbox,
+      registry: fakeRegistry({
+        "PYPI:django": [version("5.0.3", 300), version("5.1.2", 40), version("5.2.0", 0)],
+      }),
+    });
+    seedRows(
+      poetryCtx.prisma,
+      {
+        path: "pyproject.toml",
+        packageManager: "POETRY",
+        lockfilePath: "poetry.lock",
+        ecosystem: "PYPI",
+      },
+      [
+        {
+          name: "django",
+          declared: "^5.0.0",
+          currentVersion: "5.0.3",
+          targetVersion: "5.1.2",
+          level: "MINOR",
+        },
+      ],
+    );
+    await expect(processDepsUpdate(updateJob(), poetryCtx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["poetry.lock", "pyproject.toml"],
+    });
+    const poetryReq = poetrySandbox.lock.mock.calls.at(0)?.[0];
+    expect(
+      Buffer.from(
+        poetryReq?.files.find((f) => f.path === "pyproject.toml")?.contentBase64 ?? "",
+        "base64",
+      ).toString("utf-8"),
+    ).toContain('django = "^5.1.2"');
+    expect(
+      Buffer.from(
+        poetryReq?.pinnedFiles?.find((f) => f.path === "pyproject.toml")?.contentBase64 ?? "",
+        "base64",
+      ).toString("utf-8"),
+    ).toContain('django = "==5.1.2"');
+
+    const uvToml =
+      '[project]\nname = "demo"\nversion = "0.1.0"\nrequires-python = ">=3.12"\ndependencies = ["django>=5.0.0,<6"]\n';
+    const uvLock = (ver: string) =>
+      `version = 1\nrevision = 2\nrequires-python = ">=3.12"\n\n[[package]]\nname = "django"\nversion = "${ver}"\nsource = { registry = "https://pypi.org/simple" }\n`;
+    const uvSandbox = fakeSandbox((request) => ({
+      path: request.expectLockfile,
+      text: uvLock("5.1.2"),
+    }));
+    const uvCtx = setup({
+      project: { minReleaseAgeDays: 1 },
+      files: { "pyproject.toml": uvToml, "uv.lock": uvLock("5.0.3") },
+      sandbox: uvSandbox,
+      registry: fakeRegistry({
+        "PYPI:django": [version("5.0.3", 300), version("5.1.2", 40), version("5.2.0", 0)],
+      }),
+    });
+    seedRows(
+      uvCtx.prisma,
+      {
+        path: "pyproject.toml",
+        packageManager: "UV",
+        lockfilePath: "uv.lock",
+        ecosystem: "PYPI",
+      },
+      [
+        {
+          name: "django",
+          declared: ">=5.0.0,<6",
+          currentVersion: "5.0.3",
+          targetVersion: "5.1.2",
+          level: "MINOR",
+        },
+      ],
+    );
+    await expect(processDepsUpdate(updateJob(), uvCtx.deps)).resolves.toMatchObject({
+      status: "OPENED",
+      files: ["pyproject.toml", "uv.lock"],
+    });
+    expect(uvSandbox.lock.mock.calls.at(0)?.[0]?.pinnedFiles).toBeUndefined();
   });
 
   it("rejects a lockfile at another path", async () => {
@@ -1555,6 +1787,12 @@ describe("pnpm catalog updates", () => {
     const sentWorkspace = received[0]?.files.find((f) => f.path === "pnpm-workspace.yaml");
     expect(Buffer.from(sentWorkspace?.contentBase64 ?? "", "base64").toString("utf-8")).toBe(
       initialWorkspace.replace('"^3.23.0"', '"^3.24.1"').replace("zod: ^3.22.0", "zod: ^3.24.1"),
+    );
+    const sentPinnedWorkspace = received[0]?.pinnedFiles?.find(
+      (f) => f.path === "pnpm-workspace.yaml",
+    );
+    expect(Buffer.from(sentPinnedWorkspace?.contentBase64 ?? "", "base64").toString("utf-8")).toBe(
+      initialWorkspace.replace('"^3.23.0"', '"3.24.1"').replace("zod: ^3.22.0", "zod: 3.24.1"),
     );
   });
 

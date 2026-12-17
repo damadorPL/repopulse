@@ -939,6 +939,56 @@ const prepareJobWorkspace = async (params: {
   return { treeRoot, cwd, env };
 };
 
+const ALLOWED_PINNED_MANIFESTS: Record<SandboxPackageManager, readonly string[]> = {
+  NPM: ["package.json"],
+  PNPM: ["package.json", "pnpm-workspace.yaml"],
+  BUN: ["package.json"],
+  POETRY: ["pyproject.toml"],
+  UV: [],
+};
+
+const preparePinnedFiles = (
+  pm: SandboxPackageManager,
+  pinnedFiles: readonly { path: string; contentBase64: string }[],
+  uploadedByPath: ReadonlyMap<string, Buffer>,
+): Map<string, Buffer> => {
+  if (pinnedFiles.length === 0) {
+    return new Map();
+  }
+  const allowed = ALLOWED_PINNED_MANIFESTS[pm];
+  if (allowed.length === 0) {
+    throw new LockJobError("BAD_REQUEST", `pinnedFiles is not supported for ${pm}`);
+  }
+  const prepared = prepareFiles(pinnedFiles);
+  if (prepared.registries.length > 0) {
+    throw new LockJobError(
+      "UNSUPPORTED_REGISTRY",
+      `custom package registry configured: ${prepared.registries.join("; ")}`,
+    );
+  }
+  if (prepared.stripped.length > 0) {
+    throw new LockJobError(
+      "BAD_REQUEST",
+      "pinnedFiles must not contain risky config or stripped paths",
+    );
+  }
+  const out = new Map<string, Buffer>();
+  for (const file of prepared.files) {
+    if (!uploadedByPath.has(file.path)) {
+      throw new LockJobError("BAD_REQUEST", `pinnedFiles entry ${file.path} is missing from files`);
+    }
+    const basename = file.path.split("/").at(-1) ?? file.path;
+    if (!allowed.includes(basename)) {
+      throw new LockJobError(
+        "BAD_REQUEST",
+        `${file.path} is not a supported pinned manifest for ${pm}`,
+      );
+    }
+    out.set(file.path, file.content);
+  }
+  return out;
+};
+
 /**
  * Run one lockfile job. Never throws for job-level problems: every outcome is a {@link ParsedLockResponse}.
  * Unexpected errors (fs failures) are returned as `INTERNAL` without details.
@@ -964,6 +1014,7 @@ export const runLock = async (
     }
 
     const byPath = new Map(prepared.files.map((f) => [f.path, f.content]));
+    const pinnedByPath = preparePinnedFiles(pm, request.pinnedFiles, byPath);
     const python = pm === "UV" || pm === "POETRY";
     const manifestPath = joinPath(request.workdir, python ? "pyproject.toml" : "package.json");
     const manifest = byPath.get(manifestPath);
@@ -983,17 +1034,29 @@ export const runLock = async (
 
     const workspace = isWorkspaceProject(pm, request.workdir, byPath, manifest);
     const steps = buildCommands(
-      { packageManager: pm, upgrade: request.upgrade, lockfileOnly: request.lockfileOnly },
+      {
+        packageManager: pm,
+        upgrade: request.upgrade,
+        lockfileOnly: request.lockfileOnly,
+        pinned: pinnedByPath.size > 0,
+      },
       { workspace },
     );
 
     // ---- temp dir
     await fs.mkdir(options.tmpRoot, { recursive: true });
     jobDir = await fs.mkdtemp(path.join(options.tmpRoot, "lock-"));
+    const initialFiles =
+      pinnedByPath.size === 0
+        ? prepared.files
+        : prepared.files.map((f) => {
+            const pinned = pinnedByPath.get(f.path);
+            return pinned === undefined ? f : { path: f.path, content: pinned };
+          });
     const { treeRoot, cwd, env } = await prepareJobWorkspace({
       jobDir,
       workdir: request.workdir,
-      files: prepared.files,
+      files: initialFiles,
       pm,
       inputLockfile,
       proxy: options.proxy,
@@ -1005,7 +1068,8 @@ export const runLock = async (
     const output = new TailBuffer();
     const deadline = Date.now() + timeoutMs;
     const manifests = prepared.files.filter(
-      (f) => f.path === "package.json" || f.path.endsWith("/package.json"),
+      (f) =>
+        pinnedByPath.has(f.path) || f.path === "package.json" || f.path.endsWith("/package.json"),
     );
     const stepFailure = await executeSteps({
       steps,

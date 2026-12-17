@@ -30,6 +30,7 @@ import {
 import type {
   ManifestEdit,
   PrUpdate,
+  RangeSyntax,
   SandboxPackageManager,
   SkippedUpdate,
   TargetSelection,
@@ -685,6 +686,84 @@ const buildManifestEdits = async (
 
 const planKey = (name: string, kind: string, group: string): string => `${name}\0${kind}\0${group}`;
 
+const exactPinSpec = (rangeSyntax: RangeSyntax, targetVersion: string): string | null => {
+  switch (rangeSyntax) {
+    case "npm": {
+      return targetVersion;
+    }
+    case "pep440":
+    case "poetry": {
+      return `==${targetVersion}`;
+    }
+    default: {
+      return null;
+    }
+  }
+};
+
+const buildPinnedManifestFiles = (
+  sandboxManager: SandboxPackageManager,
+  lockUpdates: readonly GroupItem[],
+  readFinalContent: (path: string) => string | undefined,
+): { path: string; contentBase64: string }[] => {
+  if (sandboxManager === "UV") {
+    return [];
+  }
+  const editsByFile = new Map<string, ManifestEdit[]>();
+  const seen = new Set<string>();
+  for (const update of lockUpdates) {
+    const { dependency, selection } = update;
+    const finalDeclared = selection.newDeclared;
+    const pinSpec = exactPinSpec(dependency.rangeSyntax, selection.targetVersion);
+    if (pinSpec === null) {
+      return [];
+    }
+    if (finalDeclared === pinSpec) {
+      continue;
+    }
+    if (dependency.span === null || readFinalContent(dependency.file) === undefined) {
+      return [];
+    }
+    const dedupeKey = `${dependency.file}\0${planKey(dependency.name, dependency.kind, dependency.group)}\0${finalDeclared}`;
+    if (seen.has(dedupeKey)) {
+      continue;
+    }
+    seen.add(dedupeKey);
+    const list = editsByFile.get(dependency.file) ?? [];
+    list.push({
+      name: dependency.name,
+      kind: dependency.kind,
+      group: dependency.group,
+      from: finalDeclared,
+      to: pinSpec,
+    });
+    editsByFile.set(dependency.file, list);
+  }
+  if (editsByFile.size === 0) {
+    return [];
+  }
+  const pinnedFiles: { path: string; contentBase64: string }[] = [];
+  for (const [file, fileEdits] of editsByFile) {
+    const finalText = readFinalContent(file);
+    if (finalText === undefined) {
+      return [];
+    }
+    try {
+      const pinnedText = rewriteManifestFile(file, finalText, fileEdits);
+      pinnedFiles.push({
+        path: file,
+        contentBase64: Buffer.from(pinnedText, "utf-8").toString("base64"),
+      });
+    } catch (error) {
+      if (isManifestRewriteError(error)) {
+        return [];
+      }
+      throw error;
+    }
+  }
+  return pinnedFiles;
+};
+
 const regenerateLockfiles = async (params: {
   job: Job<DepsUpdateJobData>;
   deps: DepsUpdateDeps;
@@ -748,6 +827,11 @@ const regenerateLockfiles = async (params: {
         ]),
       ).values(),
     ];
+    const pinnedFiles = buildPinnedManifestFiles(
+      sandboxManager,
+      lockUpdates,
+      (path) => changed.get(path) ?? small.get(path),
+    );
     const workdir = dirname(lockfilePath);
     let result: { path: string; text: string };
     try {
@@ -756,6 +840,7 @@ const regenerateLockfiles = async (params: {
           packageManager: sandboxManager,
           workdir,
           files,
+          ...(pinnedFiles.length > 0 ? { pinnedFiles } : {}),
           upgrade,
           lockfileOnly:
             project.rangeStrategy === "LOCKFILE_ONLY" ||

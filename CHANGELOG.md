@@ -5,6 +5,14 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.15] — 2026-12-17 — Exact-target lockfile pinning
+
+### Fixed
+
+- **Exact-target lockfile pinning (`packages/deps`, `apps/deps-sandbox`, `apps/deps-worker`)**:
+  - Added optional `pinnedFiles` to `lockRequestSchema` (`POST /v1/lock`) so `deps-worker` sends exact-pinned manifest overrides for `NPM`, `PNPM`, `BUN`, and `POETRY` when planned upgrades use ranges or `LOCKFILE_ONLY`.
+  - Updated `deps-sandbox` to run `install`/`lock` against `pinnedFiles` first, restore the intended `files` manifests, and run `install`/`lock` again so lockfiles no longer resolve past policy-filtered targets (such as `minReleaseAgeDays` or `maxUpdateLevel: PATCH`).
+
 ## [0.9.9.14] — 2026-12-17 — Dockerfile npm-global tracking & breaking-update overrides
 
 ### Upgrade notes

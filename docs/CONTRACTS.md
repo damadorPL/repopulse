@@ -87,7 +87,7 @@ Defined in `@repopulse/deps/sandbox-contract` (`packages/deps/src/sandbox-contra
 - **`GET` / `HEAD /health`** (no auth; other methods → `405`) → `200` `{ status: "ok", tools: { npm, pnpm, bun, uv, poetry } }`.
 - **`POST /v1/lock`**:
   - Header: `Authorization: Bearer <DEPS_SANDBOX_TOKEN>` (constant-time SHA-256 check).
-  - Body (≤ 30 MiB): `{ packageManager: "NPM" | "PNPM" | "BUN" | "UV" | "POETRY", workdir, files: { path, contentBase64 }[] (≤ 2,000), upgrade: { name, version }[], lockfileOnly, expectLockfile }`.
+  - Body (≤ 30 MiB): `{ packageManager: "NPM" | "PNPM" | "BUN" | "UV" | "POETRY", workdir, files: { path, contentBase64 }[] (≤ 2,000), pinnedFiles?: { path, contentBase64 }[] (≤ 2,000), upgrade: { name, version }[], lockfileOnly, expectLockfile }`.
   - Response (always matches `lockResponseSchema`): `{ ok: true, lockfile }` or `{ ok: false, code, stderrTail }`.
   - Protocol HTTP statuses: `400 BAD_REQUEST`, `401 UNAUTHORIZED`, `404` / `405 BAD_REQUEST` (unknown path / non-`POST` method), `413 TOO_LARGE`, `503 BUSY` (single active job at a time; includes `Retry-After: 10`), `500 INTERNAL`.
   - Job outcome HTTP status `200`: `ok: true`, or `ok: false` with `UNSUPPORTED_REGISTRY`, `UNSUPPORTED_TOOL_VERSION`, `TIMEOUT`, `COMMAND_FAILED`, `LOCKFILE_MISSING`, or oversized lockfile (`TOO_LARGE`).

@@ -39,6 +39,8 @@ See [../CONTRACTS.md](../CONTRACTS.md#sandbox-http-contract) for the full `POST 
 | `UV`     | `uv lock --upgrade-package <name>==<version> …`                                        | same                                                                                          | `uv.lock` `version = 1`                                         |
 | `POETRY` | `poetry --no-plugins --no-interaction --no-ansi lock`                                  | `poetry --no-plugins --no-interaction --no-ansi update --lock <names>`                        | `poetry.lock` `lock-version = "2.x"`                            |
 
+When `pinnedFiles` is provided (`NPM`, `PNPM`, `BUN`, `POETRY`), the sandbox writes those exact-pinned manifest overrides first, runs the manager's `install` / `lock` command to lock the planned target versions, restores the intended `files` manifests (replacing any symlinks), and runs `install` / `lock` again to sync lockfile specifiers and hashes without resolving newer in-range versions.
+
 ## Image, Hardening & Egress
 
 - Base image: `node:26-trixie-slim` (glibc required for Bun and uv binaries), Python 3.13, `tini` PID 1, unprivileged user `sandbox` (uid/gid `10001`), stripped of headers/docs/`apt` caches and flattened via `FROM scratch` (single OS rootfs layer + `WORKDIR /app` + single compiled `dist/` bundle layer, zero intermediate build layers or source/map files).
