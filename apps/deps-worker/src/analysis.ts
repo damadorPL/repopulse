@@ -580,7 +580,7 @@ export const analyzeProject = async (params: {
       detected,
       dependencies: list.map((dependency) => ({
         dependency,
-        ecosystem: detected.ecosystem,
+        ecosystem: dependency.ecosystem ?? detected.ecosystem,
         currentVersion: resolveCurrentVersion(
           detected,
           dependency,

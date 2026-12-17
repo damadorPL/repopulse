@@ -363,6 +363,7 @@ export const createFakePrisma = () => {
     ),
     dependencyUpdate: new FakeTable(
       () => ({
+        ecosystem: null,
         group: "",
         currentVersion: null,
         wantedVersion: null,

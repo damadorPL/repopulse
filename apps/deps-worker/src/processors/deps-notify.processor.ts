@@ -146,6 +146,7 @@ const loadDigestUpdates = async (
       where: { projectId: project.id, id: { in: [...updateIds] }, status: "OUTDATED" },
       select: {
         manifestId: true,
+        ecosystem: true,
         name: true,
         currentVersion: true,
         targetVersion: true,
@@ -173,7 +174,7 @@ const loadDigestUpdates = async (
         to: row.targetVersion,
         level: row.level,
         manifest: manifest.path,
-        ecosystem: manifest.ecosystem,
+        ecosystem: row.ecosystem ?? manifest.ecosystem,
       },
     ];
   });
@@ -216,7 +217,13 @@ const loadPrPayload = async (
       targetNames.length > 0
         ? prisma.dependencyUpdate.findMany({
             where: { projectId, name: { in: targetNames } },
-            select: { manifestId: true, name: true, currentVersion: true, level: true },
+            select: {
+              manifestId: true,
+              ecosystem: true,
+              name: true,
+              currentVersion: true,
+              level: true,
+            },
           })
         : [],
     ]);
@@ -231,7 +238,11 @@ const loadPrPayload = async (
         to: parsed.version,
         level: row?.level ?? null,
         manifest: parsed.manifestPath,
-        ...(manifest ? { ecosystem: manifest.ecosystem } : {}),
+        ...(row?.ecosystem
+          ? { ecosystem: row.ecosystem }
+          : manifest
+            ? { ecosystem: manifest.ecosystem }
+            : {}),
       });
     }
   }

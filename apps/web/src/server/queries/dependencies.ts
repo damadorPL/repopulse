@@ -159,6 +159,7 @@ const buildDependencyProjectListItems = (
     }[];
     updates?: {
       manifestId: string;
+      ecosystem?: DependencyEcosystem | null;
       name: string;
       currentVersion: string | null;
       targetVersion: string | null;
@@ -227,7 +228,7 @@ const buildDependencyProjectListItems = (
         return {
           manifestId: u.manifestId,
           manifestPath: manifest?.path ?? "",
-          ecosystem: manifest?.ecosystem ?? "NPM",
+          ecosystem: u.ecosystem ?? manifest?.ecosystem ?? "NPM",
           name: u.name,
           currentVersion: u.currentVersion,
           targetVersion: u.targetVersion,
@@ -304,6 +305,7 @@ const DEPENDENCY_PROJECT_LIST_SELECT = {
     orderBy: [{ name: "asc" as const }, { kind: "asc" as const }],
     select: {
       manifestId: true,
+      ecosystem: true,
       name: true,
       currentVersion: true,
       targetVersion: true,
@@ -563,7 +565,7 @@ export const getDependencyProject = async (
         id: u.id,
         manifestId: u.manifestId,
         manifestPath: manifest?.path ?? "",
-        ecosystem: manifest?.ecosystem ?? "NPM",
+        ecosystem: u.ecosystem ?? manifest?.ecosystem ?? "NPM",
         name: u.name,
         kind: u.kind,
         group: u.group,

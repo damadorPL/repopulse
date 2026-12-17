@@ -584,6 +584,8 @@ model DependencyUpdate {
   id               String                 @id @default(cuid())
   projectId        String
   manifestId       String
+  /// Overrides `manifest.ecosystem` when a manifest embeds another ecosystem (e.g. `npm install -g` in Dockerfile).
+  ecosystem        DependencyEcosystem?
   /// npm name or PEP 503-normalized PyPI name.
   name             String
   kind             DependencyKind

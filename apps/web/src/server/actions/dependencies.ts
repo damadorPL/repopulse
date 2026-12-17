@@ -287,6 +287,7 @@ const versionInRange = (
 
 interface StoredRow {
   id: string;
+  ecosystem?: DependencyEcosystem | null;
   name: string;
   targetVersion: string | null;
   latestVersion: string | null;
@@ -298,7 +299,8 @@ interface StoredRow {
  * `versions`, only when the version the row is about (its target, else its latest version) is in range.
  */
 const ruleCoversRow = (rule: IgnoreRuleValue, row: StoredRow): boolean => {
-  if (!ignorePatternMatches(rule.name, row.name, row.manifest.ecosystem)) {
+  const ecosystem = row.ecosystem ?? row.manifest.ecosystem;
+  if (!ignorePatternMatches(rule.name, row.name, ecosystem)) {
     return false;
   }
   if (rule.versions === undefined || rule.versions === "") {
@@ -307,7 +309,7 @@ const ruleCoversRow = (rule: IgnoreRuleValue, row: StoredRow): boolean => {
   const version = row.targetVersion ?? row.latestVersion;
   return (
     version !== null &&
-    versionInRange(row.manifest.ecosystem, row.manifest.packageManager, version, rule.versions)
+    versionInRange(ecosystem, row.manifest.packageManager, version, rule.versions)
   );
 };
 
@@ -327,6 +329,7 @@ const applyIgnoreRules = async (
     where: { projectId, status: { notIn: ["IGNORED", "UNSUPPORTED_SOURCE"] } },
     select: {
       id: true,
+      ecosystem: true,
       name: true,
       targetVersion: true,
       latestVersion: true,
@@ -1248,6 +1251,7 @@ const loadPrOwnedProject = async (userId: string, projectId: string) => {
       updates: {
         where: { status: "OUTDATED" },
         select: {
+          ecosystem: true,
           name: true,
           level: true,
           manifest: {
@@ -1290,7 +1294,7 @@ const loadPrOwnedProject = async (userId: string, projectId: string) => {
 
   const groups = groupUpdates(
     project.updates.map((u) => ({
-      ecosystem: u.manifest.ecosystem,
+      ecosystem: u.ecosystem ?? u.manifest.ecosystem,
       name: u.name,
       manifestPath: u.manifest.path,
       level: u.level,

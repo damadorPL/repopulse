@@ -272,7 +272,7 @@ export const OutdatedTable = ({
   const [filters, setFilters] = useState<UpdateTableFilters>({});
   const deferredFilters = useDeferredValue(filters);
   const tracked = new Set(trackedFullNames);
-  const ecosystems = [...new Set(manifests.map((m) => m.ecosystem))];
+  const ecosystems = [...new Set(rows.map((r) => r.ecosystem))];
   const shown = filterUpdateRows(rows, deferredFilters);
   const byManifest = manifests
     .map((manifest) => ({

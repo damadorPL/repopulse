@@ -255,4 +255,90 @@ describe("detection & planning for DOCKER and GITHUB_ACTIONS", () => {
       newDeclared: "v7",
     });
   });
+
+  it("parses and rewrites RUN npm install -g packages in Dockerfiles", () => {
+    const dockerfile = [
+      "FROM node:26-trixie-slim AS base",
+      "RUN npm install -g --no-audit --no-fund pnpm@12.29.0 turbo@2.11.15",
+      "RUN apt-get update && npm i --global \\",
+      "    @scope/cli@^1.2.0 \\",
+      "    corepack \\",
+      "    eslint@latest",
+      "",
+    ].join("\n");
+
+    const parsed = parseDockerfile(dockerfile, "Dockerfile");
+    expect(
+      parsed.dependencies.map((d) => ({
+        ecosystem: d.ecosystem ?? "DOCKER",
+        name: d.name,
+        group: d.group,
+        declared: d.declared,
+        rangeSyntax: d.rangeSyntax,
+        supported: d.supported,
+      })),
+    ).toStrictEqual([
+      {
+        ecosystem: "DOCKER",
+        name: "node",
+        group: "base",
+        declared: "26-trixie-slim",
+        rangeSyntax: "docker",
+        supported: true,
+      },
+      {
+        ecosystem: "NPM",
+        name: "pnpm",
+        group: "npm-global",
+        declared: "12.29.0",
+        rangeSyntax: "npm",
+        supported: true,
+      },
+      {
+        ecosystem: "NPM",
+        name: "turbo",
+        group: "npm-global",
+        declared: "2.11.15",
+        rangeSyntax: "npm",
+        supported: true,
+      },
+      {
+        ecosystem: "NPM",
+        name: "@scope/cli",
+        group: "npm-global",
+        declared: "^1.2.0",
+        rangeSyntax: "npm",
+        supported: true,
+      },
+      {
+        ecosystem: "NPM",
+        name: "eslint",
+        group: "npm-global",
+        declared: "latest",
+        rangeSyntax: "npm",
+        supported: false,
+      },
+    ]);
+
+    const rewritten = rewriteDockerfile(
+      dockerfile,
+      [
+        { name: "pnpm", kind: "PROD", group: "npm-global", from: "12.29.0", to: "12.30.0" },
+        { name: "turbo", kind: "PROD", group: "npm-global", from: "2.11.15", to: "2.12.0" },
+        { name: "@scope/cli", kind: "PROD", group: "npm-global", from: "^1.2.0", to: "^1.3.0" },
+      ],
+      "Dockerfile",
+    );
+    expect(rewritten).toBe(
+      [
+        "FROM node:26-trixie-slim AS base",
+        "RUN npm install -g --no-audit --no-fund pnpm@12.30.0 turbo@2.12.0",
+        "RUN apt-get update && npm i --global \\",
+        "    @scope/cli@^1.3.0 \\",
+        "    corepack \\",
+        "    eslint@latest",
+        "",
+      ].join("\n"),
+    );
+  });
 });

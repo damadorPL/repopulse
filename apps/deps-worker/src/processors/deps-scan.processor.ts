@@ -177,6 +177,7 @@ const fetchWithFallback = async (
 };
 
 interface RowData {
+  ecosystem: "NPM" | "PYPI" | "DOCKER" | "GITHUB_ACTIONS" | null;
   declared: string;
   currentVersion: string | null;
   wantedVersion: string | null;
@@ -194,6 +195,7 @@ const rowData = (planned: PlannedDependency): RowData | null => {
     return null;
   }
   return {
+    ecosystem: planned.ecosystem,
     declared: dependency.declared,
     currentVersion: planned.currentVersion,
     wantedVersion: selection.wantedVersion,
@@ -238,6 +240,7 @@ const rowChanged = (
   existing: RowData & { firstSeenAt: Date; notifiedAt: Date | null },
   next: RowData,
 ): boolean =>
+  existing.ecosystem !== next.ecosystem ||
   existing.declared !== next.declared ||
   existing.currentVersion !== next.currentVersion ||
   existing.wantedVersion !== next.wantedVersion ||
@@ -940,6 +943,7 @@ export const processDepsScan = async (
       select: {
         id: true,
         manifestId: true,
+        ecosystem: true,
         name: true,
         targetVersion: true,
         level: true,
@@ -1176,7 +1180,7 @@ const refreshPullRequests = async (
 
 type OutdatedScanRow = Pick<
   Awaited<ReturnType<PrismaClient["dependencyUpdate"]["findMany"]>>[number],
-  "id" | "manifestId" | "name" | "targetVersion" | "level" | "notifiedAt"
+  "id" | "manifestId" | "ecosystem" | "name" | "targetVersion" | "level" | "notifiedAt"
 >;
 
 /**
@@ -1321,7 +1325,7 @@ const queueAutoUpdates = async (
     }
     return [
       {
-        ecosystem: manifest.ecosystem,
+        ecosystem: row.ecosystem ?? manifest.ecosystem,
         name: row.name,
         manifestPath: manifest.path,
         level: row.level,

@@ -5,6 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Dockerfile `RUN npm install -g` tracking (`packages/db`, `packages/deps`, `apps/deps-worker`, `apps/web`)**:
+  - Added optional `DependencyUpdate.ecosystem` column (migration `20261217190000_dependency_update_ecosystem`) so manifests can embed dependencies from another ecosystem.
+  - Extended `parseDockerfile` / `rewriteDockerfile` to parse and update `RUN npm install -g` / `npm i --global` pinned packages (including multi-line continuations, `&&` chains, scoped packages, and `ARG` substitutions) under `NPM` with group `npm-global`.
+
 ### Fixed
 
 - **Access control & security hardening (`apps/web`, `packages/github`, `packages/deps`, `apps/deps-worker`)**:

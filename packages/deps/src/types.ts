@@ -42,6 +42,8 @@ export interface TextSpan {
 
 /** One direct dependency as declared in a manifest. */
 export interface ParsedDependency {
+  /** Overrides `manifest.ecosystem` when a manifest embeds another ecosystem (e.g. `npm install -g` in Dockerfile). */
+  ecosystem?: DependencyEcosystem;
   /** npm name as written, or the PEP 503-normalized PyPI name. */
   name: string;
   /** The name exactly as written in the file. */

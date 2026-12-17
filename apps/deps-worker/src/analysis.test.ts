@@ -779,4 +779,27 @@ describe("snapshot reader, lockCache, truncated trees, capDependencies, and pars
     );
     expect(privateCatalog?.dependencies.every((d) => !d.dependency.supported)).toBeTruthy();
   });
+
+  it("assigns NPM ecosystem to RUN npm install -g dependencies inside a Dockerfile", async () => {
+    const analysis = await analyze({
+      Dockerfile: [
+        "FROM node:26-trixie-slim AS base",
+        "RUN npm install -g --no-audit --no-fund pnpm@12.29.0 turbo@2.11.15",
+        "",
+      ].join("\n"),
+    });
+    const manifest = analysis.manifests.find((m) => m.detected.path === "Dockerfile");
+    expect(manifest?.detected.ecosystem).toBe("DOCKER");
+    expect(
+      manifest?.dependencies.map((d) => ({
+        name: d.dependency.name,
+        ecosystem: d.ecosystem,
+        declared: d.dependency.declared,
+      })),
+    ).toStrictEqual([
+      { name: "node", ecosystem: "DOCKER", declared: "26-trixie-slim" },
+      { name: "pnpm", ecosystem: "NPM", declared: "12.29.0" },
+      { name: "turbo", ecosystem: "NPM", declared: "2.11.15" },
+    ]);
+  });
 });
