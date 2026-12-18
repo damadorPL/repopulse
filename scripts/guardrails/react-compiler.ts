@@ -72,35 +72,28 @@ const resolveAnchorPkg = (repoRoot: string): string => {
   return path.resolve(import.meta.dirname, "../../apps/web/package.json");
 };
 
-const loadCompilerTools = (repoRoot: string): LoadedCompilerTools => {
-  const anchorPkg = resolveAnchorPkg(repoRoot);
-  const cached = TOOL_CACHE.get(anchorPkg);
-  if (cached) {
-    return cached;
-  }
+const loadCompilerTools = (repoRoot: string): LoadedCompilerTools =>
+  TOOL_CACHE.getOrInsertComputed(resolveAnchorPkg(repoRoot), (anchorPkg) => {
+    const req = createRequire(anchorPkg);
+    const loadedBabel: unknown = req("next/dist/compiled/babel/core");
+    const loadedPluginModule: unknown = req("babel-plugin-react-compiler");
 
-  const req = createRequire(anchorPkg);
-  const loadedBabel: unknown = req("next/dist/compiled/babel/core");
-  const loadedPluginModule: unknown = req("babel-plugin-react-compiler");
+    if (!isRecord(loadedBabel) || typeof loadedBabel.transformSync !== "function") {
+      throw new Error("Could not load Babel core from apps/web.");
+    }
+    const compilerPlugin =
+      isRecord(loadedPluginModule) && "default" in loadedPluginModule
+        ? loadedPluginModule.default
+        : loadedPluginModule;
+    if (compilerPlugin === undefined || compilerPlugin === null) {
+      throw new Error("Could not load babel-plugin-react-compiler from apps/web.");
+    }
 
-  if (!isRecord(loadedBabel) || typeof loadedBabel.transformSync !== "function") {
-    throw new Error("Could not load Babel core from apps/web.");
-  }
-  const compilerPlugin =
-    isRecord(loadedPluginModule) && "default" in loadedPluginModule
-      ? loadedPluginModule.default
-      : loadedPluginModule;
-  if (compilerPlugin === undefined || compilerPlugin === null) {
-    throw new Error("Could not load babel-plugin-react-compiler from apps/web.");
-  }
-
-  const tools: LoadedCompilerTools = {
-    babel: loadedBabel as unknown as BabelCore,
-    compilerPlugin,
-  };
-  TOOL_CACHE.set(anchorPkg, tools);
-  return tools;
-};
+    return {
+      babel: loadedBabel as unknown as BabelCore,
+      compilerPlugin,
+    };
+  });
 
 const extractDiagnosticInfo = (event: CompilerLoggerEvent): { line: number; message: string } => {
   const detail = event.detail;
@@ -205,7 +198,7 @@ export const checkReactCompilerClean = (input: {
     ) {
       return violations;
     }
-    const message = error instanceof Error ? error.message : String(error);
+    const message = Error.isError(error) ? error.message : String(error);
     violations.push({
       ruleId: "react/compiler-clean",
       severity: "error",

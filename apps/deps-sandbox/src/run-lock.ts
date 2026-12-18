@@ -273,7 +273,14 @@ export interface PreparedFiles {
   registries: string[];
 }
 
-const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/u;
+const decodeStrictBase64 = (encoded: string): Buffer => {
+  try {
+    const bytes = Uint8Array.fromBase64(encoded, { lastChunkHandling: "strict" });
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  } catch {
+    throw new LockJobError("BAD_REQUEST", "file content is not valid base64");
+  }
+};
 
 /** Decode the uploaded files, drop risky config and directories, and collect custom registry settings. */
 export const prepareFiles = (
@@ -282,9 +289,7 @@ export const prepareFiles = (
   const out: PreparedFiles = { files: [], stripped: [], registries: [] };
   const seen = new Set<string>();
   for (const file of files) {
-    if (file.contentBase64.length % 4 !== 0 || !BASE64.test(file.contentBase64)) {
-      throw new LockJobError("BAD_REQUEST", "file content is not valid base64");
-    }
+    const content = decodeStrictBase64(file.contentBase64);
     if (seen.has(file.path)) {
       throw new LockJobError("BAD_REQUEST", "duplicate file path");
     }
@@ -292,7 +297,6 @@ export const prepareFiles = (
 
     const segments = file.path.split("/");
     const basename = segments.at(-1) ?? file.path;
-    const content = Buffer.from(file.contentBase64, "base64");
     if (segments.some((segment) => STRIPPED_SEGMENTS.has(segment))) {
       out.stripped.push(file.path);
       continue;
@@ -596,7 +600,7 @@ const runStep = async (run: StepRun): Promise<StepOutcome> => {
       detached: process.platform !== "win32",
     });
   } catch (error) {
-    return { kind: "spawn-error", message: error instanceof Error ? error.message : String(error) };
+    return { kind: "spawn-error", message: Error.isError(error) ? error.message : String(error) };
   }
 
   const { promise, resolve } = Promise.withResolvers<StepOutcome>();

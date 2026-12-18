@@ -351,7 +351,7 @@ const deliverNotification = async (params: {
     }
     log.warn(
       { ...ctx, attempt: job.attemptsMade + 1, maxAttempts: job.opts.attempts ?? 1, err: error },
-      `${label}: attempt ${job.attemptsMade + 1}/${job.opts.attempts ?? 1} failed: ${error instanceof Error ? error.message : String(error)}`,
+      `${label}: attempt ${job.attemptsMade + 1}/${job.opts.attempts ?? 1} failed: ${Error.isError(error) ? error.message : String(error)}`,
     );
     throw error;
   }

@@ -42,7 +42,7 @@ export const createRedisRegistryCache = (redis: CacheRedis): RegistryCache => ({
       };
     } catch (error) {
       log.warn(
-        `registry cache read failed for ${key}: ${error instanceof Error ? error.message : String(error)}`,
+        `registry cache read failed for ${key}: ${Error.isError(error) ? error.message : String(error)}`,
       );
       return null;
     }
@@ -52,7 +52,7 @@ export const createRedisRegistryCache = (redis: CacheRedis): RegistryCache => ({
       await redis.set(key, JSON.stringify(entry), "PX", Math.max(1, Math.round(retentionMs)));
     } catch (error) {
       log.warn(
-        `registry cache write failed for ${key}: ${error instanceof Error ? error.message : String(error)}`,
+        `registry cache write failed for ${key}: ${Error.isError(error) ? error.message : String(error)}`,
       );
     }
   },

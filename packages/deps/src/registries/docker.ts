@@ -93,7 +93,7 @@ const fetchGhcrImage = async (
     throw new RegistryUnavailableError(
       "docker",
       null,
-      `ghcr.io token error for ${repo}: ${error instanceof Error ? error.message : String(error)}`,
+      `ghcr.io token error for ${repo}: ${Error.isError(error) ? error.message : String(error)}`,
     );
   }
   if (tokenRes.status === 404) {
@@ -125,7 +125,7 @@ const fetchGhcrImage = async (
     throw new RegistryUnavailableError(
       "docker",
       null,
-      `ghcr.io tags error for ${repo}: ${error instanceof Error ? error.message : String(error)}`,
+      `ghcr.io tags error for ${repo}: ${Error.isError(error) ? error.message : String(error)}`,
     );
   }
   if (tagsRes.status === 404) {

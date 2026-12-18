@@ -325,11 +325,7 @@ export const applyRegistryPolicy = <T extends ParsedDependency>(params: {
     }
     const file = basename(path);
     const family = policyFamily(params.ecosystem, file);
-    let policy = policies.get(family);
-    if (!policy) {
-      policy = emptyPolicy();
-      policies.set(family, policy);
-    }
+    const policy = policies.getOrInsertComputed(family, emptyPolicy);
     const text = params.files.get(path);
     if (text === undefined || text === null) {
       policy.unreadable = true;

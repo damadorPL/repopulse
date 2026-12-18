@@ -158,7 +158,7 @@ export const rewriteRequirements = (
           throw new ManifestRewriteError(
             "INVALID_VALUE",
             path,
-            error instanceof Error ? error.message : String(error),
+            Error.isError(error) ? error.message : String(error),
           );
         }
         replacements.push(hashBlock(text, dependency, hashes));

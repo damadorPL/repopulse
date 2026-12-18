@@ -284,7 +284,7 @@ export const createGuardedLookup =
         addresses = await resolveGuardedAddresses(hostname, options.family, policy, resolveAll);
       } catch (error) {
         // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Forwarding error to Node net LookupFunction callback.
-        callback(error instanceof Error ? error : new Error(String(error)), "", 0);
+        callback(Error.isError(error) ? error : new Error(String(error)), "", 0);
         return;
       }
       if (options.all === true) {

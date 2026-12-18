@@ -108,7 +108,7 @@ export const bootstrapAppRole = async (
     pgStatStatements = false;
     console.warn(
       "[db-bootstrap] Could not enable pg_stat_statements (continuing):",
-      error instanceof Error ? error.message : error,
+      Error.isError(error) ? error.message : error,
     );
   }
 

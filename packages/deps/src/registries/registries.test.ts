@@ -555,7 +555,7 @@ describe("helpers", () => {
       const { promise, reject } = Promise.withResolvers<Response>();
       init?.signal?.addEventListener("abort", () => {
         const reason: unknown = init.signal?.reason;
-        reject(reason instanceof Error ? reason : new DOMException("Timed out", "TimeoutError"));
+        reject(Error.isError(reason) ? reason : new DOMException("Timed out", "TimeoutError"));
       });
       return await promise;
     });

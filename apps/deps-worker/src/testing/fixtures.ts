@@ -27,7 +27,7 @@ export const version = (
 export const fakeRegistry = (packages: Record<string, RegistryVersion[] | Error>) =>
   vi.fn(async (ecosystem: DependencyEcosystem, name: string): Promise<RegistryLookup> => {
     const entry = packages[`${ecosystem}:${name}`];
-    if (entry instanceof Error) {
+    if (Error.isError(entry)) {
       throw entry;
     }
     if (!entry) {

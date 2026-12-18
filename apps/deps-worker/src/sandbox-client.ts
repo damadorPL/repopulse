@@ -134,7 +134,7 @@ export const createSandboxClient = (options: SandboxClientOptions): SandboxClien
           throw error;
         }
         const timedOut =
-          error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+          Error.isError(error) && (error.name === "TimeoutError" || error.name === "AbortError");
         throw new SandboxUnavailableError(
           timedOut
             ? "The lockfile sandbox did not answer in time."

@@ -47,7 +47,7 @@ const parsePackageJsonObject = (
   } catch (error) {
     throw new ManifestParseError(
       path,
-      `invalid JSON (${error instanceof Error ? error.message : String(error)})`,
+      `invalid JSON (${Error.isError(error) ? error.message : String(error)})`,
     );
   }
   if (!isRecord(data)) {

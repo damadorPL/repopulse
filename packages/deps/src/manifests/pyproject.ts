@@ -299,7 +299,7 @@ export const parsePyproject = (text: string, path = "pyproject.toml"): Pyproject
   } catch (error) {
     throw new ManifestParseError(
       path,
-      `invalid TOML (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`,
+      `invalid TOML (${Error.isError(error) ? error.message.split("\n")[0] : String(error)})`,
     );
   }
   const warnings: string[] = [];

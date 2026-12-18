@@ -673,7 +673,7 @@ const handleScanCatch = async (params: {
   }
   log.warn(
     { ...ctx, attempt: job.attemptsMade + 1, maxAttempts: job.opts.attempts ?? 1, err: error },
-    `${project.fullName}: attempt ${job.attemptsMade + 1}/${job.opts.attempts ?? 1} failed: ${error instanceof Error ? error.message : String(error)}`,
+    `${project.fullName}: attempt ${job.attemptsMade + 1}/${job.opts.attempts ?? 1} failed: ${Error.isError(error) ? error.message : String(error)}`,
   );
   throw error;
 };
@@ -1159,7 +1159,7 @@ const refreshPullRequests = async (
       } catch (error) {
         log.warn(
           { queue: DEPS_QUEUE_NAMES.scan, projectId: project.id, prNumber: pr.number, err: error },
-          `${project.fullName}: could not refresh PR #${pr.number}: ${error instanceof Error ? error.message : String(error)}`,
+          `${project.fullName}: could not refresh PR #${pr.number}: ${Error.isError(error) ? error.message : String(error)}`,
         );
         return null;
       }

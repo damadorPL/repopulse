@@ -274,7 +274,7 @@ if (isDirectExecution(import.meta.url)) {
     const { exitCode } = runVerify(options);
     process.exit(exitCode);
   } catch (error) {
-    console.error(`[verify] ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`[verify] ${Error.isError(error) ? error.message : String(error)}`);
     process.exit(2);
   }
 }

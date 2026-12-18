@@ -404,7 +404,7 @@ export const createSandboxServer = (options: SandboxServerOptions): SandboxServe
     } catch (error: unknown) {
       log.error(
         { err: error },
-        `unexpected handler error: ${error instanceof Error ? error.message : String(error)}`,
+        `unexpected handler error: ${Error.isError(error) ? error.message : String(error)}`,
       );
       if (res.headersSent) {
         res.end();

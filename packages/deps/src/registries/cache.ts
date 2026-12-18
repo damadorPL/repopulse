@@ -136,13 +136,11 @@ const getSignalId = (signal: AbortSignal | undefined): number => {
   if (!signal) {
     return 0;
   }
-  let id = signalIds.get(signal);
-  if (id === undefined) {
-    id = nextSignalId;
+  return signalIds.getOrInsertComputed(signal, () => {
+    const id = nextSignalId;
     nextSignalId += 1;
-    signalIds.set(signal, id);
-  }
-  return id;
+    return id;
+  });
 };
 
 const cancelResponseBody = async (response: Response): Promise<void> => {
@@ -231,7 +229,7 @@ const readAndDeriveResponse = async (
     throw new RegistryUnavailableError(
       registry,
       response.status,
-      `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
+      `${registry} registry sent an unreadable response for ${url} (${Error.isError(error) ? error.message : String(error)})`,
     );
   }
   try {
@@ -240,7 +238,7 @@ const readAndDeriveResponse = async (
     throw new RegistryUnavailableError(
       registry,
       response.status,
-      `${registry} registry sent an unreadable response for ${url} (${error instanceof Error ? error.message : String(error)})`,
+      `${registry} registry sent an unreadable response for ${url} (${Error.isError(error) ? error.message : String(error)})`,
     );
   }
 };
@@ -278,7 +276,7 @@ const executeCachedFetch = async (params: {
     throw new RegistryUnavailableError(
       registry,
       null,
-      `${registry} registry unreachable for ${url}: ${error instanceof Error ? error.message : String(error)}`,
+      `${registry} registry unreachable for ${url}: ${Error.isError(error) ? error.message : String(error)}`,
     );
   }
 
@@ -369,11 +367,7 @@ export const cachedGet = async (params: {
   }
 
   const scope: object = options.cache ?? options.fetch;
-  let inFlight = inFlightByScope.get(scope);
-  if (!inFlight) {
-    inFlight = new Map();
-    inFlightByScope.set(scope, inFlight);
-  }
+  const inFlight = inFlightByScope.getOrInsertComputed(scope, () => new Map());
   const flightKey = `${getSignalId(options.signal)}\0${key}\0${url}\0${accept}\0${ttl}`;
   const existing = inFlight.get(flightKey);
   if (existing) {

@@ -5,6 +5,15 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.16] — 2026-12-18 — TypeScript 7.1 & ES2026 adoption
+
+### Changed
+
+- **TypeScript 7.1 & ES2026 (`pnpm-workspace.yaml`, `package.json`, `@repopulse/tsconfig`, `scripts/`)**:
+  - Upgraded `typescript` to `7.1.2` and `oxlint-tsgolint` to `7.1.2000` (with a temporary `minimumReleaseAgeExclude` entry in `pnpm-workspace.yaml` to be removed after `2026-12-19`).
+  - Upgraded `@repopulse/tsconfig` (`base.json` and `nextjs.json`) from `ES2025` to `ES2026`.
+  - Adopted ES2026 standard library APIs across Node workspaces and `scripts/`: `Map`/`WeakMap.prototype.getOrInsertComputed`, strict `Uint8Array.fromBase64` decoding in `apps/deps-sandbox`, and `Error.isError` instead of `instanceof Error`.
+
 ## [0.9.9.15] — 2026-12-17 — Exact-target lockfile pinning
 
 ### Fixed

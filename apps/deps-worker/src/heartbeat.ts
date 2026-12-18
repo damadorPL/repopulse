@@ -44,7 +44,7 @@ export const startHeartbeat = (
     } catch (error: unknown) {
       heartbeatLog.warn(
         { err: error },
-        `could not write the heartbeat: ${error instanceof Error ? error.message : String(error)}`,
+        `could not write the heartbeat: ${Error.isError(error) ? error.message : String(error)}`,
       );
     }
   };

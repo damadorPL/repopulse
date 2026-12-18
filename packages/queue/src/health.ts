@@ -55,7 +55,7 @@ const withTimeout = async <T>(promise: Promise<T>, ms: number, label: string): P
 
 const formatError = (err: unknown): string =>
   // Collapse Prisma's multi-line messages into a single log line.
-  (err instanceof Error ? err.message : String(err)).replaceAll(/\s+/gu, " ").trim();
+  (Error.isError(err) ? err.message : String(err)).replaceAll(/\s+/gu, " ").trim();
 
 export const checkDatabase = async (pingDb: () => Promise<unknown>): Promise<CheckResult> => {
   try {

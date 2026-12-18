@@ -248,7 +248,7 @@ export const processNotification = async (
         maxAttempts: attempts,
         err: error,
       },
-      `${label}: attempt ${job.attemptsMade + 1}/${attempts} failed: ${error instanceof Error ? error.message : String(error)}`,
+      `${label}: attempt ${job.attemptsMade + 1}/${attempts} failed: ${Error.isError(error) ? error.message : String(error)}`,
     );
     throw error;
   }

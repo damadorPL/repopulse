@@ -168,7 +168,7 @@ const main = async (): Promise<void> => {
     await prisma.$connect();
     log.info("database connection established");
   } catch (error) {
-    log.error("initial database connection failed", error instanceof Error ? error.message : error);
+    log.error("initial database connection failed", Error.isError(error) ? error.message : error);
   }
 
   const redisUrl = process.env.REDIS_URL;

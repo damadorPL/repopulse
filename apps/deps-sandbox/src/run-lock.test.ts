@@ -220,6 +220,8 @@ describe(prepareFiles, () => {
 
   it("rejects invalid base64 and duplicate paths", () => {
     expect(() => prepareFiles([{ path: "a", contentBase64: "!!!" }])).toThrow(/base64/u);
+    expect(() => prepareFiles([{ path: "a", contentBase64: "aGVsbG8" }])).toThrow(/base64/u);
+    expect(() => prepareFiles([{ path: "a", contentBase64: "aGVsbG9=" }])).toThrow(/base64/u);
     expect(() => prepareFiles([file("a", "1"), file("a", "2")])).toThrow(/duplicate/u);
   });
 });

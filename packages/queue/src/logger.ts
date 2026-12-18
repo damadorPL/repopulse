@@ -17,7 +17,7 @@ export interface CreateLoggerOptions {
 }
 
 export const errorMessage = (err: unknown): string =>
-  err instanceof Error ? (err.stack ?? err.message) : String(err);
+  Error.isError(err) ? (err.stack ?? err.message) : String(err);
 
 const resolveLogLevel = (override?: string): string =>
   override ?? process.env.LOG_LEVEL ?? (process.env.NODE_ENV === "test" ? "silent" : "info");

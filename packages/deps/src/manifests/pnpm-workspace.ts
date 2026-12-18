@@ -202,7 +202,7 @@ export const parsePnpmWorkspace = (
   } catch (error) {
     throw new ManifestParseError(
       path,
-      `invalid YAML (${error instanceof Error ? error.message.split("\n")[0] : String(error)})`,
+      `invalid YAML (${Error.isError(error) ? error.message.split("\n")[0] : String(error)})`,
     );
   }
   if (doc.contents === null || (isScalar(doc.contents) && doc.contents.value === null)) {

@@ -84,12 +84,7 @@ export const prepareYarnLock = (text: string, path = "yarn.lock"): PreparedLockf
       if (!parts || /^(?:workspace|patch|portal|link|file|git|https?):/u.test(parts.range)) {
         continue;
       }
-      let set = byName.get(parts.name);
-      if (!set) {
-        set = new Set<string>();
-        byName.set(parts.name, set);
-      }
-      set.add(version);
+      byName.getOrInsertComputed(parts.name, () => new Set<string>()).add(version);
     }
 
     return {

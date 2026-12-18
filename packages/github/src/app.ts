@@ -235,7 +235,7 @@ export const rethrowAppError: (error: unknown, notFound?: () => never) => never 
     if (error.status === 404 && notFound) {
       notFound();
     }
-    if (error instanceof Error) {
+    if (Error.isError(error)) {
       throw error;
     }
     throw Object.assign(new Error(`GitHub HTTP error ${error.status}`), error);
