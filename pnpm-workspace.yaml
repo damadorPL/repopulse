@@ -22,11 +22,6 @@ strictDepBuilds: true
 blockExoticSubdeps: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
-  # Temporary (<24h release age); remove after 2026-12-19.
-  - "typescript@7.1.2"
-  - "@typescript/typescript-*"
-  - "oxlint-tsgolint@7.1.2000"
-  - "@oxlint-tsgolint/*"
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true

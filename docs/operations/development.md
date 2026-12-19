@@ -1,6 +1,6 @@
 # Development
 
-> **Summary:** pnpm 12 (`pnpm@12.29.0`) + Turborepo monorepo on Node >= 26. Local PostgreSQL 19 and Redis 8 run in Docker (`docker-compose.dev.yml`); apps run on the host with `pnpm dev`. Before finishing any change, verify with `pnpm verify` (supports `--fix` [runs `pnpm format` before checks, unlike `pnpm fix` which runs `oxlint --fix . && oxfmt .`], `--skip-build`, `--fail-fast`, and `--only <steps>`).
+> **Summary:** pnpm 12 (`pnpm@12.30.1`) + Turborepo monorepo on Node >= 26. Local PostgreSQL 19 and Redis 8 run in Docker (`docker-compose.dev.yml`); apps run on the host with `pnpm dev`. Before finishing any change, verify with `pnpm verify` (supports `--fix` [runs `pnpm format` before checks, unlike `pnpm fix` which runs `oxlint --fix . && oxfmt .`], `--skip-build`, `--fail-fast`, and `--only <steps>`).
 >
 > **Related Docs:** [../CODING_STANDARDS.md](../CODING_STANDARDS.md) · [./configuration.md](./configuration.md) · [./deployment.md](./deployment.md)
 
