@@ -5,6 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Security
+
+- **Docker tag parser ReDoS fix (`packages/deps`)**:
+  - Replaced backtracking regexes in `packages/deps/src/versions/docker.ts` (`DOCKER_TAG_CORE_RE` and `PRERELEASE_PREFIX_RE`) with strictly linear-time patterns, resolving CodeQL alerts #21–#24 (`js/redos` and `js/polynomial-redos`).
+  - Added unit and ReDoS regression tests in `packages/deps/src/versions/docker.test.ts`.
+
 ## [0.9.9.16] — 2026-12-18 — TypeScript 7.1 & ES2026 adoption
 
 ### Changed

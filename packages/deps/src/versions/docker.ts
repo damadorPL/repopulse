@@ -10,10 +10,10 @@ export interface ParsedDockerTag {
   variant: string;
 }
 
-const DOCKER_TAG_RE =
-  /^(?<v>v)?(?<major>\d+)(?:\.(?<minor>\d+)(?:\.(?<patch>\d+))?)?(?<pre>-(?:alpha|beta|rc|dev|preview)(?:[.-]?\d+)*)?(?<variant>-[a-z0-9._-]+)?$/iu;
+const DOCKER_TAG_CORE_RE =
+  /^(?<v>v)?(?<major>\d+)(?:\.(?<minor>\d+)(?:\.(?<patch>\d+))?)?(?<suffix>-[a-z0-9._-]+)?$/iu;
 
-const PRERELEASE_PREFIX_RE = /^(?<pre>-(?:alpha|beta|rc|dev|preview)(?:[.-]?\d+)*)(?<rest>.*)$/iu;
+const PRERELEASE_PREFIX_RE = /^-(?:alpha|beta|rc|dev|preview)\d*(?:[.-]\d+)*/iu;
 
 /** Parses a versioned Docker tag (e.g. `0.13.17`, `19-alpine`, `26-trixie-slim`, `v1.2.3-rc.1-alpine`). */
 export const parseDockerTag = (tag: string): ParsedDockerTag | null => {
@@ -21,7 +21,7 @@ export const parseDockerTag = (tag: string): ParsedDockerTag | null => {
   if (!trimmed) {
     return null;
   }
-  const match = DOCKER_TAG_RE.exec(trimmed);
+  const match = DOCKER_TAG_CORE_RE.exec(trimmed);
   if (!match?.groups) {
     return null;
   }
@@ -44,13 +44,13 @@ export const parseDockerTag = (tag: string): ParsedDockerTag | null => {
   // Reject huge numeric strings like YYYYMMDD dates? Actually dates like 20261216 are valid integers,
   // but single-segment tags > 10000 without variant are usually dates/SHAs. Keep <= 99999.
   const precision: 1 | 2 | 3 = patchStr !== undefined ? 3 : minorStr !== undefined ? 2 : 1;
-  let prerelease = match.groups.pre ?? null;
-  let variant = match.groups.variant ?? "";
-  if (prerelease === null && variant !== "") {
+  let prerelease: string | null = null;
+  let variant = match.groups.suffix ?? "";
+  if (variant !== "") {
     const preMatch = PRERELEASE_PREFIX_RE.exec(variant);
-    if (preMatch?.groups) {
-      prerelease = preMatch.groups.pre ?? null;
-      variant = preMatch.groups.rest ?? "";
+    if (preMatch) {
+      prerelease = preMatch[0];
+      variant = variant.slice(prerelease.length);
     }
   }
   return {
