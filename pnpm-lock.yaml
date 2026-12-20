@@ -190,8 +190,8 @@ catalogs:
       specifier: 7.8.0
       version: 7.8.0
     bullmq:
-      specifier: 6.7.16
-      version: 6.7.16
+      specifier: 6.9.0
+      version: 6.9.0
     ioredis:
       specifier: 6.2.0
       version: 6.2.0
@@ -298,7 +298,7 @@ importers:
         version: link:../../packages/queue
       bullmq:
         specifier: 'catalog:'
-        version: 6.7.16(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.0(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -441,7 +441,7 @@ importers:
         version: link:../../packages/queue
       bullmq:
         specifier: 'catalog:'
-        version: 6.7.16(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.0(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -572,7 +572,7 @@ importers:
     dependencies:
       bullmq:
         specifier: 'catalog:'
-        version: 6.7.16(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.0(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -3052,8 +3052,8 @@ packages:
   bottleneck@2.19.5:
     resolution: {integrity: sha512-VHiNCbI1lKdl44tGrhNfU3lup0Tj/ZBMJB5/2ZbNXRCPuRCO7ed2mgcK4r17y+KB2EfuYuRaVlwNbAeaWGSpbw==}
 
-  bullmq@6.7.16:
-    resolution: {integrity: sha512-No/4SifaI6rMsPj3WAt3chR+kAfAto7EHq5htyxqzXUpxPv4aLurCQA3igus0D/3hIvrzaey2GsuYZuT5Bg97A==}
+  bullmq@6.9.0:
+    resolution: {integrity: sha512-35XNWLoMXQkORu/LXpVGjHzs/TMkCNaDtYgg2rEguPQLgRLTEIYmZCZ7iih4Mrj1PQwHDrULER6MVrjnJRDOLg==}
     engines: {node: '>=14.18.0'}
     peerDependencies:
       bullmq-otel: '>=2.0.0'
@@ -6510,7 +6510,7 @@ snapshots:
 
   bottleneck@2.19.5: {}
 
-  bullmq@6.7.16(ioredis@6.2.0)(pg@8.23.1):
+  bullmq@6.9.0(ioredis@6.2.0)(pg@8.23.1):
     dependencies:
       cron-parser: 5.10.7
       msgpackr: 2.1.4
