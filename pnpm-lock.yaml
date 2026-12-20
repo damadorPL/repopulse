@@ -552,8 +552,8 @@ importers:
   packages/notifications:
     dependencies:
       nodemailer:
-        specifier: 10.6.7
-        version: 10.6.7
+        specifier: 10.6.8
+        version: 10.6.8
     devDependencies:
       '@repopulse/tsconfig':
         specifier: workspace:*
@@ -3781,8 +3781,8 @@ packages:
     resolution: {integrity: sha512-s+w+rBWnpTMwSFbaE0UXsRlg7hU4FjekKU4eyAih5T8nJuNZT1nNsskXpxmeqSK9UzkBl6UgRlnKc8hz8IEqOw==}
     hasBin: true
 
-  nodemailer@10.6.7:
-    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+  nodemailer@10.6.8:
+    resolution: {integrity: sha512-Z4WeCSM29G73P3h4ootS2M78AmFIqj5Th4mPT4oiJCZQr+UARQjS41qrqVGvdnt6roD341TXliqT0tuqD1Gg1A==}
     engines: {node: '>=20.0.0'}
 
   obug@3.0.0:
@@ -7445,7 +7445,7 @@ snapshots:
       detect-libc: 2.1.2
     optional: true
 
-  nodemailer@10.6.7: {}
+  nodemailer@10.6.8: {}
 
   obug@3.0.0: {}
 
