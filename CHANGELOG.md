@@ -11,6 +11,11 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
   - Replaced backtracking regexes in `packages/deps/src/versions/docker.ts` (`DOCKER_TAG_CORE_RE` and `PRERELEASE_PREFIX_RE`) with strictly linear-time patterns, resolving CodeQL alerts #21–#24 (`js/redos` and `js/polynomial-redos`).
   - Added unit and ReDoS regression tests in `packages/deps/src/versions/docker.test.ts`.
 
+### Changed
+
+- **Dependencies (`pnpm-workspace.yaml`)**:
+  - Updated `bullmq` `6.7.16` → `6.9.0` in the workspace catalog (worker lock-renewal token check on job re-runs, extensible Redis backend factory, and optional `bullmq.jobs.added` telemetry counter).
+
 ## [0.9.9.16] — 2026-12-18 — TypeScript 7.1 & ES2026 adoption
 
 ### Changed
