@@ -4,7 +4,7 @@
  * Pure: no I/O. Every command is an argument array (never a shell string), and every package name that reaches a
  * command line is validated first, so nothing from the request can be parsed as a flag.
  *
- * Every command below was run end to end in the built image (npm 12.2.3, pnpm 12.29.0, Bun 1.4.5, uv 0.13.17,
+ * Every command below was run end to end in the built image (npm 12.2.3, pnpm 12.30.1, Bun 1.5.0, uv 0.14.0,
  * Poetry 2.5.3, see the Dockerfile pins) through the egress proxy. Re-check them when bumping a pin.
  */
 import type { LockErrorCode, SandboxPackageManager } from "@repopulse/deps/sandbox-contract";
@@ -42,8 +42,8 @@ export const LOCKFILE_NAMES: Record<SandboxPackageManager, readonly string[]> = 
 const NPM_LOCKFILE_VERSIONS = ["2", "3"] as const;
 /** pnpm 9 through 12 write `lockfileVersion: '9.0'`. */
 const PNPM_LOCKFILE_MAJOR = 9;
-/** Bun 1.2 / 1.3 write text `bun.lock` v1, Bun 1.4 writes v2 for new lockfiles and keeps v1. */
-const BUN_LOCKFILE_VERSIONS = ["1", "2"] as const;
+/** Bun 1.2 / 1.3 write text `bun.lock` v1, Bun 1.4 adds v2, and Bun 1.5 adds v3 (scoped overrides) while keeping existing v1/v2. */
+const BUN_LOCKFILE_VERSIONS = ["1", "2", "3"] as const;
 /** uv.lock `version = 1` (uv ≥ 0.3). */
 const UV_LOCKFILE_VERSION = "1";
 /** Poetry 2 reads and writes `lock-version = "2.x"`. */

@@ -10,7 +10,7 @@
 # Debian slim (glibc) rather than Alpine: the Bun and uv release binaries are glibc builds.
 
 # Global ARG so the official uv image stage can be referenced via `COPY --from=uv-bin`.
-ARG UV_VERSION=0.13.17
+ARG UV_VERSION=0.14.0
 
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-bin
 
@@ -64,8 +64,8 @@ FROM node:26-trixie-slim AS runner-prep
 # src/commands.ts (lockfile formats, packageManager majors) assume these majors: re-check them on every bump.
 # UV_VERSION is declared at global scope above for the `uv-bin` stage.
 ARG NPM_VERSION=12.2.3
-ARG PNPM_VERSION=12.29.0
-ARG BUN_VERSION=1.4.5
+ARG PNPM_VERSION=12.30.1
+ARG BUN_VERSION=1.5.0
 ARG POETRY_VERSION=2.5.3
 ARG TARGETARCH
 

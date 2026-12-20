@@ -5,6 +5,8 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [0.9.9.17] — 2026-12-20 — Sandbox runtime updates, Bun 1.5 lockfile v3 & ReDoS fix
+
 ### Security
 
 - **Docker tag parser ReDoS fix (`packages/deps`)**:
@@ -13,8 +15,11 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ### Changed
 
-- **Dependencies (`pnpm-workspace.yaml`)**:
-  - Updated `bullmq` `6.7.16` → `6.9.0` in the workspace catalog (worker lock-renewal token check on job re-runs, extensible Redis backend factory, and optional `bullmq.jobs.added` telemetry counter).
+- **Dependencies (`pnpm-workspace.yaml`, `package.json`, `apps/web`, `packages/notifications`)**:
+  - Updated `bullmq` `6.7.16` → `6.9.0` in the workspace catalog (worker lock-renewal token check on job re-runs, extensible Redis backend factory, and optional `bullmq.jobs.added` telemetry counter), alongside `pnpm` `12.30.1`, `radix-ui` `1.9.1`, `better-auth` `1.7.31`, and `nodemailer` `10.6.8`.
+- **Sandbox runtime (`apps/deps-sandbox`, `docs/apps/deps-sandbox.md`)**:
+  - Updated pinned sandbox tools: `pnpm` `12.29.0` → `12.30.1`, `Bun` `1.4.5` → `1.5.0`, and `uv` `0.13.17` → `0.14.0`.
+  - Added `bun.lock` `lockfileVersion: 3` (Bun 1.5 scoped overrides) to `BUN_LOCKFILE_VERSIONS` in `apps/deps-sandbox/src/commands.ts` with corresponding unit tests.
 
 ## [0.9.9.16] — 2026-12-18 — TypeScript 7.1 & ES2026 adoption
 

@@ -35,7 +35,7 @@ See [../CONTRACTS.md](../CONTRACTS.md#sandbox-http-contract) for the full `POST 
 | -------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
 | `NPM`    | `npm install --package-lock-only --ignore-scripts --no-audit --no-fund`                | `npm update --package-lock-only … <names>` (also used in `BUMP` when `upgrade` is non-empty)  | `package-lock.json` v2 / v3, `npm-shrinkwrap.json` (v1 refused) |
 | `PNPM`   | `pnpm install --no-frozen-lockfile --lockfile-only --ignore-scripts --ignore-pnpmfile` | `pnpm update [--recursive] --no-save --lockfile-only … <names>` (also in `BUMP` w/ `upgrade`) | `pnpm-lock.yaml` major `9`                                      |
-| `BUN`    | `bun install --lockfile-only --ignore-scripts --no-env-file`                           | `bun update [--recursive] --lockfile-only … <names>`, restore manifests, then `bun install …` | `bun.lock` text v1 / v2                                         |
+| `BUN`    | `bun install --lockfile-only --ignore-scripts --no-env-file`                           | `bun update [--recursive] --lockfile-only … <names>`, restore manifests, then `bun install …` | `bun.lock` text v1 / v2 / v3                                    |
 | `UV`     | `uv lock --upgrade-package <name>==<version> …`                                        | same                                                                                          | `uv.lock` `version = 1`                                         |
 | `POETRY` | `poetry --no-plugins --no-interaction --no-ansi lock`                                  | `poetry --no-plugins --no-interaction --no-ansi update --lock <names>`                        | `poetry.lock` `lock-version = "2.x"`                            |
 
@@ -44,7 +44,7 @@ When `pinnedFiles` is provided (`NPM`, `PNPM`, `BUN`, `POETRY`), the sandbox wri
 ## Image, Hardening & Egress
 
 - Base image: `node:26-trixie-slim` (glibc required for Bun and uv binaries), Python 3.13, `tini` PID 1, unprivileged user `sandbox` (uid/gid `10001`), stripped of headers/docs/`apt` caches and flattened via `FROM scratch` (single OS rootfs layer + `WORKDIR /app` + single compiled `dist/` bundle layer, zero intermediate build layers or source/map files).
-- Pinned tools in `apps/deps-sandbox/Dockerfile` (`ARG`): npm `12.2.3`, pnpm `12.29.0`, Bun `1.4.5`, uv `0.13.17` (copied from `ghcr.io/astral-sh/uv`), Poetry `2.5.3`. Re-verify `commands.ts` flags and lockfile format constants on every bump.
+- Pinned tools in `apps/deps-sandbox/Dockerfile` (`ARG`): npm `12.2.3`, pnpm `12.30.1`, Bun `1.5.0`, uv `0.14.0` (copied from `ghcr.io/astral-sh/uv`), Poetry `2.5.3`. Re-verify `commands.ts` flags and lockfile format constants on every bump.
 - Container hardening (`docker-compose.coolify.yml`): `read_only: true`, `tmpfs: /tmp:size=2g`, `cap_drop: [ALL]`, `security_opt: [no-new-privileges:true]`, `pids_limit: 512`, `mem_limit: 2g`, `cpus: 2`, network `deps_sandbox` (`internal: true`) only.
 - Outbound proxy (`deploy/deps-egress/squid.conf`): allows `CONNECT` on port `443` only to `registry.npmjs.org`, `registry.yarnpkg.com`, `pypi.org`, and `files.pythonhosted.org`, denying everything else including private IP ranges.
 

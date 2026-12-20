@@ -271,6 +271,37 @@ describe(readBunLock, () => {
     expect(readBunLock(lock, "apps/missing").versions.size).toBe(0);
   });
 
+  it("reads Bun 1.5 lockfileVersion 3 with scoped overrides", () => {
+    const lock = `{
+  "lockfileVersion": 3,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "dependencies": {
+        "react": "^19.0.0",
+        "zod": "^4.0.0",
+      },
+    },
+  },
+  "overrides": {
+    "some-parent": {
+      "nested-dep": "1.2.3",
+    },
+  },
+  "packages": {
+    "react": ["react@19.3.1", "", {}, "sha512-abc"],
+    "zod": ["zod@4.6.7", "", {}, "sha512-def"],
+  },
+}`;
+    const result = readBunLock(lock, "");
+    expect(result.formatVersion).toBe("3");
+    expect(result.warnings).toStrictEqual([]);
+    expect(entries(result.versions)).toStrictEqual([
+      ["react", "19.3.1"],
+      ["zod", "4.6.7"],
+    ]);
+  });
+
   it("warns on invalid text", () => {
     expect(readBunLock("{ nope ").warnings).toHaveLength(1);
   });

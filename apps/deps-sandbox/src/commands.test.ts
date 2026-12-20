@@ -16,10 +16,10 @@ import type { ToolVersions } from "./commands.js";
 
 const TOOLS: ToolVersions = {
   npm: "12.2.3",
-  pnpm: "12.21.0",
-  bun: "1.4.5",
-  uv: "0.13.9",
-  poetry: "2.5.2",
+  pnpm: "12.30.1",
+  bun: "1.5.0",
+  uv: "0.14.0",
+  poetry: "2.5.3",
 };
 
 const codeOf = (fn: () => unknown): string | null => {
@@ -586,6 +586,21 @@ describe("tool version checks", () => {
       pm: "BUN" as const,
       lockfile: '{\n  "lockfileVersion": 1,\n  "workspaces": {}\n}',
       expected: null,
+    },
+    {
+      pm: "BUN" as const,
+      lockfile: '{\n  "lockfileVersion": 2,\n  "workspaces": {}\n}',
+      expected: null,
+    },
+    {
+      pm: "BUN" as const,
+      lockfile: '{\n  "lockfileVersion": 3,\n  "workspaces": {}\n}',
+      expected: null,
+    },
+    {
+      pm: "BUN" as const,
+      lockfile: '{\n  "lockfileVersion": 4,\n  "workspaces": {}\n}',
+      expected: "UNSUPPORTED_TOOL_VERSION",
     },
     {
       pm: "BUN" as const,
