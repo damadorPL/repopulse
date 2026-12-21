@@ -251,6 +251,16 @@ const checkPnpmWorkspaceYaml = (
     if (section === null) {
       continue;
     }
+    if (section === "catalog" && indent <= 2) {
+      if (trimmed === "entries:") {
+        subCatalog = true;
+        continue;
+      }
+      if (trimmed.startsWith("unused:")) {
+        subCatalog = false;
+        continue;
+      }
+    }
     if (section === "catalogs" && indent <= 2 && trimmed.endsWith(":")) {
       subCatalog = true;
       continue;

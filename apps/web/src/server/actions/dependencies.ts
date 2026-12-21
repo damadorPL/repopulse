@@ -54,6 +54,7 @@ import {
   allowBreakingDependencyInput,
   createPullRequestInput,
   dependencySettingsInput,
+  dismissAdvisoryInput,
   ignoreDependencyInput,
   projectIdInput,
 } from "@/lib/dependency-settings-schema";
@@ -61,6 +62,7 @@ import type {
   AddDependencyProjectsInput,
   AllowBreakingDependencyInput,
   DependencySettingsInput,
+  DismissAdvisoryInput,
   IgnoreDependencyInput,
 } from "@/lib/dependency-settings-schema";
 import { normalizeWatchedPath } from "@/lib/watched-paths";
@@ -1800,5 +1802,44 @@ export const removeAllowBreakingRuleAction = async (
     return ok({ allowBreakingRules: txResult.next, rescanQueued });
   } catch (error) {
     return toDependencyActionError(error, "removeAllowBreakingRuleAction");
+  }
+};
+
+/**
+ * Dismisses or restores a security advisory on a user's dependency project.
+ */
+export const dismissAdvisoryAction = async (
+  input: DismissAdvisoryInput,
+): Promise<ActionResult<{ dismissed: boolean }>> => {
+  try {
+    const user = await getCurrentUserOrThrow();
+    const parsed = dismissAdvisoryInput.safeParse(input);
+    if (!parsed.success) {
+      return invalidInput(parsed.error);
+    }
+    if (!(await isDepsEnabled())) {
+      return fail("UNAVAILABLE", DISABLED_MESSAGE);
+    }
+
+    const project = await prisma.dependencyProject.findFirst({
+      where: { id: parsed.data.projectId, userId: user.id },
+      select: { id: true },
+    });
+    if (!project) {
+      return fail("NOT_FOUND", "Project not found.");
+    }
+
+    const updated = await prisma.dependencyAdvisory.updateMany({
+      where: { id: parsed.data.advisoryId, projectId: project.id },
+      data: { dismissedAt: parsed.data.dismissed ? new Date() : null },
+    });
+    if (updated.count === 0) {
+      return fail("NOT_FOUND", "Advisory not found.");
+    }
+
+    revalidateDependencies();
+    return ok({ dismissed: parsed.data.dismissed });
+  } catch (error) {
+    return toDependencyActionError(error, "dismissAdvisoryAction");
   }
 };

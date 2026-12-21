@@ -20,6 +20,7 @@ import {
   parseRequirementsTree,
   pnpmCatalogLockfileKey,
   prepareLockfile,
+  readAllLockfilePackages,
   readLockfile,
   REGISTRY_CONCURRENCY,
   registryConfigPaths,
@@ -31,6 +32,7 @@ import type {
   DepsPolicy,
   DetectedManifest,
   IgnoreRule,
+  LockfilePackage,
   LockfileVersions,
   ParsedDependency,
   PreparedLockfile,
@@ -208,7 +210,98 @@ export interface ProjectAnalysis {
   manifests: AnalyzedManifest[];
   /** Project-level warnings (manifest cap, unreadable files, dependency cap). */
   warnings: string[];
+  /** All resolved packages per lockfile path (direct + transitive), when parsed during this scan. */
+  lockfilePackagesByPath?: ReadonlyMap<string, readonly LockfilePackage[]>;
 }
+
+export interface AuditTargetPackage {
+  manifestPath: string;
+  ecosystem: DependencyEcosystem;
+  name: string;
+  version: string;
+  isDirect: boolean;
+}
+
+/**
+ * Collects unique `(manifestPath, ecosystem, name, version)` packages for advisory auditing from direct
+ * dependencies with a resolved `currentVersion` and transitive packages in each manifest's lockfile.
+ */
+export const collectAuditPackages = async (
+  analysis: ProjectAnalysis,
+  reader: SnapshotReader,
+): Promise<AuditTargetPackage[]> => {
+  const results: AuditTargetPackage[] = [];
+  const seen = new Set<string>();
+  const lockfileCache = new Map<string, readonly LockfilePackage[]>();
+
+  for (const manifest of analysis.manifests) {
+    const manifestPath = manifest.detected.path;
+    const directKeys = new Set<string>();
+
+    for (const dep of manifest.dependencies) {
+      if (!dep.dependency.supported || dep.currentVersion === null || dep.currentVersion === "") {
+        continue;
+      }
+      if (dep.ecosystem === "DOCKER") {
+        continue;
+      }
+      directKeys.add(`${dep.ecosystem}\0${dep.dependency.name}\0${dep.currentVersion}`);
+      const key = `${manifestPath}\0${dep.ecosystem}\0${dep.dependency.name}\0${dep.currentVersion}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        results.push({
+          manifestPath,
+          ecosystem: dep.ecosystem,
+          name: dep.dependency.name,
+          version: dep.currentVersion,
+          isDirect: true,
+        });
+      }
+    }
+
+    const { lockfilePath, packageManager, ecosystem } = manifest.detected;
+    if (
+      lockfilePath === null ||
+      lockfilePath === "" ||
+      lockfilePath.endsWith(".lockb") ||
+      packageManager === "PIP" ||
+      packageManager === "NONE" ||
+      ecosystem === "DOCKER"
+    ) {
+      continue;
+    }
+
+    let lockPackages =
+      analysis.lockfilePackagesByPath?.get(lockfilePath) ?? lockfileCache.get(lockfilePath);
+    if (!lockPackages) {
+      const text = await reader.read(lockfilePath, MAX_LOCKFILE_BYTES);
+      lockPackages =
+        text !== null && text !== ""
+          ? readAllLockfilePackages({ packageManager, lockfilePath, text })
+          : [];
+      lockfileCache.set(lockfilePath, lockPackages);
+    }
+
+    for (const pkg of lockPackages) {
+      if (directKeys.has(`${ecosystem}\0${pkg.name}\0${pkg.version}`)) {
+        continue;
+      }
+      const key = `${manifestPath}\0${ecosystem}\0${pkg.name}\0${pkg.version}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        results.push({
+          manifestPath,
+          ecosystem,
+          name: pkg.name,
+          version: pkg.version,
+          isDirect: false,
+        });
+      }
+    }
+  }
+
+  return results;
+};
 
 /** `name␀kind␀group`: the unique key of a dependency within one manifest. */
 const dependencyKey = (name: string, kind: string, group: string): string =>
@@ -596,7 +689,13 @@ export const analyzeProject = async (params: {
       warnings: [...new Set(manifestWarnings)],
     });
   }
-  return { manifests, warnings };
+  const lockfilePackagesByPath = new Map<string, readonly LockfilePackage[]>();
+  for (const [lockPath, prepared] of preparedLockfiles) {
+    if (prepared.readAll) {
+      lockfilePackagesByPath.set(lockPath, prepared.readAll());
+    }
+  }
+  return { manifests, warnings, lockfilePackagesByPath };
 };
 
 /** Keeps at most `max` dependencies across the manifests (in manifest order); adds a warning when some were cut. */

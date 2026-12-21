@@ -126,6 +126,18 @@ describe("guardrail file rules", () => {
       "deps/pinned-versions",
       "deps/pinned-versions",
     ]);
+
+    const entriesYamlViolations = evalRel(
+      "pnpm-workspace.yaml",
+      [
+        "catalog:",
+        "  unused: prune",
+        "  entries:",
+        '    typescript: "7.1.2"',
+        "    vitest: ^5.1.2",
+      ].join("\n"),
+    );
+    expect(entriesYamlViolations.map((v) => v.ruleId)).toStrictEqual(["deps/pinned-versions"]);
   });
 
   it("enforces security/no-raw-sql-unsafe and supports guardrail-ignore", () => {

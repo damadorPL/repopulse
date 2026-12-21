@@ -9,10 +9,17 @@ import {
   groupUpdates,
   isRegistryUnavailableError,
   mapWithConcurrency,
+  MAX_ADVISORIES_PER_PROJECT,
   MAX_DEPENDENCIES_PER_PROJECT,
+  osvPackageKey,
   parseTarget,
 } from "@repopulse/deps";
-import type { SemverType } from "@repopulse/deps";
+import type {
+  AdvisorySeverity,
+  OsvAuditResult,
+  OsvPackageQuery,
+  SemverType,
+} from "@repopulse/deps";
 import {
   GitHubRateLimitError,
   GitHubRepositoryNotFoundError,
@@ -32,12 +39,13 @@ import type { DepsNotifyJobData, DepsScanJobData, DepsUpdateQueue, Redis } from 
 import {
   analyzeProject,
   capDependencies,
+  collectAuditPackages,
   createSnapshotReader,
   lookupRegistries,
   planAnalysis,
   rowKey,
 } from "../analysis.js";
-import type { PlannedDependency, RegistryLookupFn } from "../analysis.js";
+import type { AuditTargetPackage, PlannedDependency, RegistryLookupFn } from "../analysis.js";
 import { PRIVATE_WITHOUT_APP_MESSAGE } from "../github-access.js";
 import type { GitHubAccess, ReadCandidate } from "../github-access.js";
 import { defaultGitHubApi } from "../github-api.js";
@@ -90,6 +98,8 @@ export interface DepsScanDeps {
     | "getUserLoginById"
   >;
   registry: RegistryLookupFn;
+  /** Optional OSV advisory auditor; when omitted (e.g. unit tests), advisory auditing is skipped. */
+  audit?: (packages: readonly OsvPackageQuery[]) => Promise<OsvAuditResult>;
   blobCache?: BlobCache | null;
   lockCache?: LockfileCache | null;
   treeCache?: TreeCache | null;
@@ -110,6 +120,7 @@ export type DepsScanOutcome =
       dependencies: number;
       outdated: number;
       majors: number;
+      advisories?: number;
       digests: number;
       autoUpdates: number;
       pullRequests: { merged: number; closed: number; edited: number };
@@ -501,6 +512,189 @@ const syncDependencyUpdates = async (
   }
 };
 
+const SEVERITY_RANK: Record<AdvisorySeverity, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+  UNKNOWN: 4,
+};
+
+const advisoryKey = (
+  manifestId: string,
+  ecosystem: string,
+  packageName: string,
+  installedVersion: string,
+  advisoryId: string,
+): string => `${manifestId}\0${ecosystem}\0${packageName}\0${installedVersion}\0${advisoryId}`;
+
+const syncDependencyAdvisories = async (
+  tx: TxClient,
+  params: {
+    projectId: string;
+    idsByPath: Map<string, string>;
+    auditPackages: readonly AuditTargetPackage[];
+    auditResult: OsvAuditResult;
+    markInitialNotifiedAt: Date | null;
+  },
+): Promise<number> => {
+  const { projectId, idsByPath, auditPackages, auditResult, markInitialNotifiedAt } = params;
+  const desired = new Map<
+    string,
+    {
+      manifestId: string;
+      ecosystem: AuditTargetPackage["ecosystem"];
+      packageName: string;
+      installedVersion: string;
+      isDirect: boolean;
+      advisoryId: string;
+      aliases: string[];
+      severity: AdvisorySeverity;
+      cvssScore: number | null;
+      summary: string;
+      advisoryUrl: string | null;
+      fixedVersion: string | null;
+    }
+  >();
+
+  for (const pkg of auditPackages) {
+    const manifestId = idsByPath.get(pkg.manifestPath);
+    if (manifestId === undefined) {
+      continue;
+    }
+    const found = auditResult.byPackage.get(osvPackageKey(pkg.ecosystem, pkg.name, pkg.version));
+    if (!found || found.length === 0) {
+      continue;
+    }
+    for (const adv of found) {
+      const key = advisoryKey(manifestId, pkg.ecosystem, pkg.name, pkg.version, adv.advisoryId);
+      const existing = desired.get(key);
+      if (existing) {
+        existing.isDirect = existing.isDirect || pkg.isDirect;
+        continue;
+      }
+      desired.set(key, {
+        manifestId,
+        ecosystem: pkg.ecosystem,
+        packageName: pkg.name,
+        installedVersion: pkg.version,
+        isDirect: pkg.isDirect,
+        advisoryId: adv.advisoryId,
+        aliases: adv.aliases,
+        severity: adv.severity,
+        cvssScore: adv.cvssScore,
+        summary: adv.summary,
+        advisoryUrl: adv.advisoryUrl,
+        fixedVersion: adv.fixedVersion,
+      });
+    }
+  }
+
+  const capped = [...desired.entries()]
+    .sort(([, a], [, b]) => {
+      const sevDiff = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
+      if (sevDiff !== 0) {
+        return sevDiff;
+      }
+      if (a.isDirect !== b.isDirect) {
+        return a.isDirect ? -1 : 1;
+      }
+      return a.packageName.localeCompare(b.packageName);
+    })
+    .slice(0, MAX_ADVISORIES_PER_PROJECT);
+
+  const existingRows = await tx.dependencyAdvisory.findMany({
+    where: { projectId },
+    select: {
+      id: true,
+      manifestId: true,
+      ecosystem: true,
+      packageName: true,
+      installedVersion: true,
+      advisoryId: true,
+    },
+  });
+  const existingByKey = new Map(
+    existingRows.map((row) => [
+      advisoryKey(
+        row.manifestId,
+        row.ecosystem,
+        row.packageName,
+        row.installedVersion,
+        row.advisoryId,
+      ),
+      row.id,
+    ]),
+  );
+
+  const keepIds = new Set<string>();
+  const toCreate: Prisma.DependencyAdvisoryCreateManyInput[] = [];
+  const toUpdate: {
+    id: string;
+    isDirect: boolean;
+    aliases: string[];
+    severity: AdvisorySeverity;
+    cvssScore: number | null;
+    summary: string;
+    advisoryUrl: string | null;
+    fixedVersion: string | null;
+  }[] = [];
+
+  for (const [key, entry] of capped) {
+    const existingId = existingByKey.get(key);
+    if (existingId === undefined) {
+      toCreate.push({
+        projectId,
+        ...entry,
+        ...(markInitialNotifiedAt !== null ? { notifiedAt: markInitialNotifiedAt } : {}),
+      });
+    } else {
+      keepIds.add(existingId);
+      toUpdate.push({
+        id: existingId,
+        isDirect: entry.isDirect,
+        aliases: entry.aliases,
+        severity: entry.severity,
+        cvssScore: entry.cvssScore,
+        summary: entry.summary,
+        advisoryUrl: entry.advisoryUrl,
+        fixedVersion: entry.fixedVersion,
+      });
+    }
+  }
+
+  const staleIds = existingRows.filter((row) => !keepIds.has(row.id)).map((row) => row.id);
+  if (staleIds.length > 0) {
+    await tx.dependencyAdvisory.deleteMany({ where: { id: { in: staleIds } } });
+  }
+  for (let i = 0; i < toUpdate.length; i += UPDATE_BATCH_SIZE) {
+    const batch = toUpdate.slice(i, i + UPDATE_BATCH_SIZE);
+    await Promise.all(
+      batch.map((row) =>
+        tx.dependencyAdvisory.update({
+          where: { id: row.id },
+          data: {
+            isDirect: row.isDirect,
+            aliases: row.aliases,
+            severity: row.severity,
+            cvssScore: row.cvssScore,
+            summary: row.summary,
+            advisoryUrl: row.advisoryUrl,
+            fixedVersion: row.fixedVersion,
+          },
+        }),
+      ),
+    );
+  }
+  for (let i = 0; i < toCreate.length; i += CREATE_BATCH_SIZE) {
+    await tx.dependencyAdvisory.createMany({
+      data: toCreate.slice(i, i + CREATE_BATCH_SIZE),
+      skipDuplicates: true,
+    });
+  }
+  return capped.length;
+};
+
 /** Atomic failure persistence: computes `nextScanAt` + `errorCount` (and optional `isPrivate`) in one query. */
 const persistScanFailure = async (params: {
   prisma: PrismaClient;
@@ -685,11 +879,13 @@ const planAndPersistScan = async (params: {
   commitSha: string | null;
   matchedAppId: number | null;
   analysis: ReturnType<typeof capDependencies>;
+  auditPackages?: readonly AuditTargetPackage[];
+  auditResult?: OsvAuditResult;
   intervalMs: number;
   markInitialNotified: boolean;
   now: () => Date;
   signal: AbortSignal | undefined;
-}): Promise<{ manifestIds: Map<string, string>; scannedAt: Date }> => {
+}): Promise<{ manifestIds: Map<string, string>; scannedAt: Date; advisoriesCount: number }> => {
   const {
     deps,
     project,
@@ -697,6 +893,8 @@ const planAndPersistScan = async (params: {
     commitSha,
     matchedAppId,
     analysis,
+    auditPackages,
+    auditResult,
     intervalMs,
     markInitialNotified,
     now,
@@ -769,6 +967,16 @@ const planAndPersistScan = async (params: {
       scannedAt,
       markInitialNotifiedAt,
     });
+    const advisoriesCount =
+      auditPackages && auditResult
+        ? await syncDependencyAdvisories(tx, {
+            projectId,
+            idsByPath,
+            auditPackages,
+            auditResult,
+            markInitialNotifiedAt,
+          })
+        : 0;
     await tx.dependencyProject.update({
       where: { id: projectId },
       data: {
@@ -787,9 +995,13 @@ const planAndPersistScan = async (params: {
       },
       select: { id: true },
     });
-    return idsByPath;
+    return { idsByPath, advisoriesCount };
   }, TRANSACTION_OPTIONS);
-  return { manifestIds, scannedAt };
+  return {
+    manifestIds: manifestIds.idsByPath,
+    scannedAt,
+    advisoriesCount: manifestIds.advisoriesCount,
+  };
 };
 
 /**
@@ -911,16 +1123,37 @@ export const processDepsScan = async (
       MAX_DEPENDENCIES_PER_PROJECT,
     );
 
+    let auditPackages: AuditTargetPackage[] | undefined;
+    let auditResult: OsvAuditResult | undefined;
+    if (deps.audit) {
+      auditPackages = await collectAuditPackages(analysis, reader);
+      auditResult = await deps.audit(
+        auditPackages.map((pkg) => ({
+          ecosystem: pkg.ecosystem,
+          name: pkg.name,
+          version: pkg.version,
+        })),
+      );
+      if (auditResult.warnings.length > 0) {
+        log.warn(
+          { ...ctx, warnings: auditResult.warnings },
+          `${repo.fullName}: advisory audit warnings`,
+        );
+      }
+    }
+
     // Step 3–4: registries, policy, and persistence in one transaction.
     const matchedAppId =
       access.installationId !== null && access.app !== null ? access.app.auth.appId : null;
-    const { manifestIds, scannedAt } = await planAndPersistScan({
+    const { manifestIds, scannedAt, advisoriesCount } = await planAndPersistScan({
       deps,
       project,
       repo,
       commitSha: snapshot.commitSha,
       matchedAppId,
       analysis,
+      ...(auditPackages ? { auditPackages } : {}),
+      ...(auditResult ? { auditResult } : {}),
       intervalMs,
       markInitialNotified: firstScan && !project.notifyOnFirstScan,
       now,
@@ -972,11 +1205,12 @@ export const processDepsScan = async (
         dependencies,
         outdated: outdatedRows.length,
         majors,
+        advisories: advisoriesCount,
         digests,
         autoUpdates,
       },
       `${repo.fullName}: ${analysis.manifests.length} manifests, ${dependencies} dependencies, ${outdatedRows.length} outdated ` +
-        `(${majors} major), ${reader.downloaded} blobs downloaded via ${candidate.source}, ${digests} digest job(s), ${autoUpdates} update job(s)`,
+        `(${majors} major), ${advisoriesCount} advisories, ${reader.downloaded} blobs downloaded via ${candidate.source}, ${digests} digest job(s), ${autoUpdates} update job(s)`,
     );
     return {
       status: "SCANNED",
@@ -984,6 +1218,7 @@ export const processDepsScan = async (
       dependencies,
       outdated: outdatedRows.length,
       majors,
+      advisories: advisoriesCount,
       digests,
       autoUpdates,
       pullRequests: prCounts,

@@ -46,7 +46,7 @@ GitHub App credentials are **not** environment variables: they live encrypted on
 
 ## Known Limits
 
-- Direct dependencies only; no advisories, no Yarn / `bun.lockb` / pip-tools lockfile regeneration, public registries only.
+- Direct dependency updates only; no Yarn / `bun.lockb` / pip-tools lockfile regeneration, public registries only. Security advisories are queried via OSV.dev (`api.osv.dev`) for `npm`, `PyPI`, and `GitHub Actions` (both direct and lockfile-resolved transitive packages) without running `npm`/`pnpm audit` in `deps-sandbox`.
 - Poetry may build sdists (`setup.py`) inside the sandbox to resolve metadata. The job runs as the same uid as the sandbox server, so it could read the bearer token from `/proc` (the token grants only sandbox use).
 - pnpm 12's minimum release age may reject very new targets (`COMMAND_FAILED`). `uv` with a `requires-python` that excludes 3.13 is untested.
 - Squid filters by hostname only (domain fronting through an allowed CDN is not prevented; there are no secrets inside the sandbox to steal).

@@ -5,6 +5,22 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [1.0.0.0] — 2026-12-21 — OSV.dev advisory auditing & dependency updates
+
+### Added
+
+- **OSV.dev advisory auditing (`packages/db`, `packages/deps`, `apps/deps-worker`, `apps/web`)**:
+  - Added `AdvisorySeverity` enum and `DependencyAdvisory` table (`20261221230000_dependency_advisory` migration) to persist vulnerability advisories on direct and lockfile-resolved transitive dependencies.
+  - Added `queryOsvAdvisories` (`packages/deps/src/advisories/osv.ts`) and `readAllLockfilePackages` (`packages/deps/src/lockfiles/`) to batch-query `https://api.osv.dev/v1/querybatch` + `/v1/vulns/<id>` with Redis caching (`deps:osv:q:*` / `deps:osv:v:*`) without running `npm`/`pnpm audit` in `deps-sandbox`.
+  - Integrated advisory scanning into `deps-scan.processor.ts` (`apps/deps-worker`) and added the Security advisories section with dismiss/restore support (`dismissAdvisoryAction`) on `/dependencies/[owner]/[name]`.
+
+### Changed
+
+- **Dependencies & workspace config (`package.json`, `packages/notifications`, `pnpm-workspace.yaml`, `scripts/`)**:
+  - Updated `oxfmt` (`0.83.0` → `0.84.0`), `oxlint` (`1.98.0` → `1.99.0`), and `nodemailer` (`10.6.8` → `10.6.10`).
+  - Added `mysql2: 3.27.0` override in `pnpm-workspace.yaml` to resolve `GHSA-f763-mv98-7rv9` (transitive via `prisma`).
+  - Migrated `pnpm-workspace.yaml` from deprecated `catalogPrune: true` to `catalog.unused: prune` + `catalog.entries:` and updated `scripts/check-updates.mjs` and `scripts/guardrails/rules.ts` to parse both formats.
+
 ## [0.9.9.17] — 2026-12-20 — Sandbox runtime updates, Bun 1.5 lockfile v3 & ReDoS fix
 
 ### Security

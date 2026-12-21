@@ -125,3 +125,10 @@ export const createPullRequestInput = z.strictObject({
   projectId: idSchema,
   groupKey: z.string().min(1).max(80),
 });
+
+export const dismissAdvisoryInput = z.strictObject({
+  projectId: idSchema,
+  advisoryId: idSchema,
+  dismissed: z.boolean(),
+});
+export type DismissAdvisoryInput = z.input<typeof dismissAdvisoryInput>;

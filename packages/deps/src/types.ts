@@ -15,6 +15,7 @@ export type PackageManager =
   | "POETRY"
   | "NONE";
 export type DependencyKind = "PROD" | "DEV" | "PEER" | "OPTIONAL" | "GROUP";
+export type AdvisorySeverity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
 export type DependencyUpdateStatus =
   | "OUTDATED"
   | "TOO_NEW"

@@ -7,7 +7,7 @@ import {
   loadSmtpSettings,
   prisma,
 } from "@repopulse/db";
-import { fetchRegistryPackage } from "@repopulse/deps";
+import { fetchRegistryPackage, queryOsvAdvisories } from "@repopulse/deps";
 import { closeSmtpTransports } from "@repopulse/notifications";
 import { attachWorkerListeners, DEPS_QUEUE_NAMES } from "@repopulse/queue";
 import type {
@@ -240,6 +240,8 @@ const main = async (): Promise<void> => {
           notifyQueue: q.notifyQueue,
           access,
           registry,
+          audit: async (packages) =>
+            await queryOsvAdvisories(packages, { fetch, cache: registryCache }),
           blobCache,
           lockCache,
           treeCache,

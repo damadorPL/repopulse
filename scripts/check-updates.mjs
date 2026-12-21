@@ -124,13 +124,16 @@ const workspaceYamlPath = path.join(root, "pnpm-workspace.yaml");
 try {
   const wsLines = readFileSync(workspaceYamlPath, "utf-8").split(/\r?\n/u);
   let inCatalog = false;
+  let inCatalogEntries = false;
   for (const line of wsLines) {
     if (/^catalog:\s*$/u.test(line)) {
       inCatalog = true;
+      inCatalogEntries = false;
       continue;
     }
     if (inCatalog && /^\S/u.test(line)) {
       inCatalog = false;
+      inCatalogEntries = false;
       continue;
     }
     if (!inCatalog) {
@@ -139,6 +142,20 @@ try {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) {
       continue;
+    }
+    const indent = line.length - line.trimStart().length;
+    if (indent <= 2) {
+      if (trimmed === "entries:") {
+        inCatalogEntries = true;
+        continue;
+      }
+      if (trimmed.startsWith("unused:")) {
+        inCatalogEntries = false;
+        continue;
+      }
+      if (inCatalogEntries) {
+        inCatalogEntries = false;
+      }
     }
     const colonIdx = trimmed.indexOf(":");
     if (colonIdx <= 0) {

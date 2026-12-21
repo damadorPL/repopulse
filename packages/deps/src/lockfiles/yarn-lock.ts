@@ -112,6 +112,17 @@ export const prepareYarnLock = (text: string, path = "yarn.lock"): PreparedLockf
         }
         return { versions, formatVersion, warnings: [] };
       },
+      readAll() {
+        const result: { name: string; version: string }[] = [];
+        for (const [name, versions] of byName) {
+          for (const version of versions) {
+            if (version !== "") {
+              result.push({ name, version });
+            }
+          }
+        }
+        return result;
+      },
     };
   });
 

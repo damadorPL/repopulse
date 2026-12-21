@@ -42,6 +42,9 @@ export const prepareUvLock = (text: string, path = "uv.lock"): PreparedLockfile 
         }
         return { versions, formatVersion, warnings: [] };
       },
+      readAll() {
+        return [...allVersions.entries()].map(([name, version]) => ({ name, version }));
+      },
     };
   });
 

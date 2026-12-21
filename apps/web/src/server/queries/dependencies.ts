@@ -2,6 +2,7 @@ import { cache } from "react";
 
 import { loadGitHubApps, prisma } from "@repopulse/db";
 import type {
+  AdvisorySeverity,
   DependencyEcosystem,
   DependencyKind,
   DependencyUpdateStatus,
@@ -447,6 +448,25 @@ export type PrOwnerView =
   /** Another user's project opens the PRs of this repository. */
   | { kind: "other"; ownerName: string };
 
+export interface DependencyAdvisoryView {
+  id: string;
+  manifestId: string;
+  manifestPath: string;
+  ecosystem: DependencyEcosystem;
+  packageName: string;
+  installedVersion: string;
+  isDirect: boolean;
+  advisoryId: string;
+  aliases: string[];
+  severity: AdvisorySeverity;
+  cvssScore: number | null;
+  summary: string;
+  advisoryUrl: string | null;
+  fixedVersion: string | null;
+  firstSeenAt: Date;
+  dismissedAt: Date | null;
+}
+
 export interface DependencyProjectDetail {
   id: string;
   githubRepoId: number;
@@ -466,6 +486,7 @@ export interface DependencyProjectDetail {
   createdAt: Date;
   manifests: DependencyManifestView[];
   updates: DependencyUpdateView[];
+  advisories: DependencyAdvisoryView[];
   pullRequests: DependencyPullRequestView[];
   prOwner: PrOwnerView;
   /** Lower-cased full names of every repository the user tracks ("Track releases" is hidden for them). */
@@ -496,6 +517,9 @@ export const getDependencyProject = async (
       repository: { select: { avatarUrl: true } },
       manifests: { orderBy: { path: "asc" } },
       updates: { orderBy: [{ name: "asc" }, { kind: "asc" }] },
+      advisories: {
+        orderBy: [{ dismissedAt: "asc" }, { severity: "asc" }, { packageName: "asc" }],
+      },
       pullRequests: { orderBy: { openedAt: "desc" } },
     },
   });
@@ -586,6 +610,24 @@ export const getDependencyProject = async (
         sourceRepoUrl: u.sourceRepoUrl,
       };
     }),
+    advisories: (project.advisories ?? []).map((a) => ({
+      id: a.id,
+      manifestId: a.manifestId,
+      manifestPath: manifestById.get(a.manifestId)?.path ?? "",
+      ecosystem: a.ecosystem,
+      packageName: a.packageName,
+      installedVersion: a.installedVersion,
+      isDirect: a.isDirect,
+      advisoryId: a.advisoryId,
+      aliases: a.aliases,
+      severity: a.severity,
+      cvssScore: a.cvssScore,
+      summary: a.summary,
+      advisoryUrl: a.advisoryUrl,
+      fixedVersion: a.fixedVersion,
+      firstSeenAt: a.firstSeenAt,
+      dismissedAt: a.dismissedAt,
+    })),
     pullRequests: project.pullRequests.map((pr) => ({
       id: pr.id,
       groupKey: pr.groupKey,

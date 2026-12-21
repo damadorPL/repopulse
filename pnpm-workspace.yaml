@@ -17,11 +17,16 @@ trustPolicy: no-downgrade
 trustPolicyExclude:
   # Published without provenance compared to earlier releases.
   - "prisma@7.10.1"
-catalogPrune: true
 strictDepBuilds: true
 blockExoticSubdeps: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
+  # Temporary: published 2026-12-21; remove after 2026-12-22.
+  - "nodemailer@10.6.10"
+  - "oxfmt@0.84.0"
+  - "@oxfmt/*"
+  - "oxlint@1.99.0"
+  - "@oxlint/*"
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true
@@ -37,3 +42,5 @@ overrides:
   effect: 3.22.6
   # foreground-child 3.3.1 (via @prisma/dev 0.24.17) resolves cross-spawn 7.0.6, which is affected by GHSA-ghv9-86vm-4v8m (fixed in 7.1.0+).
   cross-spawn: 7.1.2
+  # prisma 7.10.1 resolves mysql2 <=3.24.6, which is affected by GHSA-f763-mv98-7rv9 (fixed in 3.25.0+).
+  mysql2: 3.27.0

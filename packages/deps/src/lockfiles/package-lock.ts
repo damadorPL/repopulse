@@ -70,6 +70,40 @@ export const preparePackageLock = (text: string, path = "package-lock.json"): Pr
         }
         return { versions, formatVersion, warnings: [] };
       },
+      readAll() {
+        const result: { name: string; version: string }[] = [];
+        if (packages) {
+          for (const [key, entry] of Object.entries(packages)) {
+            if (!isRecord(entry) || entry.link === true || typeof entry.version !== "string") {
+              continue;
+            }
+            const nmIdx = key.lastIndexOf("node_modules/");
+            if (nmIdx === -1) {
+              continue;
+            }
+            const name = key.slice(nmIdx + "node_modules/".length);
+            if (name !== "" && entry.version !== "") {
+              result.push({ name, version: entry.version });
+            }
+          }
+        } else if (v1Dependencies) {
+          const visit = (deps: Record<string, unknown>): void => {
+            for (const [name, entry] of Object.entries(deps)) {
+              if (!isRecord(entry)) {
+                continue;
+              }
+              if (typeof entry.version === "string" && !entry.version.startsWith("file:")) {
+                result.push({ name, version: entry.version });
+              }
+              if (isRecord(entry.dependencies)) {
+                visit(entry.dependencies);
+              }
+            }
+          };
+          visit(v1Dependencies);
+        }
+        return result;
+      },
     };
   });
 

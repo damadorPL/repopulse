@@ -457,6 +457,14 @@ enum DepsScanStatus {
   ERROR
 }
 
+enum AdvisorySeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  UNKNOWN
+}
+
 enum DependencyUpdateStatus {
   /// A target exists and passes the policy.
   OUTDATED
@@ -535,6 +543,7 @@ model DependencyProject {
   githubApp          GitHubApp?              @relation(fields: [githubAppId], references: [appId], onDelete: SetNull)
   manifests          DependencyManifest[]
   updates            DependencyUpdate[]
+  advisories         DependencyAdvisory[]
   pullRequests       DependencyPullRequest[]
   prOwnership        DependencyPrOwner?
   notificationOutbox DependencyNotificationOutbox[]
@@ -578,6 +587,7 @@ model DependencyManifest {
   warnings        String[]            @default([])
   project         DependencyProject   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   updates         DependencyUpdate[]
+  advisories      DependencyAdvisory[]
 
   @@unique([projectId, path])
 }
@@ -618,6 +628,31 @@ model DependencyUpdate {
 
   @@unique([manifestId, name, kind, group])
   @@index([projectId, status, level])
+}
+
+model DependencyAdvisory {
+  id               String              @id @default(cuid())
+  projectId        String
+  manifestId       String
+  ecosystem        DependencyEcosystem
+  packageName      String
+  installedVersion String
+  isDirect         Boolean             @default(false)
+  advisoryId       String
+  aliases          String[]            @default([])
+  severity         AdvisorySeverity    @default(UNKNOWN)
+  cvssScore        Float?
+  summary          String
+  advisoryUrl      String?
+  fixedVersion     String?
+  firstSeenAt      DateTime            @default(now()) @db.Timestamptz(3)
+  notifiedAt       DateTime?           @db.Timestamptz(3)
+  dismissedAt      DateTime?           @db.Timestamptz(3)
+  project          DependencyProject   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  manifest         DependencyManifest  @relation(fields: [manifestId], references: [id], onDelete: Cascade)
+
+  @@unique([manifestId, ecosystem, packageName, installedVersion, advisoryId])
+  @@index([projectId, severity, dismissedAt])
 }
 
 /// Raw-SQL managed: partial index `DependencyPullRequest_open_projectId_idx` (`state = 'OPEN'`).

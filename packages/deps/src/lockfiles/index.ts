@@ -78,4 +78,27 @@ export const prepareLockfile = (input: PrepareLockfileInput): PreparedLockfile =
 export const readLockfile = (input: ReadLockfileInput): LockfileVersions =>
   prepareLockfile(input).readFor(input.importer, input.dependencies);
 
-export type { LockfileVersions, PreparedLockfile } from "./common.js";
+/**
+ * Extracts all unique `(name, version)` registry packages (direct + transitive) from a lockfile.
+ */
+export const readAllLockfilePackages = (
+  input: PrepareLockfileInput,
+): { name: string; version: string }[] => {
+  const prepared = prepareLockfile(input);
+  if (prepared.readAll) {
+    const seen = new Set<string>();
+    const unique: { name: string; version: string }[] = [];
+    for (const pkg of prepared.readAll()) {
+      const key = `${pkg.name}\0${pkg.version}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        unique.push(pkg);
+      }
+    }
+    return unique;
+  }
+  const { versions } = prepared.readFor("", []);
+  return [...versions.entries()].map(([name, version]) => ({ name, version }));
+};
+
+export type { LockfilePackage, LockfileVersions, PreparedLockfile } from "./common.js";

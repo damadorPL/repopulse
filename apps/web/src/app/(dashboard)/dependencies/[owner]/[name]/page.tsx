@@ -11,6 +11,7 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
 
+import { AdvisoriesSection } from "@/components/dependencies/advisories-section";
 import { AppStatusBanner } from "@/components/dependencies/app-status-banner";
 import { CheckNowButton } from "@/components/dependencies/check-now-button";
 import {
@@ -446,6 +447,18 @@ const DependencyProjectPage = async ({
           minReleaseAgeDays={project.settings.minReleaseAgeDays}
           trackedFullNames={project.trackedFullNames}
         />
+      </Section>
+
+      <Section
+        id="advisories"
+        title="Security advisories"
+        description={
+          project.lastScannedAt
+            ? `${project.advisories.filter((a) => a.dismissedAt === null).length} active advisories from OSV.dev (direct & lockfile packages)`
+            : "Not checked yet: results appear after the first check."
+        }
+      >
+        <AdvisoriesSection projectId={project.id} advisories={project.advisories} />
       </Section>
 
       <Section

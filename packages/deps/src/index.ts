@@ -24,6 +24,7 @@ export * from "./versions/docker.js";
 export * from "./versions/github-actions.js";
 
 export * from "./registries/index.js";
+export * from "./advisories/osv.js";
 
 export * from "./plan.js";
 

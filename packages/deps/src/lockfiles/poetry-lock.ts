@@ -40,6 +40,9 @@ export const preparePoetryLock = (text: string, path = "poetry.lock"): PreparedL
         }
         return { versions, formatVersion, warnings: [] };
       },
+      readAll() {
+        return [...allVersions.entries()].map(([name, version]) => ({ name, version }));
+      },
     };
   });
 

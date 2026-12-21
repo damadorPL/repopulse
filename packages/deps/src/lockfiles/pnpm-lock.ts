@@ -141,6 +141,26 @@ export const preparePnpmLock = (text: string, path = "pnpm-lock.yaml"): Prepared
         }
         return { versions, formatVersion, warnings: [] };
       },
+      readAll() {
+        const result: { name: string; version: string }[] = [];
+        const pkgs = isRecord(data.packages) ? data.packages : null;
+        if (!pkgs) {
+          return result;
+        }
+        for (const key of Object.keys(pkgs)) {
+          const normalized = key.startsWith("/") ? key.slice(1) : key;
+          const at = normalized.indexOf("@", 1);
+          if (at <= 0) {
+            continue;
+          }
+          const name = normalized.slice(0, at);
+          const version = stripPnpmVersionSuffix(normalized.slice(at + 1));
+          if (name !== "" && version !== null && version !== "") {
+            result.push({ name, version });
+          }
+        }
+        return result;
+      },
     };
   });
 

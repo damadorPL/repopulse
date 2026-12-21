@@ -15,11 +15,18 @@ export interface LockfileVersions {
   warnings: string[];
 }
 
+export interface LockfilePackage {
+  name: string;
+  version: string;
+}
+
 export interface PreparedLockfile {
   readFor: (
     importer: string,
     dependencies: readonly { name: string; declared: string }[],
   ) => LockfileVersions;
+  /** Returns all resolved registry packages (direct + transitive) in the lockfile. */
+  readAll?: () => readonly LockfilePackage[];
 }
 
 export const emptyLockfile = (warning?: string): LockfileVersions => ({

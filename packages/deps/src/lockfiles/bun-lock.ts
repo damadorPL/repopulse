@@ -56,6 +56,20 @@ export const prepareBunLock = (text: string, path = "bun.lock"): PreparedLockfil
         }
         return { versions, formatVersion, warnings: [] };
       },
+      readAll() {
+        const result: { name: string; version: string }[] = [];
+        for (const entry of Object.values(packages)) {
+          if (!Array.isArray(entry) || typeof entry[0] !== "string") {
+            continue;
+          }
+          const ident = splitNameAtVersion(entry[0]);
+          if (!ident || ident.version === "" || /^[a-z]+:/iu.test(ident.version)) {
+            continue;
+          }
+          result.push({ name: ident.name, version: ident.version });
+        }
+        return result;
+      },
     };
   });
 
