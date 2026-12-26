@@ -64,7 +64,7 @@ FROM node:26-trixie-slim AS runner-prep
 # src/commands.ts (lockfile formats, packageManager majors) assume these majors: re-check them on every bump.
 # UV_VERSION is declared at global scope above for the `uv-bin` stage.
 ARG NPM_VERSION=12.2.3
-ARG PNPM_VERSION=12.30.1
+ARG PNPM_VERSION=12.31.0
 ARG BUN_VERSION=1.5.0
 ARG POETRY_VERSION=2.5.3
 ARG TARGETARCH

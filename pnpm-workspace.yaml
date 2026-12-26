@@ -21,12 +21,6 @@ strictDepBuilds: true
 blockExoticSubdeps: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
-  # Temporary: published 2026-12-21; remove after 2026-12-22.
-  - "nodemailer@10.6.10"
-  - "oxfmt@0.84.0"
-  - "@oxfmt/*"
-  - "oxlint@1.99.0"
-  - "@oxlint/*"
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true

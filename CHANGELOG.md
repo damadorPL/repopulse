@@ -5,6 +5,17 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [1.0.0.1] — 2026-12-26 — Dependency updates, pnpm 12.31.0 & docs alignment
+
+### Changed
+
+- **Dependencies & runtime (`apps/web`, `packages/notifications`, `pnpm-workspace.yaml`, `package.json`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox`)**:
+  - Updated `better-auth` (`1.7.31` → `1.7.32`), `lucide-react` (`1.94.0` → `1.96.0`), `bullmq` (`6.9.0` → `6.9.1`), and `nodemailer` (`10.6.10` → `11.1.0`).
+  - Updated `pnpm` to `12.31.0` across `package.json` (`packageManager`), `deploy/alpine/Dockerfile`, and `apps/deps-sandbox` (`Dockerfile`, `commands.ts`, `commands.test.ts`).
+  - Removed expired temporary `minimumReleaseAgeExclude` entry for `nodemailer@10.6.10` in `pnpm-workspace.yaml`.
+- **Documentation (`docs/`)**:
+  - Updated `apps/deps-sandbox.md`, `apps/deps-worker.md`, `apps/web.md`, `operations/development.md`, `packages/db.md`, and `packages/deps.md` to reflect `pnpm@12.31.0`, OSV.dev advisory auditing (`DependencyAdvisory`, `AdvisorySeverity`, `queryOsvAdvisories`, `readAllLockfilePackages`), `DOCKER`/`GITHUB_ACTIONS` ecosystems, and `allowBreakingRules`.
+
 ## [1.0.0.0] — 2026-12-21 — OSV.dev advisory auditing & dependency updates
 
 ### Added

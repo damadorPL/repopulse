@@ -16,7 +16,7 @@ import type { ToolVersions } from "./commands.js";
 
 const TOOLS: ToolVersions = {
   npm: "12.2.3",
-  pnpm: "12.30.1",
+  pnpm: "12.31.0",
   bun: "1.5.0",
   uv: "0.14.0",
   poetry: "2.5.3",

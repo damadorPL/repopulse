@@ -4,7 +4,7 @@
  * Pure: no I/O. Every command is an argument array (never a shell string), and every package name that reaches a
  * command line is validated first, so nothing from the request can be parsed as a flag.
  *
- * Every command below was run end to end in the built image (npm 12.2.3, pnpm 12.30.1, Bun 1.5.0, uv 0.14.0,
+ * Every command below was run end to end in the built image (npm 12.2.3, pnpm 12.31.0, Bun 1.5.0, uv 0.14.0,
  * Poetry 2.5.3, see the Dockerfile pins) through the egress proxy. Re-check them when bumping a pin.
  */
 import type { LockErrorCode, SandboxPackageManager } from "@repopulse/deps/sandbox-contract";
