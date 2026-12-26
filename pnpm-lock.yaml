@@ -190,8 +190,8 @@ catalogs:
       specifier: 7.8.0
       version: 7.8.0
     bullmq:
-      specifier: 6.9.1
-      version: 6.9.1
+      specifier: 6.9.2
+      version: 6.9.2
     ioredis:
       specifier: 6.2.0
       version: 6.2.0
@@ -299,7 +299,7 @@ importers:
         version: link:../../packages/queue
       bullmq:
         specifier: 'catalog:'
-        version: 6.9.1(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -442,7 +442,7 @@ importers:
         version: link:../../packages/queue
       bullmq:
         specifier: 'catalog:'
-        version: 6.9.1(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -553,8 +553,8 @@ importers:
   packages/notifications:
     dependencies:
       nodemailer:
-        specifier: 11.1.0
-        version: 11.1.0
+        specifier: 11.2.0
+        version: 11.2.0
     devDependencies:
       '@repopulse/tsconfig':
         specifier: workspace:*
@@ -573,7 +573,7 @@ importers:
     dependencies:
       bullmq:
         specifier: 'catalog:'
-        version: 6.9.1(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.2(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -3056,8 +3056,8 @@ packages:
   bottleneck@2.19.5:
     resolution: {integrity: sha512-VHiNCbI1lKdl44tGrhNfU3lup0Tj/ZBMJB5/2ZbNXRCPuRCO7ed2mgcK4r17y+KB2EfuYuRaVlwNbAeaWGSpbw==}
 
-  bullmq@6.9.1:
-    resolution: {integrity: sha512-ns6HMRJWsoioGb+MAZ3B8HXxZSv1jpHhmf4fHIyIfFPoshk2bo36qs6UqIM7JKK+yyscjHRxROL5KiP5VGWYCw==}
+  bullmq@6.9.2:
+    resolution: {integrity: sha512-jZegPBQTfbl4OqFqacO0q7FkKb9koPgtd4eASAZFF8kJnWB9/2lpL6kKfZZvkagqUp6MCGd6W1bNc6hvswRPUg==}
     engines: {node: '>=14.18.0'}
     peerDependencies:
       bullmq-otel: '>=2.0.0'
@@ -3781,8 +3781,8 @@ packages:
     resolution: {integrity: sha512-s+w+rBWnpTMwSFbaE0UXsRlg7hU4FjekKU4eyAih5T8nJuNZT1nNsskXpxmeqSK9UzkBl6UgRlnKc8hz8IEqOw==}
     hasBin: true
 
-  nodemailer@11.1.0:
-    resolution: {integrity: sha512-Bg69Z1Pb+k6fYoeoyJsNLmRWflW+sINpDq8+Ad5QDyEOT32qk/NpH6elDIqkrcEe7PHLrlRN+RJZp6z0nDFN0w==}
+  nodemailer@11.2.0:
+    resolution: {integrity: sha512-JZ4P/tTPelOob20ST41L/4VxkE8PST2lAgTSPsWds0mzy0tT/k3gT7tQiAYrhT72YHIY5wgx4qGGNM/pQgT6Tg==}
     engines: {node: '>=20.0.0'}
 
   obug@3.0.0:
@@ -6511,7 +6511,7 @@ snapshots:
 
   bottleneck@2.19.5: {}
 
-  bullmq@6.9.1(ioredis@6.2.0)(pg@8.23.1):
+  bullmq@6.9.2(ioredis@6.2.0)(pg@8.23.1):
     dependencies:
       cron-parser: 5.10.7
       msgpackr: 2.1.4
@@ -7441,7 +7441,7 @@ snapshots:
       detect-libc: 2.1.2
     optional: true
 
-  nodemailer@11.1.0: {}
+  nodemailer@11.2.0: {}
 
   obug@3.0.0: {}
 
