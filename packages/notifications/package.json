@@ -27,7 +27,7 @@
     "lint": "pnpm --dir ../.. exec oxlint packages/notifications"
   },
   "dependencies": {
-    "nodemailer": "11.2.0"
+    "nodemailer": "11.2.1"
   },
   "devDependencies": {
     "@repopulse/tsconfig": "workspace:*",
