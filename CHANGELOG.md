@@ -5,6 +5,15 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [1.0.0.2] — 2026-12-27 — Toast auto-dismiss timing & dependency updates
+
+### Changed
+
+- **Web UI (`apps/web`, `docs/apps/web.md`)**:
+  - Reduced `DEFAULT_TOAST_DURATION_MS` in `apps/web/src/components/ui/sonner.tsx` from `10_000` (10 s) to `5_000` (5 s) so realtime SSE and action toasts auto-fade sooner.
+- **Dependencies (`apps/web`, `packages/notifications`, `pnpm-workspace.yaml`)**:
+  - Updated `radix-ui` (`1.9.1` → `1.10.0`), `bullmq` (`6.9.1` → `6.9.2`), and `nodemailer` (`11.1.0` → `11.2.1`).
+
 ## [1.0.0.1] — 2026-12-26 — Dependency updates, pnpm 12.31.0 & docs alignment
 
 ### Changed
