@@ -5,6 +5,12 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [1.0.0.3] — 2026-12-28 — RepoPulse logo favicon
+
+### Changed
+
+- **Favicon (`apps/web/src/app/icon.svg`, `apps/web/src/app/favicon.ico`, `apps/web/src/proxy.ts`)**: Replaced the `204` `/favicon.ico` route handler with the RepoPulse pulse logo as `icon.svg` (adaptive light/dark `prefers-color-scheme`) and a 32×32 `favicon.ico` fallback, and excluded `icon.svg` from the CSP proxy matcher.
+
 ## [1.0.0.2] — 2026-12-27 — Toast auto-dismiss timing & dependency updates
 
 ### Changed
