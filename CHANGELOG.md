@@ -5,10 +5,14 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-12-29 — Parallel Docker Turbo caches & supply-chain compliance
+
 ### Changed
 
 - **Dependencies & supply-chain policy (`package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox/Dockerfile`)**:
   - Reverted sub-24h releases `bullmq` (`6.9.7` → `6.9.3`), `tsx` (`4.23.18` → `4.23.16`), and `turbo` (`2.11.18` → `2.11.17`) and cleared `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` so all dependencies obey `minimumReleaseAge: 1440`.
+- **Docker build concurrency (`deploy/alpine/Dockerfile`, `docs/operations/deployment.md`)**:
+  - Split the shared BuildKit Turborepo cache mount (`repopulse-turbo-alpine`) into per-target locked caches (`repopulse-turbo-alpine-packages`, `repopulse-turbo-alpine-worker`, `repopulse-turbo-alpine-deps-worker`, `repopulse-turbo-alpine-web`) so parallel `docker compose build` stages no longer block each other on the cache lock.
 
 ## [1.0.1] — 2026-12-29 — Auto-rebase conflicting dependency PRs & dependency updates
 

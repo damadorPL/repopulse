@@ -41,7 +41,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 FROM deps AS build-packages
 COPY turbo.json ./
 COPY packages/ packages/
-RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
+RUN --mount=type=cache,id=repopulse-turbo-alpine-packages,target=/app/.turbo/cache,sharing=locked \
     turbo run build --filter=./packages/*
 
 # ---- Stage 3a: prepare minimal migrator bundle (prod @repopulse/db + pruned prisma CLI, zero sources)
@@ -90,7 +90,7 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 # ---- Stage 3b: build and deploy minimal worker production bundle
 FROM build-packages AS build-worker
 COPY apps/worker/ apps/worker/
-RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
+RUN --mount=type=cache,id=repopulse-turbo-alpine-worker,target=/app/.turbo/cache,sharing=locked \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     turbo run build --filter=@repopulse/worker --only \
@@ -123,7 +123,7 @@ RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharin
 # ---- Stage 3c: build and deploy minimal deps-worker production bundle
 FROM build-packages AS build-deps-worker
 COPY apps/deps-worker/ apps/deps-worker/
-RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
+RUN --mount=type=cache,id=repopulse-turbo-alpine-deps-worker,target=/app/.turbo/cache,sharing=locked \
     --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     turbo run build --filter=@repopulse/deps-worker --only \
@@ -158,7 +158,7 @@ FROM build-packages AS build-web
 ENV SKIP_TYPECHECK=1 \
     NODE_OPTIONS=--max-old-space-size=2048
 COPY apps/web/ apps/web/
-RUN --mount=type=cache,id=repopulse-turbo-alpine,target=/app/.turbo/cache,sharing=locked \
+RUN --mount=type=cache,id=repopulse-turbo-alpine-web,target=/app/.turbo/cache,sharing=locked \
     --mount=type=cache,id=repopulse-nextjs,target=/app/apps/web/.next/cache \
     turbo run build --filter=@repopulse/web --only \
  && mkdir -p /prod \
