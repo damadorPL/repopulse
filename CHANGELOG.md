@@ -5,6 +5,11 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Release versioning & Docker caching (`VERSION`, `apps/web`, `scripts/release-notes.mjs`, `.github/workflows/release.yml`, `turbo.json`, `deploy/alpine/Dockerfile`, `docs/`)**:
+  - Moved the release version from `apps/web/package.json` (now `0.0.0` like other workspace packages) to a root `VERSION` file copied only into `build-web` and tracked in `@repopulse/web#build` Turbo inputs (`$TURBO_ROOT$/VERSION`), so version bumps keep `deps`, `build-packages`, `migrator`, `worker`, and `deps-worker` Docker layers cached.
+
 ## [1.0.2] — 2026-12-29 — Parallel Docker Turbo caches & supply-chain compliance
 
 ### Changed

@@ -158,6 +158,7 @@ FROM build-packages AS build-web
 ENV SKIP_TYPECHECK=1 \
     NODE_OPTIONS=--max-old-space-size=2048
 COPY apps/web/ apps/web/
+COPY VERSION ./
 RUN --mount=type=cache,id=repopulse-turbo-alpine-web,target=/app/.turbo/cache,sharing=locked \
     --mount=type=cache,id=repopulse-nextjs,target=/app/apps/web/.next/cache \
     turbo run build --filter=@repopulse/web --only \

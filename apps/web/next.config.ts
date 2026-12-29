@@ -12,17 +12,11 @@ if (process.env.NODE_ENV !== "production" && existsSync(rootEnvFile)) {
   process.loadEnvFile(rootEnvFile);
 }
 
-// The app version shown in the sidebar: `version` in apps/web/package.json, bumped with each release.
-const pkgJson: unknown = JSON.parse(
-  readFileSync(new URL("package.json", import.meta.url), "utf-8"),
-);
-const appVersion =
-  typeof pkgJson === "object" &&
-  pkgJson !== null &&
-  "version" in pkgJson &&
-  typeof pkgJson.version === "string"
-    ? pkgJson.version
-    : "0.0.0";
+// The app version shown in the sidebar: root `VERSION` file, bumped with each release.
+const versionFile = path.join(monorepoRoot, "VERSION");
+const appVersion = existsSync(versionFile)
+  ? readFileSync(versionFile, "utf-8").trim() || "0.0.0"
+  : "0.0.0";
 
 const nextConfig: NextConfig = {
   // Inlined into server and client bundles at build time.

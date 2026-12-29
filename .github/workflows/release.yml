@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - "apps/web/package.json"
+      - "VERSION"
       - "CHANGELOG.md"
   workflow_dispatch:
 

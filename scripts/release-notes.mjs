@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Extracts release metadata and CHANGELOG.md notes for the version in apps/web/package.json.
+// Extracts release metadata and CHANGELOG.md notes for the version in root VERSION.
 //   node scripts/release-notes.mjs [--out <path>] [--github-output]
 
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,10 +36,9 @@ if (values.out === "") {
 const outPath = values.out ?? null;
 const writeGithubOutput = values["github-output"];
 
-const webPkg = JSON.parse(readFileSync(path.join(root, "apps", "web", "package.json"), "utf-8"));
-const version = typeof webPkg.version === "string" ? webPkg.version.trim() : "";
+const version = readFileSync(path.join(root, "VERSION"), "utf-8").trim();
 if (!/^\d+(?:\.\d+){2,3}(?:-[A-Za-z0-9.]+)?$/u.test(version)) {
-  console.error(`Invalid version in apps/web/package.json: "${version}"`);
+  console.error(`Invalid version in VERSION: "${version}"`);
   process.exit(1);
 }
 
