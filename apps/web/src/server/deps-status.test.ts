@@ -159,10 +159,8 @@ describe("deps-status", () => {
       prisma.instanceSettings.findUnique.mockResolvedValueOnce({
         depsEnabled: true,
         depsDefaultScanIntervalHours: 12,
-        githubAppId: 123,
-        githubAppSlug: "repopulse-bot",
-        githubAppPrivateKeyEncrypted: "enc(pem)",
       });
+      isGitHubAppConfigured.mockResolvedValueOnce(true);
       prisma.dependencyProject.count.mockResolvedValueOnce(12).mockResolvedValueOnce(5);
       prisma.user.count.mockResolvedValueOnce(4);
       prisma.dependencyPullRequest.count.mockResolvedValueOnce(3);
@@ -176,6 +174,33 @@ describe("deps-status", () => {
         users: 4,
         outdatedProjects: 5,
         openPullRequests: 3,
+      });
+      expect(prisma.instanceSettings.findUnique).toHaveBeenCalledWith({
+        where: { id: 1 },
+        select: {
+          depsEnabled: true,
+          depsDefaultScanIntervalHours: true,
+        },
+      });
+      expect(isGitHubAppConfigured).toHaveBeenCalledOnce();
+    });
+
+    it("falls back to defaults when settings are missing and no GitHub App is configured", async () => {
+      prisma.instanceSettings.findUnique.mockResolvedValueOnce(null);
+      isGitHubAppConfigured.mockResolvedValueOnce(false);
+      prisma.dependencyProject.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+      prisma.user.count.mockResolvedValueOnce(0);
+      prisma.dependencyPullRequest.count.mockResolvedValueOnce(0);
+
+      await expect(getDepsAdminView()).resolves.toStrictEqual({
+        enabled: false,
+        defaultScanIntervalHours: 6,
+        worker: { state: "unknown" },
+        appConfigured: false,
+        projects: 0,
+        users: 0,
+        outdatedProjects: 0,
+        openPullRequests: 0,
       });
     });
   });

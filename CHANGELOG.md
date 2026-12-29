@@ -5,6 +5,13 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+## [1.0.3] — 2026-12-29 — Fix Admin Dependencies crash & root VERSION file
+
+### Fixed
+
+- **Admin → Dependencies (`/admin/dependencies`, `apps/web`)**:
+  - Updated `getDepsAdminView()` to check `GitHubApp` via `isGitHubAppConfigured()` instead of selecting the dropped legacy `InstanceSettings` GitHub App columns (`githubAppId`, `githubAppSlug`, `githubAppPrivateKeyEncrypted`), fixing the server crash on `/admin/dependencies`.
+
 ### Changed
 
 - **Release versioning & Docker caching (`VERSION`, `apps/web`, `scripts/release-notes.mjs`, `.github/workflows/release.yml`, `turbo.json`, `deploy/alpine/Dockerfile`, `docs/`)**:

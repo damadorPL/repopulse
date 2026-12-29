@@ -14,6 +14,7 @@ import {
 import type { DepsWorkerHeartbeat, ScanIntervalHours } from "@repopulse/deps/limits";
 
 import { readDepsEnabledCached } from "@/server/deps-enabled-cache";
+import { isGitHubAppConfigured } from "@/server/queries/github-app";
 import { getReadyRedis, isRealtimeConfigured, withRedisTimeout } from "@/server/realtime";
 
 /**
@@ -140,30 +141,22 @@ export interface DepsAdminView {
 
 /** Admin → Dependencies: instance-wide numbers (super admin only, so no user scope). */
 export const getDepsAdminView = async (): Promise<DepsAdminView> => {
-  const [settings, worker, projects, users, outdatedProjects, openPullRequests] = await Promise.all(
-    [
+  const [settings, worker, appConfigured, projects, users, outdatedProjects, openPullRequests] =
+    await Promise.all([
       prisma.instanceSettings.findUnique({
         where: { id: INSTANCE_SETTINGS_ID },
         select: {
           depsEnabled: true,
           depsDefaultScanIntervalHours: true,
-          githubAppId: true,
-          githubAppSlug: true,
-          githubAppPrivateKeyEncrypted: true,
         },
       }),
       readDepsWorkerStatus(),
+      isGitHubAppConfigured(),
       prisma.dependencyProject.count(),
       prisma.user.count({ where: { dependencyProjects: { some: {} } } }),
       prisma.dependencyProject.count({ where: { updates: { some: { status: "OUTDATED" } } } }),
       prisma.dependencyPullRequest.count({ where: { state: "OPEN" } }),
-    ],
-  );
-  const appConfigured =
-    settings !== null &&
-    settings.githubAppId !== null &&
-    Boolean(settings.githubAppSlug) &&
-    Boolean(settings.githubAppPrivateKeyEncrypted);
+    ]);
   return {
     enabled: settings?.depsEnabled ?? false,
     defaultScanIntervalHours: resolveDepsDefaultScanIntervalHours(
