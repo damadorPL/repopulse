@@ -5,6 +5,11 @@ Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies & supply-chain policy (`package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox/Dockerfile`)**:
+  - Reverted sub-24h releases `bullmq` (`6.9.7` → `6.9.3`), `tsx` (`4.23.18` → `4.23.16`), and `turbo` (`2.11.18` → `2.11.17`) and cleared `minimumReleaseAgeExclude` in `pnpm-workspace.yaml` so all dependencies obey `minimumReleaseAge: 1440`.
+
 ## [1.0.1] — 2026-12-29 — Auto-rebase conflicting dependency PRs & dependency updates
 
 ### Added
