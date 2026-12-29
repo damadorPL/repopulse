@@ -629,6 +629,8 @@ interface PullData {
   state: string;
   merged?: boolean | null;
   merged_at?: string | null;
+  mergeable?: boolean | null;
+  mergeable_state?: string | null;
   head: { sha: string; ref: string };
 }
 
@@ -785,6 +787,8 @@ export interface PullRequestState {
   merged: boolean;
   headSha: string;
   headRef: string;
+  /** `true` when GitHub explicitly reports a merge conflict (`mergeable === false` or `mergeable_state === "dirty"`). */
+  conflicted: boolean;
 }
 
 /** `GET /repos/{o}/{r}/pulls/{n}`. `null` when the PR (or access to the repository) is gone (404). */
@@ -808,6 +812,7 @@ export const getPullRequestState = async (
       merged: data.merged === true || Boolean(data.merged_at),
       headSha: data.head.sha,
       headRef: data.head.ref,
+      conflicted: data.mergeable === false || data.mergeable_state === "dirty",
     };
   } catch (error) {
     if (isGitHubHttpError(error) && error.status === 404) {

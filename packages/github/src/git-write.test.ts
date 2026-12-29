@@ -741,16 +741,42 @@ describe("pull requests", () => {
         json({ ...pr(12, "closed"), merged: true, merged_at: "2026-11-01T00:00:00Z" }),
       [`GET ${R}/pulls/14`]: () =>
         json({ ...pr(14, "closed"), merged: undefined, merged_at: "2026-11-01T00:00:00Z" }),
+      [`GET ${R}/pulls/15`]: () =>
+        json({ ...pr(15, "open"), mergeable: false, mergeable_state: "clean" }),
+      [`GET ${R}/pulls/16`]: () =>
+        json({ ...pr(16, "open"), mergeable: true, mergeable_state: "dirty" }),
+      [`GET ${R}/pulls/17`]: () =>
+        json({ ...pr(17, "open"), mergeable: null, mergeable_state: "unknown" }),
+      [`GET ${R}/pulls/18`]: () =>
+        json({ ...pr(18, "open"), mergeable: true, mergeable_state: "behind" }),
     });
     await expect(getPullRequestState(octokit, "acme", "widget", 12)).resolves.toStrictEqual({
       state: "closed",
       merged: true,
       headSha: "head1",
       headRef: "repopulse/deps/npm",
+      conflicted: false,
     });
     await expect(getPullRequestState(octokit, "acme", "widget", 14)).resolves.toMatchObject({
       state: "closed",
       merged: true,
+      conflicted: false,
+    });
+    await expect(getPullRequestState(octokit, "acme", "widget", 15)).resolves.toMatchObject({
+      state: "open",
+      conflicted: true,
+    });
+    await expect(getPullRequestState(octokit, "acme", "widget", 16)).resolves.toMatchObject({
+      state: "open",
+      conflicted: true,
+    });
+    await expect(getPullRequestState(octokit, "acme", "widget", 17)).resolves.toMatchObject({
+      state: "open",
+      conflicted: false,
+    });
+    await expect(getPullRequestState(octokit, "acme", "widget", 18)).resolves.toMatchObject({
+      state: "open",
+      conflicted: false,
     });
     await expect(getPullRequestState(octokit, "acme", "widget", 13)).resolves.toBeNull();
   });

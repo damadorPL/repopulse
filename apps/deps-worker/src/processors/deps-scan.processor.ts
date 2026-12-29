@@ -7,6 +7,7 @@ import {
   formatTarget,
   groupCapability,
   groupUpdates,
+  hasBaseFileDrift,
   isRegistryUnavailableError,
   mapWithConcurrency,
   MAX_ADVISORIES_PER_PROJECT,
@@ -1168,7 +1169,13 @@ export const processDepsScan = async (
     };
 
     // Step 5: refresh open pull requests.
-    const prCounts = await refreshPullRequests(deps, github, octokit, current, manifestIds);
+    const { counts: prCounts, conflictedGroupKeys } = await refreshPullRequests(
+      deps,
+      github,
+      octokit,
+      current,
+      manifestIds,
+    );
 
     // Step 6: SSE, digest, auto PRs.
     const outdatedRows = await prisma.dependencyUpdate.findMany({
@@ -1194,7 +1201,20 @@ export const processDepsScan = async (
     const digests = await queueDigest(deps, current, outdatedRows, firstScan, scannedAt);
     const autoUpdates =
       project.updateMode === "AUTO_PR" && access.installationId !== null
-        ? await queueAutoUpdates(deps, current, outdatedRows, analysis.manifests, manifestIds)
+        ? await queueAutoUpdates(
+            deps,
+            current,
+            outdatedRows,
+            analysis.manifests,
+            manifestIds,
+            {
+              commitSha: snapshot.commitSha,
+              entries: snapshot.entries,
+              truncated: snapshot.truncated,
+            },
+            conflictedGroupKeys,
+            prCounts.merged,
+          )
         : 0;
 
     const dependencies = analysis.manifests.reduce((sum, m) => sum + m.dependencies.length, 0);
@@ -1256,9 +1276,13 @@ const refreshPullRequests = async (
   octokit: Octokit,
   project: CurrentProject,
   manifestIdByPath: ReadonlyMap<string, string>,
-): Promise<{ merged: number; closed: number; edited: number }> => {
+): Promise<{
+  counts: { merged: number; closed: number; edited: number };
+  conflictedGroupKeys: Set<string>;
+}> => {
   const { prisma } = deps;
   const counts = { merged: 0, closed: 0, edited: 0 };
+  const conflictedGroupKeys = new Set<string>();
   const open = await prisma.dependencyPullRequest.findMany({
     where: { projectId: project.id, state: { in: ["OPEN", "EDITED"] } },
     select: {
@@ -1273,7 +1297,7 @@ const refreshPullRequests = async (
     },
   });
   if (open.length === 0) {
-    return counts;
+    return { counts, conflictedGroupKeys };
   }
 
   const results = await mapWithConcurrency(
@@ -1378,6 +1402,13 @@ const refreshPullRequests = async (
             projectId: project.id,
             fullName: project.fullName,
           });
+        } else if (
+          pr.state === "OPEN" &&
+          state.state === "open" &&
+          state.headSha === pr.headSha &&
+          state.conflicted
+        ) {
+          conflictedGroupKeys.add(pr.groupKey);
         }
         if (next) {
           await publish(deps.redis, project.userId, {
@@ -1410,7 +1441,7 @@ const refreshPullRequests = async (
       counts.edited += 1;
     }
   }
-  return counts;
+  return { counts, conflictedGroupKeys };
 };
 
 type OutdatedScanRow = Pick<
@@ -1498,9 +1529,11 @@ const queueDigest = async (
 };
 
 /**
- * AUTO_PR: a `deps-update` job for each group (within `maxOpenPrs`) whose planned targets differ from
- * its open PR's, or that has no PR yet; and for open PRs whose group vanished (the job closes them). Requires the
- * project to own PRs for the repository; `EDITED` PRs are left alone.
+ * AUTO_PR: a `deps-update` job for each group whose planned targets differ from its open PR's,
+ * whose open PR is conflicted or has drifted base files (within `maxOpenPrs` for new PRs, while
+ * already-`OPEN` PRs stay eligible for updates/rebases), or that has no PR yet; and for open PRs
+ * whose group vanished (the job closes them). Requires the project to own PRs for the repository;
+ * `EDITED` PRs are left alone.
  */
 const queueAutoUpdates = async (
   deps: DepsScanDeps,
@@ -1524,6 +1557,9 @@ const queueAutoUpdates = async (
     };
   }[],
   manifestIds: ReadonlyMap<string, string>,
+  snapshot: Pick<GitTreeSnapshot, "commitSha" | "entries" | "truncated">,
+  conflictedGroupKeys: ReadonlySet<string>,
+  mergedPrCount: number,
 ): Promise<number> => {
   const { prisma } = deps;
   const ownership = await prisma.dependencyPrOwner.findUnique({ where: { projectId: project.id } });
@@ -1532,8 +1568,9 @@ const queueAutoUpdates = async (
   }
   const prs = await prisma.dependencyPullRequest.findMany({
     where: { projectId: project.id },
-    select: { groupKey: true, state: true, targets: true },
+    select: { groupKey: true, state: true, targets: true, baseSha: true, baseFiles: true },
   });
+  const entryShaByPath = new Map(snapshot.entries.map((entry) => [entry.path, entry.sha]));
   const manifestById = new Map(
     analyzedManifests.flatMap((m) => {
       const id = manifestIds.get(m.detected.path);
@@ -1573,7 +1610,8 @@ const queueAutoUpdates = async (
   const prByGroup = new Map(prs.map((pr) => [pr.groupKey, pr]));
   const keys: string[] = [];
   for (const group of groups) {
-    if (!group.hasPrSlot) {
+    const pr = prByGroup.get(group.groupKey);
+    if (pr?.state !== "OPEN" && !group.hasPrSlot) {
       continue;
     }
     const capability = groupCapability(
@@ -1587,7 +1625,6 @@ const queueAutoUpdates = async (
     if (!capability.canCreatePr) {
       continue;
     }
-    const pr = prByGroup.get(group.groupKey);
     if (pr?.state === "EDITED") {
       continue;
     }
@@ -1611,7 +1648,16 @@ const queueAutoUpdates = async (
       pr.targets.length === targets.length &&
       pr.targets.toSorted().every((t, i) => t === targets[i])
     ) {
-      continue;
+      const prBaseSha = pr.baseSha ?? null;
+      const prBaseFiles = pr.baseFiles ?? [];
+      const needsRebase =
+        prBaseSha !== snapshot.commitSha &&
+        (conflictedGroupKeys.has(group.groupKey) ||
+          hasBaseFileDrift(prBaseFiles, entryShaByPath, snapshot.truncated) ||
+          (prBaseSha === null && mergedPrCount > 0));
+      if (!needsRebase) {
+        continue;
+      }
     }
     keys.push(group.groupKey);
   }

@@ -7,9 +7,12 @@ import {
   depsBranchName,
   depsPrMarker,
   escapeMarkdownText,
+  formatBaseFile,
   formatTarget,
+  hasBaseFileDrift,
   markdownCodeSpan,
   groupKeyFromBranch,
+  parseBaseFile,
   parseDepsPrMarker,
   parseTarget,
   PR_BODY_MAX_LENGTH,
@@ -84,6 +87,45 @@ describe("commit message and targets", () => {
       "apps/web/package.json#react@19.3.0",
       "package.json#@types/node@24.1.0",
     ]);
+  });
+
+  it("formats, parses, and checks drift for base files", () => {
+    const shaA = "a".repeat(40);
+    const shaB = "b".repeat(40);
+    expect(formatBaseFile("apps/web/package.json", shaA)).toBe(`${shaA}:apps/web/package.json`);
+    expect(formatBaseFile("pnpm-lock.yaml", null)).toBe(":pnpm-lock.yaml");
+    expect(formatBaseFile("dir/a@b#c:d.txt", shaA)).toBe(`${shaA}:dir/a@b#c:d.txt`);
+
+    expect(parseBaseFile(`${shaA}:apps/web/package.json`)).toStrictEqual({
+      path: "apps/web/package.json",
+      blobSha: shaA,
+    });
+    expect(parseBaseFile(":pnpm-lock.yaml")).toStrictEqual({
+      path: "pnpm-lock.yaml",
+      blobSha: null,
+    });
+    expect(parseBaseFile(`${shaA}:dir/a@b#c:d.txt`)).toStrictEqual({
+      path: "dir/a@b#c:d.txt",
+      blobSha: shaA,
+    });
+    expect(parseBaseFile("no-colon")).toBeNull();
+    expect(parseBaseFile(`${shaA}:`)).toBeNull();
+    expect(parseBaseFile(":")).toBeNull();
+
+    const current = new Map([["apps/web/package.json", shaA]]);
+    expect(hasBaseFileDrift([], current)).toBeFalsy();
+    expect(hasBaseFileDrift([formatBaseFile("apps/web/package.json", shaA)], current)).toBeFalsy();
+    expect(hasBaseFileDrift(["malformed"], current)).toBeFalsy();
+    expect(hasBaseFileDrift([formatBaseFile("apps/web/package.json", shaB)], current)).toBeTruthy();
+    expect(hasBaseFileDrift([formatBaseFile("deleted.json", shaA)], current)).toBeTruthy();
+    expect(hasBaseFileDrift([formatBaseFile("deleted.json", shaA)], current, true)).toBeFalsy();
+    expect(hasBaseFileDrift([formatBaseFile("new-file.yaml", null)], current)).toBeFalsy();
+    expect(
+      hasBaseFileDrift(
+        [formatBaseFile("new-file.yaml", null)],
+        new Map([...current, ["new-file.yaml", shaA]]),
+      ),
+    ).toBeTruthy();
   });
 });
 

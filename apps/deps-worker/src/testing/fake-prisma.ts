@@ -381,6 +381,8 @@ export const createFakePrisma = () => {
     ),
     dependencyPullRequest: new FakeTable(() => ({
       state: "OPEN",
+      baseSha: null,
+      baseFiles: [],
       openedAt: new Date(),
       closedAt: null,
       targets: [],

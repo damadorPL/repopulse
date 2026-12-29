@@ -1,9 +1,28 @@
 # Changelog
 
-All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+All notable changes to RepoPulse are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
 Current architecture and conventions live in [`docs/`](./docs/README.md).
 
 ## [Unreleased]
+
+## [1.0.1] — 2026-12-29 — Auto-rebase conflicting dependency PRs & dependency updates
+
+### Added
+
+- **Automatic rebase-on-conflict for dependency PRs (`packages/db`, `packages/deps`, `packages/github`, `apps/deps-worker`, `docs/`)**:
+  - Added `baseSha` and `baseFiles` columns on `DependencyPullRequest` (`20261229173000_dependency_pr_rebase_tracking` migration) to record the default-branch commit and modified file blob SHAs each bot PR was built from.
+  - Added `formatBaseFile`, `parseBaseFile`, and `hasBaseFileDrift` in `@repopulse/deps` and surfaced `conflicted` (`mergeable === false || mergeable_state === "dirty"`) on `getPullRequestState` in `@repopulse/github`.
+  - Updated `deps-scan` (`AUTO_PR`) to automatically queue `deps-update` for open bot-owned PRs whose recorded base files drifted, whose PR is reported conflicted by GitHub, or (for legacy `baseSha = null` rows) after a sibling PR merges — guarded by `baseSha !== snapshot.commitSha` to avoid rebase loops and leaving `EDITED` PRs untouched.
+  - Updated `deps-update` to bypass the `treeHasContent` shortcut when the default branch moved underneath an open PR (or a legacy PR is conflicted), persist `baseSha`/`baseFiles`, and keep pure rebases notification-silent.
+
+### Changed
+
+- **Versioning (`apps/web/package.json`, `CHANGELOG.md`, `docs/operations/development.md`)**:
+  - Switched to canonical Semantic Versioning (`MAJOR.MINOR.PATCH`), publishing `1.0.1` after `1.0.0.3`.
+- **Dependencies & runtime (`package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `deploy/alpine/Dockerfile`, `apps/deps-sandbox`, `docs/apps/deps-sandbox.md`)**:
+  - Updated `oxlint` (`1.99.0` → `1.100.0`), `oxfmt` (`0.84.0` → `0.85.0`), `bullmq` (`6.9.3` → `6.9.7`), `tsx` (`4.23.16` → `4.23.18`), `turbo` (`2.11.17` → `2.11.18`), and sandbox `poetry` (`2.5.3` → `2.5.4`).
+  - Added temporary `minimumReleaseAgeExclude` entries for sub-24h releases (`bullmq@6.9.7`, `tsx@4.23.18`, `turbo@2.11.18` and platform binaries).
+  - Verified all existing security overrides (`postcss-selector-parser@6.1.6`, `effect@3.22.6`, `cross-spawn@7.1.2`, `mysql2@3.27.0`) and `trustPolicyExclude` (`prisma@7.10.1`) remain required.
 
 ## [1.0.0.3] — 2026-12-28 — RepoPulse logo favicon
 

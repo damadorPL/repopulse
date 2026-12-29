@@ -64,5 +64,5 @@ GitHub Actions CI (`.github/workflows/ci.yml`) runs on `push` to `main` and `pul
     ```
 - **Commit-msg hook:** `.githooks/commit-msg` enforces these rules automatically (`Merge`, `Revert "`, `fixup!`, `squash!`, and `amend!` commits are exempt; set `SKIP_COMMIT_MSG_HOOK=1` to bypass).
 - Work happens on `main`. To publish, commit on `main`, merge `origin/main` if it moved (`git pull --no-rebase origin main`), then push. No feature branches or PRs.
-- Bumping `version` in `apps/web/package.json` (with matching notes in `CHANGELOG.md`) on `main` — or triggering `workflow_dispatch` — runs [`.github/workflows/release.yml`](../../.github/workflows/release.yml), using `scripts/release-notes.mjs` to create an annotated `v<version>` tag (embedding the release title and `CHANGELOG.md` notes) and GitHub Release automatically.
+- Bumping `version` in `apps/web/package.json` using canonical Semantic Versioning (`MAJOR.MINOR.PATCH`, with matching notes in `CHANGELOG.md`) on `main` — or triggering `workflow_dispatch` — runs [`.github/workflows/release.yml`](../../.github/workflows/release.yml), using `scripts/release-notes.mjs` to create an annotated `v<version>` tag (embedding the release title and `CHANGELOG.md` notes) and GitHub Release automatically.
 - Coding agents commit or push **only when asked**, and never stage `.env*` files.

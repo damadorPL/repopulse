@@ -24,6 +24,7 @@ interface FakePr {
   body: string;
   state: "open" | "closed";
   merged: boolean;
+  conflicted?: boolean;
   comments: string[];
 }
 
@@ -151,6 +152,7 @@ export const createFakeGitHub = (init: {
         merged: pr.merged,
         headSha: branches.get(pr.head) ?? "",
         headRef: pr.head,
+        conflicted: pr.conflicted ?? false,
       };
     },
     inspectBranch: async (
@@ -275,13 +277,28 @@ export const createFakeGitHub = (init: {
       }
       branches.set(branch, makeCommit(next, base, "human"));
     },
-    mergePr: (number: number) => {
+    mergePr: (number: number, options?: { applyToBase?: boolean }) => {
       const pr = prs.find((p) => p.number === number);
       if (pr === undefined) {
         throw new Error(`Unknown PR #${number}`);
       }
+      if (options?.applyToBase === true) {
+        const prFiles = Object.fromEntries(headFiles(pr.head));
+        const base = getBranchSha(defaultBranch);
+        branches.set(
+          defaultBranch,
+          makeCommit(new Map(Object.entries(prFiles)), base, `merge #${number}`),
+        );
+      }
       pr.state = "closed";
       pr.merged = true;
+    },
+    setPrConflicted: (number: number, conflicted: boolean) => {
+      const pr = prs.find((p) => p.number === number);
+      if (pr === undefined) {
+        throw new Error(`Unknown PR #${number}`);
+      }
+      pr.conflicted = conflicted;
     },
     closePr: (number: number) => {
       const pr = prs.find((p) => p.number === number);

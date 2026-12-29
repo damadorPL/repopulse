@@ -19,7 +19,7 @@ const TOOLS: ToolVersions = {
   pnpm: "12.31.0",
   bun: "1.5.0",
   uv: "0.14.0",
-  poetry: "2.5.3",
+  poetry: "2.5.4",
 };
 
 const codeOf = (fn: () => unknown): string | null => {

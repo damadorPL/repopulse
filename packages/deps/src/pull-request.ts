@@ -79,6 +79,52 @@ export const parseTarget = (
 export const buildTargets = (updates: readonly PrUpdate[]): string[] =>
   [...new Set(updates.map(formatTarget))].toSorted();
 
+/** `"<blobSha>:<path>"` (or `":<path>"` when absent on the base branch), stored in `DependencyPullRequest.baseFiles`. */
+export const formatBaseFile = (path: string, blobSha: string | null | undefined): string =>
+  `${blobSha ?? ""}:${path}`;
+
+/** Inverse of {@link formatBaseFile}; splits on the first `:` so paths may contain `@`, `#`, or `:`. */
+export const parseBaseFile = (entry: string): { path: string; blobSha: string | null } | null => {
+  const colon = entry.indexOf(":");
+  if (colon < 0) {
+    return null;
+  }
+  const path = entry.slice(colon + 1);
+  if (path.length === 0) {
+    return null;
+  }
+  const sha = entry.slice(0, colon);
+  return { path, blobSha: sha.length > 0 ? sha : null };
+};
+
+/**
+ * `true` when any recorded base file's blob SHA changed (or disappeared when the tree isn't truncated)
+ * compared to the current default-branch tree snapshot.
+ */
+export const hasBaseFileDrift = (
+  baseFiles: readonly string[],
+  currentBlobShas: ReadonlyMap<string, string>,
+  treeTruncated = false,
+): boolean => {
+  for (const entry of baseFiles) {
+    const parsed = parseBaseFile(entry);
+    if (!parsed) {
+      continue;
+    }
+    const currentSha = currentBlobShas.get(parsed.path);
+    if (currentSha === undefined) {
+      if (!treeTruncated && parsed.blobSha !== null) {
+        return true;
+      }
+      continue;
+    }
+    if (currentSha !== parsed.blobSha) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /**
  * `"<prefix> update react to 19.3.0"` for one dependency name (one version), `"<prefix> update react"` for one
  * name at several versions, else `"<prefix> update 7 dependencies"`. Also the PR title.

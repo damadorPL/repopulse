@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { DependencyEcosystem, RegistryLookup } from "@repopulse/deps";
-import { RegistryUnavailableError } from "@repopulse/deps";
-import { GitHubRateLimitError } from "@repopulse/github";
+import { formatBaseFile, RegistryUnavailableError } from "@repopulse/deps";
+import { gitBlobSha, GitHubRateLimitError } from "@repopulse/github";
 import type { DepsScanJobData } from "@repopulse/queue";
 
 import { flushNotificationOutbox } from "../notification-outbox.js";
@@ -701,6 +701,204 @@ describe(processDepsScan, () => {
         data: { projectId: "p1", groupKey: "major-old", trigger: "auto" },
       }),
     ]);
+  });
+
+  describe("auto-rebase on conflict and base-file drift", () => {
+    const setupTwoPrs = async (options: { maxOpenPrs?: number } = {}) => {
+      const registry = fakeRegistry({
+        "PYPI:requests": [version("2.31.0"), version("2.32.3")],
+        "PYPI:flask": [version("2.3.0"), version("3.0.0")],
+      });
+      const ctx = setup({
+        files: {
+          "requirements.txt": "requests==2.31.0\nflask==2.3.0\n",
+          "README.md": "hello\n",
+        },
+        project: {
+          updateMode: "AUTO_PR",
+          maxUpdateLevel: "MAJOR",
+          groupMode: "PER_DEPENDENCY",
+          maxOpenPrs: options.maxOpenPrs ?? 5,
+          lastScannedAt: NOW,
+        },
+        app: true,
+        installed: true,
+        registry,
+      });
+      ctx.prisma.dependencyPrOwner.rows.push({ githubRepoId: 42n, projectId: "p1" });
+      const initialBaseSha = ctx.github.branches.get("main") ?? "";
+      const initialReqSha = gitBlobSha("requests==2.31.0\nflask==2.3.0\n");
+
+      ctx.github.push("repopulse/deps/pypi-requests", {
+        "requirements.txt": "requests==2.32.3\nflask==2.3.0\n",
+      });
+      const pr1 = await ctx.github.raw.upsertPullRequest(
+        {},
+        { head: "repopulse/deps/pypi-requests", base: "main", title: "requests", body: "b1" },
+      );
+      ctx.prisma.dependencyPullRequest.rows.push({
+        id: "pr-requests",
+        projectId: "p1",
+        groupKey: "pypi-requests",
+        branch: "repopulse/deps/pypi-requests",
+        number: pr1.number,
+        htmlUrl: pr1.htmlUrl,
+        state: "OPEN",
+        headSha: ctx.github.branches.get("repopulse/deps/pypi-requests"),
+        baseSha: initialBaseSha,
+        baseFiles: [formatBaseFile("requirements.txt", initialReqSha)],
+        targets: ["requirements.txt#requests@2.32.3"],
+        openedAt: NOW,
+        closedAt: null,
+      });
+
+      ctx.github.push("repopulse/deps/pypi-flask", {
+        "requirements.txt": "requests==2.31.0\nflask==3.0.0\n",
+      });
+      const pr2 = await ctx.github.raw.upsertPullRequest(
+        {},
+        { head: "repopulse/deps/pypi-flask", base: "main", title: "flask", body: "b2" },
+      );
+      ctx.prisma.dependencyPullRequest.rows.push({
+        id: "pr-flask",
+        projectId: "p1",
+        groupKey: "pypi-flask",
+        branch: "repopulse/deps/pypi-flask",
+        number: pr2.number,
+        htmlUrl: pr2.htmlUrl,
+        state: "OPEN",
+        headSha: ctx.github.branches.get("repopulse/deps/pypi-flask"),
+        baseSha: initialBaseSha,
+        baseFiles: [formatBaseFile("requirements.txt", initialReqSha)],
+        targets: ["requirements.txt#flask@3.0.0"],
+        openedAt: NOW,
+        closedAt: null,
+      });
+
+      return {
+        ...ctx,
+        pr1Number: pr1.number,
+        pr2Number: pr2.number,
+        initialBaseSha,
+        initialReqSha,
+      };
+    };
+
+    it("queues sibling open PR when merging PR #1 changes a shared base file even if conflicted is false", async () => {
+      const { deps, github, queues, pr1Number } = await setupTwoPrs();
+      github.mergePr(pr1Number, { applyToBase: true });
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+        pullRequests: { merged: 1, closed: 0, edited: 0 },
+        autoUpdates: 1,
+      });
+      expect(queues.updateQueue.addBulk).toHaveBeenCalledWith([
+        expect.objectContaining({
+          data: { projectId: "p1", groupKey: "pypi-flask", trigger: "auto" },
+        }),
+      ]);
+    });
+
+    it("queues an open PR when GitHub reports conflicted and baseSha moved", async () => {
+      const { deps, github, queues, pr2Number } = await setupTwoPrs();
+      github.push("main", { "README.md": "updated\n" });
+      github.setPrConflicted(pr2Number, true);
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ autoUpdates: 1 });
+      expect(queues.updateQueue.addBulk).toHaveBeenCalledWith([
+        expect.objectContaining({
+          data: { projectId: "p1", groupKey: "pypi-flask", trigger: "auto" },
+        }),
+      ]);
+    });
+
+    it("does not loop when GitHub reports conflicted but baseSha already matches HEAD", async () => {
+      const { deps, github, queues, pr2Number } = await setupTwoPrs();
+      github.setPrConflicted(pr2Number, true);
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ autoUpdates: 0 });
+      expect(queues.updateQueue.addBulk).not.toHaveBeenCalled();
+    });
+
+    it("does not rebase on unrelated default-branch commits when baseFiles match", async () => {
+      const { deps, github, queues } = await setupTwoPrs();
+      github.push("main", { "README.md": "docs tweak\n" });
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ autoUpdates: 0 });
+      expect(queues.updateQueue.addBulk).not.toHaveBeenCalled();
+    });
+
+    it("never queues EDITED PRs even when conflicted or baseFiles drifted", async () => {
+      const { deps, prisma, github, queues, pr1Number, pr2Number } = await setupTwoPrs();
+      const flaskRow = prisma.dependencyPullRequest.rows.find((r) => r.groupKey === "pypi-flask");
+      if (!flaskRow) {
+        throw new Error("missing flask PR row");
+      }
+      flaskRow.state = "EDITED";
+      github.mergePr(pr1Number, { applyToBase: true });
+      github.setPrConflicted(pr2Number, true);
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+        pullRequests: { merged: 1, closed: 0, edited: 0 },
+        autoUpdates: 0,
+      });
+      expect(queues.updateQueue.addBulk).not.toHaveBeenCalled();
+    });
+
+    it("queues legacy OPEN PRs (baseSha: null) when a sibling PR merges, but not otherwise", async () => {
+      const { deps, prisma, github, queues, pr1Number } = await setupTwoPrs();
+      const flaskRow = prisma.dependencyPullRequest.rows.find((r) => r.groupKey === "pypi-flask");
+      if (!flaskRow) {
+        throw new Error("missing flask PR row");
+      }
+      flaskRow.baseSha = null;
+      flaskRow.baseFiles = [];
+
+      // Nothing merged and not conflicted → stays idle.
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ autoUpdates: 0 });
+      expect(queues.updateQueue.addBulk).not.toHaveBeenCalled();
+
+      // Sibling PR merges → legacy OPEN PR is queued to rebase.
+      github.mergePr(pr1Number, { applyToBase: true });
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+        pullRequests: { merged: 1, closed: 0, edited: 0 },
+        autoUpdates: 1,
+      });
+      expect(queues.updateQueue.addBulk).toHaveBeenCalledWith([
+        expect.objectContaining({
+          data: { projectId: "p1", groupKey: "pypi-flask", trigger: "auto" },
+        }),
+      ]);
+    });
+
+    it("does not treat a missing recorded base file as drifted when the Git tree is truncated", async () => {
+      const { deps, prisma, github, queues } = await setupTwoPrs();
+      const flaskRow = prisma.dependencyPullRequest.rows.find((r) => r.groupKey === "pypi-flask");
+      if (!flaskRow) {
+        throw new Error("missing flask PR row");
+      }
+      flaskRow.baseFiles = [
+        ...(flaskRow.baseFiles as string[]),
+        formatBaseFile("missing-because-truncated.txt", "a".repeat(40)),
+      ];
+      github.push("main", { "README.md": "unrelated\n" });
+      const origFetch = github.raw.fetchGitTree;
+      vi.spyOn(github.raw, "fetchGitTree").mockImplementation(async (params) => {
+        const snap = await origFetch(params);
+        return { ...snap, truncated: true };
+      });
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({ autoUpdates: 0 });
+      expect(queues.updateQueue.addBulk).not.toHaveBeenCalled();
+    });
+
+    it("still queues an already-OPEN PR beyond maxOpenPrs when drifted", async () => {
+      const { deps, github, queues, pr1Number } = await setupTwoPrs({ maxOpenPrs: 1 });
+      github.mergePr(pr1Number, { applyToBase: true });
+      await expect(processDepsScan(scanJob(), deps)).resolves.toMatchObject({
+        pullRequests: { merged: 1, closed: 0, edited: 0 },
+        autoUpdates: 1,
+      });
+      expect(queues.updateQueue.addBulk).toHaveBeenCalledWith([
+        expect.objectContaining({
+          data: { projectId: "p1", groupKey: "pypi-flask", trigger: "auto" },
+        }),
+      ]);
+    });
   });
 
   it("invalidates app token on 401 and falls back from oauth to anonymous on 401", async () => {

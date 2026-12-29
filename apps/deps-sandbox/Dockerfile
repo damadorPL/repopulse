@@ -16,7 +16,7 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-bin
 
 # ---- Build stages: same pattern as deploy/alpine/Dockerfile -----------------------------------------------------
 FROM node:26-trixie-slim AS base
-RUN npm install -g --no-audit --no-fund pnpm@12.31.0 turbo@2.11.17
+RUN npm install -g --no-audit --no-fund pnpm@12.31.0 turbo@2.11.18
 ENV PNPM_CONFIG_TRUST_LOCKFILE=true \
     PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false \
     TURBO_TELEMETRY_DISABLED=1
@@ -66,7 +66,7 @@ FROM node:26-trixie-slim AS runner-prep
 ARG NPM_VERSION=12.2.3
 ARG PNPM_VERSION=12.31.0
 ARG BUN_VERSION=1.5.0
-ARG POETRY_VERSION=2.5.3
+ARG POETRY_VERSION=2.5.4
 ARG TARGETARCH
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]

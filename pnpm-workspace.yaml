@@ -4,12 +4,12 @@ packages:
 catalog:
   "@types/node": 26.6.12
   "@types/semver": 7.8.0
-  bullmq: 6.9.3
+  bullmq: 6.9.7
   ioredis: 6.2.0
   pino: 10.4.0
   pino-pretty: 13.2.0
   semver: 7.8.6
-  tsx: 4.23.16
+  tsx: 4.23.18
   typescript: 7.1.2
   vitest: 5.1.2
   zod: 4.6.7
@@ -21,6 +21,15 @@ strictDepBuilds: true
 blockExoticSubdeps: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
+  - "@turbo/darwin-64@2.11.18"
+  - "@turbo/darwin-arm64@2.11.18"
+  - "@turbo/linux-64@2.11.18"
+  - "@turbo/linux-arm64@2.11.18"
+  - "@turbo/windows-64@2.11.18"
+  - "@turbo/windows-arm64@2.11.18"
+  - "bullmq@6.9.7"
+  - "tsx@4.23.18"
+  - "turbo@2.11.18"
 allowBuilds:
   "@prisma/client": true
   "@prisma/engines": true

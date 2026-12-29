@@ -668,6 +668,10 @@ model DependencyPullRequest {
   state     DepsPrState       @default(OPEN)
   /// The bot's last commit; anything else on the branch = EDITED.
   headSha   String
+  /// Default-branch commit SHA the bot built this PR commit on top of (null for rows created before rebase tracking).
+  baseSha   String?
+  /// Default-branch file snapshots ("<blobSha>:<path>", or ":<path>" if absent on base) for every file this PR modifies.
+  baseFiles String[]          @default([])
   /// "manifestPath#name@version" the PR currently sets.
   targets   String[]
   openedAt  DateTime          @default(now()) @db.Timestamptz(3)

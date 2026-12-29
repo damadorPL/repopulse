@@ -9,6 +9,7 @@ import {
   buildPrTitle,
   buildTargets,
   depsBranchName,
+  formatBaseFile,
   groupCapability,
   groupUpdates,
   isManifestRewriteError,
@@ -916,6 +917,7 @@ const ensureBotBranchCommit = async (params: {
   prRow: PrRow;
   repo: SnapshotResult["repository"];
   baseCommitSha: string;
+  remoteConflicted: boolean;
   branch: string;
   files: { path: string; content: string }[];
   message: string;
@@ -932,6 +934,7 @@ const ensureBotBranchCommit = async (params: {
     prRow,
     repo,
     baseCommitSha,
+    remoteConflicted,
     branch,
     files,
     message,
@@ -969,9 +972,15 @@ const ensureBotBranchCommit = async (params: {
     const hash = target.indexOf("#");
     return hash > 0 && !plannedPaths.has(target.slice(0, hash));
   });
+  const prBaseSha = prRow?.baseSha ?? null;
+  const sameBase =
+    recovered ||
+    prRow?.state !== "OPEN" ||
+    (prBaseSha !== null ? prBaseSha === baseCommitSha : !remoteConflicted);
   if (
     state.status === "owned" &&
     canReuseBranchContent &&
+    sameBase &&
     (await github.treeHasContent(octokit, repo.owner, repo.name, state.headSha, files))
   ) {
     return { status: "ok", headSha: state.headSha, recovered, committed: recovered };
@@ -1048,6 +1057,8 @@ const persistPrRecord = async (params: {
   pr: { number: number; htmlUrl: string; created: boolean };
   prRow: PrRow;
   headSha: string;
+  baseSha: string;
+  baseFiles: string[];
   targets: string[];
   opened: boolean;
   unchangedPr: boolean;
@@ -1064,6 +1075,8 @@ const persistPrRecord = async (params: {
     pr,
     prRow,
     headSha,
+    baseSha,
+    baseFiles,
     targets,
     opened,
     unchangedPr,
@@ -1090,6 +1103,8 @@ const persistPrRecord = async (params: {
           htmlUrl: pr.htmlUrl,
           state: "OPEN",
           headSha,
+          baseSha,
+          baseFiles,
           targets,
           openedAt: at,
         },
@@ -1099,6 +1114,8 @@ const persistPrRecord = async (params: {
           htmlUrl: pr.htmlUrl,
           state: "OPEN",
           headSha,
+          baseSha,
+          baseFiles,
           targets,
           closedAt: null,
           ...(opened || prRow?.number !== pr.number ? { openedAt: at } : {}),
@@ -1133,6 +1150,8 @@ const finalizeUpdatePr = async (params: {
   repo: SnapshotResult["repository"];
   branch: string;
   headSha: string;
+  baseSha: string;
+  baseFiles: string[];
   recovered: boolean;
   committed: boolean;
   hasIntent: boolean;
@@ -1155,6 +1174,8 @@ const finalizeUpdatePr = async (params: {
     repo,
     branch,
     headSha,
+    baseSha,
+    baseFiles,
     recovered,
     committed,
     hasIntent,
@@ -1204,6 +1225,8 @@ const finalizeUpdatePr = async (params: {
     pr,
     prRow,
     headSha,
+    baseSha,
+    baseFiles,
     targets,
     opened,
     unchangedPr,
@@ -1400,6 +1423,7 @@ const runUpdate = async (
   if (files.length === 0) {
     return await closeEmptyGroup(deps, github, octokit, project, prRow, now);
   }
+  const baseFiles = files.map((file) => formatBaseFile(file.path, reader.sha(file.path)));
 
   const prUpdates = included.map(toPrUpdate);
   // Every planned target, including no-op ones, so the scan sees the PR as current.
@@ -1422,6 +1446,7 @@ const runUpdate = async (
     return { status: "NOTHING_TO_DO" };
   }
   const effectivePrRow = freshPrRow;
+  let remoteConflicted = false;
   if (effectivePrRow?.state === "OPEN") {
     const prState = await github.getPullRequestState(
       octokit,
@@ -1439,6 +1464,7 @@ const runUpdate = async (
         now,
       });
     }
+    remoteConflicted = prState?.conflicted === true;
   }
 
   // Step 6b: the bot branch.
@@ -1454,6 +1480,7 @@ const runUpdate = async (
     prRow: effectivePrRow,
     repo,
     baseCommitSha,
+    remoteConflicted,
     branch,
     files,
     message,
@@ -1473,6 +1500,8 @@ const runUpdate = async (
     repo,
     branch,
     headSha: branchResult.headSha,
+    baseSha: baseCommitSha,
+    baseFiles,
     recovered: branchResult.recovered,
     committed: branchResult.committed,
     hasIntent: Boolean(intent),

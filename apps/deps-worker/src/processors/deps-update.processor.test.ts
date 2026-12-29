@@ -2,8 +2,10 @@ import { UnrecoverableError } from "bullmq";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LockRequest } from "@repopulse/deps";
+import { formatBaseFile } from "@repopulse/deps";
 import {
   GitHubAppAuthError,
+  gitBlobSha,
   GitHubRateLimitError,
   RefUpdateConflictError,
 } from "@repopulse/github";
@@ -591,6 +593,92 @@ describe("processDepsUpdate: hashed requirements (no lockfile)", () => {
     expect(prUpsertSpy).not.toHaveBeenCalled();
     expect(commits(github)).toHaveLength(1);
     expect(notifyJobs(queues)).toHaveLength(1);
+  });
+
+  it("persists baseSha and baseFiles when opening a PR", async () => {
+    const { deps, prisma, github } = setup();
+    const initialBaseSha = github.branches.get("main");
+    await processDepsUpdate(updateJob(), deps);
+
+    expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
+      baseSha: initialBaseSha,
+      baseFiles: [formatBaseFile("requirements.txt", gitBlobSha(HASHED_REQUIREMENTS))],
+    });
+  });
+
+  it("silently rebases an open PR when a manifest changes on main with unchanged targets", async () => {
+    const { deps, prisma, github, queues } = setup({
+      files: { "requirements.txt": "requests==2.31.0\nflask==2.3.0\n" },
+      registry: fakeRegistry({
+        "PYPI:requests": [version("2.31.0"), version("2.32.3")],
+        "PYPI:flask": [version("2.3.0")],
+      }),
+    });
+    seedRows(prisma, { path: "requirements.txt", packageManager: "PIP", ecosystem: "PYPI" }, [
+      {
+        name: "requests",
+        declared: "==2.31.0",
+        currentVersion: "2.31.0",
+        targetVersion: "2.32.3",
+        level: "MINOR",
+      },
+    ]);
+    await processDepsUpdate(updateJob(), deps);
+    const firstHead = github.branches.get(BRANCH);
+    expect(notifyJobs(queues).map((j) => j.event)).toStrictEqual(["opened"]);
+
+    // Another commit changes the manifest on main while requests' planned target stays 2.32.3.
+    const nextManifest = "requests==2.31.0\nflask==2.3.0\n# merged sibling change\n";
+    github.push("main", { "requirements.txt": nextManifest });
+    const newBaseSha = github.branches.get("main");
+
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "UPDATED",
+      number: 1,
+      files: ["requirements.txt"],
+    });
+    expect(github.branches.get(BRANCH)).not.toBe(firstHead);
+    expect(github.files(BRANCH)["requirements.txt"]).toBe(
+      "requests==2.32.3\nflask==2.3.0\n# merged sibling change\n",
+    );
+    expect(firstRow(prisma.dependencyPullRequest.rows)).toMatchObject({
+      baseSha: newBaseSha,
+      baseFiles: [formatBaseFile("requirements.txt", gitBlobSha(nextManifest))],
+      headSha: github.branches.get(BRANCH),
+    });
+    // Pure rebase must not send a second "updated" notification.
+    expect(notifyJobs(queues).map((j) => j.event)).toStrictEqual(["opened"]);
+  });
+
+  it("bypasses treeHasContent when baseSha moved or a legacy PR is conflicted", async () => {
+    const { deps, prisma, github } = setup();
+    await processDepsUpdate(updateJob(), deps);
+    const firstHead = github.branches.get(BRANCH);
+
+    // Case 1: main moved on an unrelated file -> baseSha !== baseCommitSha -> fresh commit.
+    github.push("main", { "README.md": "unrelated\n" });
+    const movedBaseSha = github.branches.get("main");
+    const treeSpy = vi.spyOn(github.raw, "treeHasContent");
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "UPDATED",
+      number: 1,
+    });
+    expect(treeSpy).not.toHaveBeenCalled();
+    expect(github.branches.get(BRANCH)).not.toBe(firstHead);
+    expect(firstRow(prisma.dependencyPullRequest.rows).baseSha).toBe(movedBaseSha);
+
+    // Case 2: legacy PR (baseSha: null) with remote conflicted === true -> fresh commit.
+    const secondHead = github.branches.get(BRANCH);
+    firstRow(prisma.dependencyPullRequest.rows).baseSha = null;
+    github.setPrConflicted(1, true);
+    treeSpy.mockClear();
+    await expect(processDepsUpdate(updateJob(), deps)).resolves.toMatchObject({
+      status: "UPDATED",
+      number: 1,
+    });
+    expect(treeSpy).not.toHaveBeenCalled();
+    expect(github.branches.get(BRANCH)).not.toBe(secondHead);
+    expect(firstRow(prisma.dependencyPullRequest.rows).baseSha).toBe(movedBaseSha);
   });
 
   it("stops for good when someone else pushed to the bot branch", async () => {
