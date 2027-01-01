@@ -190,8 +190,8 @@ catalogs:
       specifier: 7.8.0
       version: 7.8.0
     bullmq:
-      specifier: 6.9.10
-      version: 6.9.10
+      specifier: 6.9.12
+      version: 6.9.12
     ioredis:
       specifier: 6.2.0
       version: 6.2.0
@@ -299,7 +299,7 @@ importers:
         version: link:../../packages/queue
       bullmq:
         specifier: 'catalog:'
-        version: 6.9.10(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.12(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -350,8 +350,8 @@ importers:
         specifier: 4.4.0
         version: 4.4.0
       lucide-react:
-        specifier: 1.97.0
-        version: 1.97.0(@types/react@19.3.4)(react@19.3.1)
+        specifier: 1.98.0
+        version: 1.98.0(@types/react@19.3.4)(react@19.3.1)
       next:
         specifier: 16.5.3
         version: 16.5.3(@types/node@26.6.12)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -442,7 +442,7 @@ importers:
         version: link:../../packages/queue
       bullmq:
         specifier: 'catalog:'
-        version: 6.9.10(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.12(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -573,7 +573,7 @@ importers:
     dependencies:
       bullmq:
         specifier: 'catalog:'
-        version: 6.9.10(ioredis@6.2.0)(pg@8.23.1)
+        version: 6.9.12(ioredis@6.2.0)(pg@8.23.1)
       ioredis:
         specifier: 'catalog:'
         version: 6.2.0
@@ -3056,8 +3056,8 @@ packages:
   bottleneck@2.19.5:
     resolution: {integrity: sha512-VHiNCbI1lKdl44tGrhNfU3lup0Tj/ZBMJB5/2ZbNXRCPuRCO7ed2mgcK4r17y+KB2EfuYuRaVlwNbAeaWGSpbw==}
 
-  bullmq@6.9.10:
-    resolution: {integrity: sha512-pJYumXKeEQAgunRnM3Pt6kqEgzdyM+DxH06o/VATc2VKUaGoV0FHmmiLK047HmaaAHNMa1XixIbqNsFtN/t45A==}
+  bullmq@6.9.12:
+    resolution: {integrity: sha512-1XOKoA+Q7VoIlhqPp1sKyKnnlaOTZFB+f1y4raZLReNSiZMSvEC3g2VfvQC9H7pFeE/6KaNWids90evcldYUSg==}
     engines: {node: '>=14.18.0'}
     peerDependencies:
       bullmq-otel: '>=2.0.0'
@@ -3564,8 +3564,8 @@ packages:
     resolution: {integrity: sha512-5J9ysMYUpYIg9RF2vJpy9SinEmSviFSe0GyPpCQ4L5QSkLAgeLXlTAOu2ZwWUU5m+0SBl6gUU1R1ZQB3aKypfA==}
     engines: {bun: '>=1.0.0', deno: '>=1.30.0', node: '>=8.0.0'}
 
-  lucide-react@1.97.0:
-    resolution: {integrity: sha512-2rQUrjTLA4C1kz0u7cG1TqnO01Ys80NhLFv0USPCGLTRc3O4gUkkYuePkyoxC1dxNpx05OiWggv76Wzm1GG5Pw==}
+  lucide-react@1.98.0:
+    resolution: {integrity: sha512-jqgXiyPvRkzU3rubWiLkUdxKnpbqINIL7CEFJVgky/uXlGtWDwKNkWsDgFF06ZrLmOSSDoQoxDkt/VtMtnk1xQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -6545,7 +6545,7 @@ snapshots:
 
   bottleneck@2.19.5: {}
 
-  bullmq@6.9.10(ioredis@6.2.0)(pg@8.23.1):
+  bullmq@6.9.12(ioredis@6.2.0)(pg@8.23.1):
     dependencies:
       cron-parser: 5.11.0
       msgpackr: 2.1.4
@@ -7029,7 +7029,7 @@ snapshots:
 
   lru.min@1.1.5: {}
 
-  lucide-react@1.97.0(@types/react@19.3.4)(react@19.3.1):
+  lucide-react@1.98.0(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
