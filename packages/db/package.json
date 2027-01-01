@@ -32,7 +32,7 @@
   "devDependencies": {
     "@repopulse/tsconfig": "workspace:*",
     "@types/node": "catalog:",
-    "prisma": "7.10.1",
+    "prisma": "8.0.1",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
